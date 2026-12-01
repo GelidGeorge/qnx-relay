@@ -1,0 +1,130 @@
+diff --git a/target/arm/hvf/hvf.c b/target/arm/hvf/hvf.c
+index 4334ff8..8e9b5ce 100644
+--- a/target/arm/hvf/hvf.c
++++ b/target/arm/hvf/hvf.c
+@@ -1237,10 +1237,14 @@ static bool hvf_arm_get_host_cpu_features(ARMHostCPUFeatures *ahcf)
+      * is not implemented yet.
+      */
+ 
+-    if (hvf_irqchip_in_kernel()) {
+-        /* Advertise the GIC system register interface */
+-        FIELD_DP64_IDREG(&host_isar, ID_AA64PFR0, GIC, 1);
+-    }
++    /*
++     * LOCAL PATCH (qnx-hackathon, not for upstream): also advertise the GIC
++     * system register interface with QEMU's userspace GICv3 (kernel-irqchip=off).
++     * QNX startup requires ID_AA64PFR0.GIC != 0 on GICv3; ICC_* accesses are
++     * trapped and emulated by hvf_sysreg_read_cp/write_cp in that mode.
++     * Only use this build with gic-version=3.
++     */
++    FIELD_DP64_IDREG(&host_isar, ID_AA64PFR0, GIC, 1);
+ 
+     ahcf->isar = host_isar;
+ 
+@@ -2312,6 +2316,46 @@ static int hvf_wfi(CPUState *cpu)
+             /* vtimer already expired, don't halt */
+             return 0;
+         }
++
++        /*
++         * LOCAL PATCH (qnx-hackathon, not for upstream): the wfi_timer is
++         * serviced by the main loop, whose poll falls back to g_poll() with
++         * millisecond granularity on macOS (no ppoll), so short guest timer
++         * waits wake ~1 ms late (and long ones later still with timer
++         * coalescing). For any timed wait, drop the BQL and sleep precisely
++         * on this thread instead (slices <= 500 us, checking for other work),
++         * then re-enter the guest so HVF delivers the vtimer itself.
++         */
++        if ((ctl & TMR_CTL_ENABLE) && !(ctl & TMR_CTL_IMASK)) {
++            const int64_t QNX_WFI_PRECISE_NS = INT64_MAX;
++            ARMCPU *arm_cpu = ARM_CPU(cpu);
++            uint64_t now = hvf_vtimer_val_raw();
++            int64_t delta_ns = cval > now ?
++                muldiv64(cval - now, NANOSECONDS_PER_SECOND,
++                         arm_cpu->gt_cntfrq_hz) : 0;
++
++            if (delta_ns < QNX_WFI_PRECISE_NS) {
++                timer_del(cpu->accel->wfi_timer);
++                bql_unlock();
++                for (;;) {
++                    now = hvf_vtimer_val_raw();
++                    if (now >= cval || qatomic_read(&cpu->exit_request) ||
++                        cpu_has_work(cpu)) {
++                        break;
++                    }
++                    delta_ns = muldiv64(cval - now, NANOSECONDS_PER_SECOND,
++                                        arm_cpu->gt_cntfrq_hz);
++                    struct timespec ts = {
++                        .tv_sec = 0,
++                        .tv_nsec = delta_ns > 1000 * 1000 ? 500 * 1000 :
++                                  MIN(delta_ns, 100 * 1000),
++                    };
++                    nanosleep(&ts, NULL);
++                }
++                bql_lock();
++                return 0;
++            }
++        }
+     }
+ 
+     cpu->halted = 1;
+@@ -2456,6 +2500,44 @@ static int hvf_handle_exception(CPUState *cpu, hv_vcpu_exit_exception_t *excp)
+          * TODO: ISV will be 0 for SIMD or SVE accesses.
+          * Inject the exception into the guest.
+          */
++        /*
++         * LOCAL PATCH (qnx-hackathon, not for upstream): writeback addressing
++         * modes give ISV=0, so decode GPR LDR/STR (immediate, pre-/post-
++         * indexed) ourselves. QNX startup programs the GIC distributor with
++         * "str wN, [xM], #4".
++         */
++        int wb_rn = -1;
++        int64_t wb_imm = 0;
++        bool trunc32 = false;
++        if (!isv) {
++            uint32_t insn = 0;
++            cpu_synchronize_state(cpu);
++            cpu_memory_rw_debug(cpu, env->pc, &insn, sizeof(insn), false);
++            /* size:2 111 V=0 00 opc:2 0 imm9 idx:2(01|11) Rn Rt */
++            if ((insn & 0x3f200400) == 0x38000400) {
++                uint32_t dsize = insn >> 30, opc = (insn >> 22) & 3;
++                uint32_t rn = (insn >> 5) & 0x1f, rt = insn & 0x1f;
++                bool ok = rn != 31 && rn != rt &&
++                          (opc < 2 || (opc == 2 && dsize < 3) ||
++                           (opc == 3 && dsize < 2));
++                if (ok) {
++                    isv = true;
++                    iswrite = opc == 0;
++                    len = 1 << dsize;
++                    srt = rt;
++                    sse = opc >= 2;
++                    trunc32 = opc == 3;
++                    wb_rn = rn;
++                    wb_imm = sextract64(insn, 12, 9);
++                }
++            }
++            if (!isv) {
++                error_report("hvf: MMIO without ISV: pc=0x%" PRIx64 " insn=0x%08x "
++                             "va=0x%" PRIx64 " ipa=0x%" PRIx64 " write=%d syndrome=0x%x",
++                             (uint64_t)env->pc, insn,
++                             (uint64_t)excp->virtual_address, ipa, iswrite, syndrome);
++            }
++        }
+         assert(isv);
+ 
+         /*
+@@ -2470,8 +2552,14 @@ static int hvf_handle_exception(CPUState *cpu, hv_vcpu_exit_exception_t *excp)
+             if (sse) {
+                 val = sextract64(val, 0, len * 8);
+             }
++            if (trunc32) {
++                val = (uint32_t)val;
++            }
+             hvf_set_reg(cpu, srt, val);
+         }
++        if (wb_rn >= 0) {
++            hvf_set_reg(cpu, wb_rn, hvf_get_reg(cpu, wb_rn) + wb_imm);
++        }
+         advance_pc = true;
+         break;
+     }

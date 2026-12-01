@@ -1,0 +1,11 @@
+# build outputs
+car/build/
+sim/__pycache__/
+*.pyc
+# run outputs (logs, traces); regenerate with the scripts
+runs/
+# never commit keys or licenses
+*.pem
+id_ed25519*
+.qnx/
+spike/build/
