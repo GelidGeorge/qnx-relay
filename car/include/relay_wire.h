@@ -1,0 +1,76 @@
+/* Message format between the world simulator (host) and each QNX car.
+ * Mirrors sim/wire.py; keep the two in step. Little-endian, one UDP datagram each:
+ * header (24 bytes) + body.
+ *   car -> sim : HELLO, CONTROL, RADIO_TX
+ *   sim -> car : WELCOME, SENSE, RADIO_RX, BYE
+ * The simulator plays the physical world only (physics, sensors, radio channel);
+ * every driving decision is made on the car.
+ */
+#ifndef RELAY_WIRE_H
+#define RELAY_WIRE_H
+#include <stdint.h>
+
+#define RL_MAGIC    0x4C52u     /* bytes 'R','L' */
+#define RL_VERSION  1u
+#define RL_PORT     5555
+
+enum rl_type { RL_HELLO = 1, RL_WELCOME, RL_SENSE, RL_CONTROL, RL_RADIO_TX, RL_RADIO_RX, RL_BYE };
+
+struct __attribute__((packed)) rl_hdr {
+    uint16_t magic;
+    uint8_t  version;
+    uint8_t  type;
+    uint16_t car;
+    uint16_t len;       /* body length in bytes */
+    uint32_t seq;
+    uint32_t reserved;
+    uint64_t t_ns;      /* simulator time */
+};
+
+struct __attribute__((packed)) rl_welcome {
+    uint32_t tick_ns;
+    uint16_t beams;         /* lidar beams per scan */
+    uint16_t max_range_cm;
+    uint16_t car_length_cm;
+    uint16_t car_width_cm;
+    uint8_t  lanes;
+    uint8_t  reserved;
+};
+
+/* Followed by `beams` x uint16 range in cm (0 = no return). Beam 0 points straight
+ * ahead, beams go counter-clockwise over 360 degrees; ranges are from the car's
+ * centre. beams == 0 on ticks without a new lidar scan. */
+#define RL_SENSE_CRASHED 0x01u
+struct __attribute__((packed)) rl_sense {
+    float    speed;         /* wheel speed, m/s */
+    float    accel;         /* measured acceleration, m/s^2 */
+    uint8_t  lane;
+    uint8_t  flags;
+    uint16_t beams;
+    uint16_t max_range_cm;
+};
+
+#define RL_CONTROL_HAZARD_LIGHTS 0x01u
+struct __attribute__((packed)) rl_control {
+    float    accel_cmd;     /* m/s^2, negative = brake */
+    int8_t   target_lane;
+    uint8_t  flags;
+    uint16_t reserved;
+    uint32_t sense_seq;     /* seq of the SENSE this answers */
+};
+
+/* Followed by `len` payload bytes. The simulator never reads the payload and RX
+ * does not reveal the sender. */
+#define RL_RADIO_MAX_PAYLOAD 1024
+struct __attribute__((packed)) rl_radio {
+    int16_t  rssi_dbm;      /* RX only */
+    uint16_t len;
+};
+
+_Static_assert(sizeof(struct rl_hdr) == 24, "header layout");
+_Static_assert(sizeof(struct rl_welcome) == 14, "welcome layout");
+_Static_assert(sizeof(struct rl_sense) == 14, "sense layout");
+_Static_assert(sizeof(struct rl_control) == 12, "control layout");
+_Static_assert(sizeof(struct rl_radio) == 4, "radio layout");
+
+#endif

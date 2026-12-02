@@ -1,0 +1,355 @@
+#!/usr/bin/env python3
+"""World simulator for the Relay fleet: road, car physics, lidar in fog, radio channel.
+
+Runs in real time on the host. Each car (a QNX virtual machine, or sim/stub_car.py
+for quick tests) connects over UDP (see sim/wire.py). Every tick the simulator:
+  1. applies each car's latest CONTROL (a late car keeps its previous command:
+     missing a deadline has a physical cost, as in a real car),
+  2. moves the cars, checks for collisions,
+  3. sends each car a SENSE: wheel speed, acceleration, and (at the lidar rate) a
+     360-degree lidar scan whose range shrinks in fog.
+Radio messages a car sends (RADIO_TX) are delivered to every other car within radio
+range, after a delay, with random loss. Radio is not affected by fog.
+
+The simulator knows true positions; cars never receive them (no GPS).
+
+Usage:
+    sim/world.py sim/scenarios/fog_pileup.json [--out runs/NAME] [--seed N]
+Writes world.jsonl (20 frames a second, for replay) and summary.json to the out folder.
+"""
+import argparse, heapq, json, math, os, random, select, socket, sys, time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import wire  # noqa: E402
+
+CAR_L, CAR_W = 4.5, 1.8          # metres
+MAX_ACCEL, MAX_BRAKE = 2.5, 7.0  # m/s^2 (wet road)
+BRAKE_LAG = 0.15                 # s, first-order actuator lag
+WRECK_DECEL = 9.0                # m/s^2, a crashed car skids to a stop
+LATERAL_SPEED = 1.5              # m/s when changing lane
+
+
+class Body:
+    """A rectangle on the road, axis-aligned (cars drive along +x)."""
+    def __init__(self, kind, ident, x, y, length, width, v=0.0):
+        self.kind, self.id = kind, ident
+        self.x, self.y, self.l, self.w = x, y, length, width
+        self.v, self.a, self.cmd = v, 0.0, 0.0
+        self.lane = 0
+        self.target_lane = 0
+        self.crashed = False
+        self.flags = 0
+
+    def box(self):
+        return (self.x - self.l / 2, self.x + self.l / 2, self.y - self.w / 2, self.y + self.w / 2)
+
+
+def overlap(a, b):
+    ax0, ax1, ay0, ay1 = a.box(); bx0, bx1, by0, by1 = b.box()
+    return ax0 < bx1 and bx0 < ax1 and ay0 < by1 and by0 < ay1
+
+
+def ray_box(sx, sy, dx, dy, box):
+    """Distance along a ray from (sx,sy) in direction (dx,dy) to an axis-aligned box, or None."""
+    x0, x1, y0, y1 = box
+    tmin, tmax = -math.inf, math.inf
+    for s, d, lo, hi in ((sx, dx, x0, x1), (sy, dy, y0, y1)):
+        if abs(d) < 1e-12:
+            if s < lo or s > hi:
+                return None
+        else:
+            t0, t1 = (lo - s) / d, (hi - s) / d
+            if t0 > t1:
+                t0, t1 = t1, t0
+            tmin, tmax = max(tmin, t0), min(tmax, t1)
+            if tmin > tmax:
+                return None
+    return tmin if tmin > 0 else None
+
+
+class World:
+    def __init__(self, sc, seed):
+        self.sc = sc
+        self.rng = random.Random(seed)
+        self.dt = 1.0 / sc.get("tick_hz", 100)
+        self.lanes = sc.get("lanes", [0.0, 3.5])          # lateral position of each lane, m
+        fog = sc.get("fog", {})
+        self.lidar_range = fog.get("lidar_range_m", 120.0)
+        self.lidar_dropout = fog.get("dropout_at_max_range", 0.0)
+        self.lidar_noise = fog.get("noise_m", 0.03)
+        self.beams = sc.get("lidar_beams", 72)
+        self.lidar_every = max(1, round(sc.get("tick_hz", 100) / sc.get("lidar_hz", 20)))
+        radio = sc.get("radio", {})
+        self.radio_range = radio.get("range_m", 300.0)
+        self.radio_delay = radio.get("delay_ms", 2.0) / 1e3
+        self.radio_jitter = radio.get("jitter_ms", 1.0) / 1e3
+        self.radio_loss = radio.get("loss", 0.0)
+        self.cars = {}
+        for c in sc["cars"]:
+            b = Body("car", c["id"], c["x"], self.lanes[c.get("lane", 0)], CAR_L, CAR_W, c.get("v", 0.0))
+            b.lane = b.target_lane = c.get("lane", 0)
+            self.cars[c["id"]] = b
+        self.pending_obstacles = sorted(sc.get("obstacles", []), key=lambda o: o.get("appears_at", 0))
+        self.obstacles = []
+        self.t = 0.0
+        self.tick = 0
+        self.collisions = []
+
+    def bodies(self):
+        return list(self.cars.values()) + self.obstacles
+
+    def step(self):
+        dt = self.dt
+        while self.pending_obstacles and self.pending_obstacles[0].get("appears_at", 0) <= self.t:
+            o = self.pending_obstacles.pop(0)
+            self.obstacles.append(Body("obstacle", o.get("name", "obstacle"), o["x"],
+                                       self.lanes[o.get("lane", 0)], o.get("length", 10.0), o.get("width", 2.5)))
+        for c in self.cars.values():
+            if c.crashed:
+                c.a = -WRECK_DECEL if c.v > 0 else 0.0
+                v = max(0.0, c.v - WRECK_DECEL * dt)
+                c.x += (c.v + v) / 2 * dt
+                c.v = v
+                continue
+            cmd = max(-MAX_BRAKE, min(MAX_ACCEL, c.cmd))
+            c.a += (cmd - c.a) * min(1.0, dt / BRAKE_LAG)
+            v = c.v + c.a * dt
+            if v <= 0:
+                v = 0.0
+                c.a = max(c.a, 0.0)
+            c.x += (c.v + v) / 2 * dt
+            c.v = v
+            ty = self.lanes[max(0, min(len(self.lanes) - 1, c.target_lane))]
+            if abs(ty - c.y) > 1e-3 and c.v > 0.5:
+                c.y += math.copysign(min(LATERAL_SPEED * dt, abs(ty - c.y)), ty - c.y)
+            c.lane = min(range(len(self.lanes)), key=lambda i: abs(self.lanes[i] - c.y))
+        self.resolve_contacts()
+        self.t += dt
+        self.tick += 1
+
+    def resolve_contacts(self):
+        """Detect collisions and keep bodies from passing through each other.
+
+        Equal-mass cars in contact share speed (fully inelastic); a fixed obstacle
+        stops a car. The rear body is pushed back to touching. A few passes let a
+        push travel down a line of wrecks. Only the first contact of each pair is
+        recorded as a collision.
+        """
+        seen = {frozenset((p["a"], p["b"])) for p in self.collisions}
+        for _ in range(4):
+            moved = False
+            bodies = sorted(self.bodies(), key=lambda b: -b.x)     # front of the road first
+            for i, front in enumerate(bodies):
+                for rear in bodies[i + 1:]:
+                    if (front.kind != "car" and rear.kind != "car") or not overlap(front, rear):
+                        continue
+                    key = frozenset((rear.id, front.id))
+                    if key not in seen:
+                        seen.add(key)
+                        self.collisions.append({"t": round(self.t, 3), "a": rear.id, "b": front.id,
+                                                "impact_speed_kmh": round(abs(rear.v - front.v) * 3.6, 1)})
+                    for x in (front, rear):
+                        if x.kind == "car":
+                            x.crashed = True
+                    if rear.kind != "car":                 # car beside/ahead of an obstacle: just stop it
+                        front.v = 0.0
+                        continue
+                    if front.kind != "car":
+                        rear.v = 0.0
+                    elif rear.v > front.v:
+                        rear.v = front.v = (rear.v + front.v) / 2
+                    rear.x = front.x - (rear.l + front.l) / 2 - 0.01
+                    moved = True
+            if not moved:
+                break
+
+    def lidar(self, car):
+        """One 360-degree scan from the car's centre; ranges in cm, 0 = no return."""
+        n, rmax = self.beams, self.lidar_range
+        step = 2 * math.pi / n
+        out = [0] * n
+        best = [math.inf] * n
+        for b in self.bodies():
+            if b is car or abs(b.x - car.x) > rmax + b.l or abs(b.y - car.y) > rmax + b.w:
+                continue
+            box = b.box()
+            ac = math.atan2(b.y - car.y, b.x - car.x)
+            ds = [((math.atan2(py - car.y, px - car.x) - ac + math.pi) % (2 * math.pi)) - math.pi
+                  for px in box[:2] for py in box[2:]]
+            k0, k1 = math.ceil((ac + min(ds)) / step), math.floor((ac + max(ds)) / step)
+            for k in range(k0, k1 + 1):
+                th = k * step
+                r = ray_box(car.x, car.y, math.cos(th), math.sin(th), box)
+                if r is not None and r < best[k % n]:
+                    best[k % n] = r
+        for k in range(n):
+            r = best[k]
+            if r > rmax or self.rng.random() < self.lidar_dropout * (r / rmax):
+                continue
+            r += self.rng.gauss(0, self.lidar_noise)
+            out[k] = max(1, min(65535, int(r * 100)))
+        return out
+
+    def radio_targets(self, sender):
+        for c in self.cars.values():
+            if c is sender:
+                continue
+            d = math.hypot(c.x - sender.x, c.y - sender.y)
+            if d <= self.radio_range and self.rng.random() >= self.radio_loss:
+                rssi = int(-40 - 20 * math.log10(max(d, 1.0)))     # simple free-space-like falloff
+                delay = self.radio_delay + self.rng.uniform(0, self.radio_jitter)
+                yield c, rssi, delay
+
+    def frame(self):
+        return {"t": round(self.t, 3),
+                "cars": [{"id": c.id, "x": round(c.x, 2), "y": round(c.y, 2), "v": round(c.v, 2),
+                          "a": round(c.a, 2), "cmd": round(c.cmd, 2), "crashed": c.crashed,
+                          "hazard": bool(c.flags & wire.CONTROL_HAZARD_LIGHTS)}
+                         for c in self.cars.values()],
+                "obstacles": [{"id": o.id, "x": o.x, "y": o.y, "l": o.l, "w": o.w} for o in self.obstacles]}
+
+
+def pct(v, p):
+    v = sorted(v)
+    return v[min(len(v) - 1, int(p / 100 * len(v)))] if v else None
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("scenario")
+    ap.add_argument("--out")
+    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--join-timeout", type=float, default=120)
+    args = ap.parse_args()
+    sc = json.load(open(args.scenario))
+    name = sc.get("name", os.path.splitext(os.path.basename(args.scenario))[0])
+    out = args.out or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "runs",
+                                   f"{name}-{time.strftime('%Y%m%d-%H%M%S')}")
+    os.makedirs(out, exist_ok=True)
+    w = World(sc, args.seed)
+
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s.bind((sc.get("bind", "127.0.0.1"), wire.PORT))
+    addr = {}
+    print(f"[sim] {name}: waiting for cars {sorted(w.cars)} on UDP port {wire.PORT}", flush=True)
+    deadline = time.monotonic() + args.join_timeout
+    while len(addr) < len(w.cars):
+        r, _, _ = select.select([s], [], [], max(0, deadline - time.monotonic()))
+        if not r:
+            sys.exit(f"[sim] timed out; joined: {sorted(addr)}")
+        data, a = s.recvfrom(2048)
+        m = wire.unpack(data)
+        if m and m[0] == wire.HELLO and m[1] in w.cars and m[1] not in addr:
+            addr[m[1]] = a
+            print(f"[sim]   car {m[1]} joined", flush=True)
+    welcome = wire.WELCOME_B.pack(int(w.dt * 1e9), w.beams, int(w.lidar_range * 100),
+                                  int(CAR_L * 100), int(CAR_W * 100), len(w.lanes), 0)
+    for cid, a in addr.items():
+        s.sendto(wire.pack(wire.WELCOME, cid, 0, 0, welcome), a)
+    time.sleep(0.2)
+
+    log = open(os.path.join(out, "world.jsonl"), "w")
+    log.write(json.dumps({"scenario": sc, "car_length": CAR_L, "car_width": CAR_W}) + "\n")
+    sent_at = {}                                       # (car, seq) -> host time SENSE sent
+    latency = {cid: [] for cid in w.cars}              # ms from SENSE to matching CONTROL
+    late = {cid: 0 for cid in w.cars}                  # ticks applied without a fresh CONTROL
+    fresh = {cid: True for cid in w.cars}
+    radio_q = []                                       # (due, n, car_id, bytes)
+    radio_stats = {"tx": 0, "rx": 0}
+    radio_log = []
+    n_q = 0
+    duration = sc.get("duration_s", 20)
+    frame_every = max(1, round(1 / w.dt / 20))
+    t0 = time.monotonic()
+    next_tick = t0
+
+    print(f"[sim] running {duration} s at {1 / w.dt:.0f} Hz", flush=True)
+    while w.t < duration:
+        now = time.monotonic()
+        if now >= next_tick:
+            for cid in w.cars:
+                if not fresh[cid]:
+                    late[cid] += 1
+                fresh[cid] = False
+            w.step()
+            seq = w.tick
+            scan = (w.tick % w.lidar_every) == 0
+            t_ns = int(w.t * 1e9)
+            for cid, c in w.cars.items():
+                ranges = w.lidar(c) if scan else []
+                body = wire.sense_body(c.v, c.a, c.lane, wire.SENSE_CRASHED if c.crashed else 0,
+                                       int(w.lidar_range * 100), ranges)
+                sent_at[(cid, seq)] = time.monotonic()
+                s.sendto(wire.pack(wire.SENSE, cid, seq, t_ns, body), addr[cid])
+            sent_at = {k: v for k, v in sent_at.items() if k[1] > seq - 50}
+            if w.tick % frame_every == 0:
+                fr = w.frame()
+                if radio_log:
+                    fr["radio"] = radio_log
+                    radio_log = []
+                log.write(json.dumps(fr) + "\n")
+            next_tick += w.dt
+            if time.monotonic() - next_tick > 0.05:      # fell far behind: resync, count it
+                next_tick = time.monotonic()
+        while radio_q and radio_q[0][0] <= time.monotonic():
+            _, _, cid, data = heapq.heappop(radio_q)
+            s.sendto(data, addr[cid])
+            radio_stats["rx"] += 1
+        wake = min([next_tick] + ([radio_q[0][0]] if radio_q else []))
+        r, _, _ = select.select([s], [], [], max(0, wake - time.monotonic()))
+        while r:
+            data, a = s.recvfrom(4096)
+            m = wire.unpack(data)
+            if m:
+                mtype, cid, seq, _, body = m
+                if cid in w.cars and addr.get(cid) == a:
+                    c = w.cars[cid]
+                    if mtype == wire.CONTROL:
+                        cmd, tl, flags, _, sseq = wire.CONTROL_B.unpack_from(body)
+                        c.cmd, c.target_lane, c.flags = cmd, tl, flags
+                        if (cid, sseq) in sent_at:
+                            latency[cid].append((time.monotonic() - sent_at.pop((cid, sseq))) * 1e3)
+                        if sseq == w.tick:
+                            fresh[cid] = True
+                    elif mtype == wire.RADIO_TX:
+                        _, payload = wire.parse_radio(body)
+                        radio_stats["tx"] += 1
+                        radio_log.append({"t": round(w.t, 3), "from": cid, "bytes": len(payload)})
+                        for tgt, rssi, delay in w.radio_targets(c):
+                            n_q += 1
+                            pkt = wire.pack(wire.RADIO_RX, tgt.id, n_q, int(w.t * 1e9),
+                                            wire.radio_body(payload, rssi))
+                            heapq.heappush(radio_q, (time.monotonic() + delay, n_q, tgt.id, pkt))
+            r, _, _ = select.select([s], [], [], 0)
+
+    for cid, a in addr.items():
+        s.sendto(wire.pack(wire.BYE, cid, 0, int(w.t * 1e9)), a)
+    log.write(json.dumps(w.frame()) + "\n")
+    log.close()
+
+    crashed = sorted(c.id for c in w.cars.values() if c.crashed)
+    summary = {
+        "scenario": name, "duration_s": duration, "wall_time_s": round(time.monotonic() - t0, 2),
+        "collisions": w.collisions, "cars_crashed": crashed,
+        "radio": radio_stats,
+        "control": {str(cid): {"median_ms": round(pct(v, 50), 3) if v else None,
+                               "p99_ms": round(pct(v, 99), 3) if v else None,
+                               "max_ms": round(max(v), 3) if v else None,
+                               "late_ticks": late[cid], "ticks": w.tick}
+                    for cid, v in latency.items()},
+        "final": {str(c.id): {"x": round(c.x, 1), "v_kmh": round(c.v * 3.6, 1), "lane": c.lane}
+                  for c in w.cars.values()},
+    }
+    json.dump(summary, open(os.path.join(out, "summary.json"), "w"), indent=1)
+    print(f"[sim] done in {summary['wall_time_s']} s wall time; out: {os.path.relpath(out)}")
+    print(f"[sim] cars crashed: {len(crashed)} of {len(w.cars)} {crashed}")
+    for col in w.collisions:
+        print(f"[sim]   t={col['t']:6.2f}s  {col['a']} hit {col['b']} at {col['impact_speed_kmh']} km/h")
+    worst = max((v["p99_ms"] or 0) for v in summary["control"].values())
+    print(f"[sim] control replies: worst 99th percentile {worst:.2f} ms, "
+          f"late ticks {sum(late.values())} of {w.tick * len(w.cars)}; radio tx {radio_stats['tx']} rx {radio_stats['rx']}")
+
+
+if __name__ == "__main__":
+    main()
