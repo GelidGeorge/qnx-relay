@@ -7,6 +7,7 @@
 #   ./fleet/fleet.sh ssh I 'cmd'      run a command on car I (1..N)
 #   ./fleet/fleet.sh cp I file dest   copy a file to car I
 #   ./fleet/fleet.sh each 'cmd'       run a command on every running car
+#   ./fleet/fleet.sh list             print the numbers of the running cars
 #
 # Every car boots the same QNX image (built by mkqnximage in vm/qemu-aarch64).
 # The disk is opened with snapshot=on, so each car writes to its own throwaway
@@ -90,6 +91,7 @@ case "${1:-status}" in
       if car_ssh "$i" true 2>/dev/null; then echo "car $i running, reachable"; else echo "car $i running, no SSH"; fi
     done
     ;;
+  list) running_cars ;;
   ssh)  i="$2"; shift 2; car_ssh "$i" "$@" ;;
   cp)   scp -q -P $((BASE_PORT + $2)) "${SSH_OPTS[@]}" "$3" "root@localhost:$4" ;;
   each) shift; for i in $(running_cars); do car_ssh "$i" "$@" | sed "s/^/[car $i] /" & done; wait ;;
