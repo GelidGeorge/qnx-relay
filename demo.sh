@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# One command demo: 8 QNX 8.0 cars in fog, without and then with Relay + ChainBreak,
+# then a replay page comparing the two.
+#
+#   ./demo.sh              fog pile-up, without vs with Relay (about 3 minutes)
+#   ./demo.sh busy         Maker A's app hogging every car: QNX as designed vs inheritance off
+#   ./demo.sh replay       just serve the bundled recordings (no QNX needed)
+#
+# Needs the one-time setup in README.md (SDP, image, patched QEMU). Without Apple Silicon:
+#   FLEET_ACCEL=tcg CARS=4 ./demo.sh   (slower, fewer cars; scenarios use 8 cars by default)
+set -euo pipefail
+cd "$(dirname "$0")"
+WHAT="${1:-fog}"
+PORT="${PORT:-8090}"
+
+serve() {   # $1 $2: world.jsonl paths relative to the repo; $3 $4: optional labels
+  local extra=""
+  [ -n "${3:-}" ] && extra="&la=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "$3")&lb=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "$4")"
+  echo
+  echo "Replay: http://127.0.0.1:$PORT/viz/index.html?a=../$1&b=../$2$extra"
+  echo "(Ctrl-C to stop the web server)"
+  exec python3 -m http.server "$PORT" --bind 127.0.0.1
+}
+
+if [ "$WHAT" = replay ]; then
+  serve viz/sample/without-relay.jsonl viz/sample/with-relay.jsonl
+fi
+
+N="$(./fleet/fleet.sh list | wc -l | tr -d ' ')"
+if [ "$N" -lt 8 ]; then
+  ./fleet/fleet.sh down >/dev/null 2>&1 || true
+  ./fleet/fleet.sh up 8
+fi
+./fleet/run.sh --deploy
+K="-k /tmp/relay/fleet.key"
+SC=sim/scenarios/fog_pileup_multihop.json
+STAMP="$(date +%H%M%S)"
+
+case "$WHAT" in
+  fog)
+    echo "== 1/2 without Relay: drivers rely on their own eyes and lidar in fog"
+    ./fleet/run.sh "$SC" "demo-$STAMP-without" human | sed -n '/cars crashed/,/control replies/p'
+    echo "== 2/2 with Relay + ChainBreak"
+    RELAY_OPTS="$K" ./fleet/run.sh "$SC" "demo-$STAMP-with" human+relay | sed -n '/cars crashed/,/control replies/p'
+    serve "runs/demo-$STAMP-without/world.jsonl" "runs/demo-$STAMP-with/world.jsonl"
+    ;;
+  busy)
+    BUSY="-b 400:500 -t 5"
+    echo "== 1/2 Maker A's app busy 400 ms of every 500 ms on every car; QNX as designed (car 1 traced)"
+    TRACE_CAR=1 RELAY_OPTS="$K" MAKER_OPTS="$BUSY" ./fleet/run.sh sim/scenarios/fog_pileup.json "demo-$STAMP-busy-qnx" human+relay | grep -E 'cars crashed|kernel trace'
+    python3 tools/trace_report.py "runs/demo-$STAMP-busy-qnx/car1.trace.txt"
+    echo "== 2/2 same, with priority inheritance switched off on /dev/relay (car 1 traced)"
+    TRACE_CAR=1 RELAY_OPTS="$K -I" MAKER_OPTS="$BUSY" ./fleet/run.sh sim/scenarios/fog_pileup.json "demo-$STAMP-busy-noinherit" human+relay | grep -E 'cars crashed|kernel trace'
+    python3 tools/trace_report.py "runs/demo-$STAMP-busy-noinherit/car1.trace.txt"
+    serve "runs/demo-$STAMP-busy-noinherit/world.jsonl" "runs/demo-$STAMP-busy-qnx/world.jsonl" \
+          "Busy car, priority inheritance OFF" "Busy car, QNX as designed"
+    ;;
+  *) sed -n '2,10p' "$0"; exit 1 ;;
+esac

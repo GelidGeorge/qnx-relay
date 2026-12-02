@@ -13,6 +13,7 @@
 #define MAX_BRAKE          7.0f
 #define CRUISE_GAIN        0.5f
 #define TTC_HAZARD_S       2.5f      /* time to collision that counts as a hazard */
+#define TRACK_HOLD_S       0.3f      /* keep tracking through missed lidar returns (fog) */
 
 struct driving {
     float reaction_s;
@@ -20,6 +21,7 @@ struct driving {
     float gap, prev_gap;      /* bumper-to-bumper metres to the thing ahead; NAN = none seen */
     double prev_t;
     float closing;            /* m/s, positive = gap shrinking */
+    int tracking;             /* closing has a real estimate */
     double hazard_since;      /* sim time hazard first seen by this car's lidar; <0 = none */
     double warned_at;         /* sim time an external warning was accepted; <0 = none */
     int braking;
@@ -55,15 +57,25 @@ static inline void driving_on_scan(struct driving *d, const struct car_lidar *l,
         }
     }
     double t = l->t_ns / 1e9;
-    d->prev_gap = d->gap;
-    d->gap = isinf(best) ? NAN : best - car_len / 2;
-    if (!isnan(d->gap) && !isnan(d->prev_gap) && d->prev_t >= 0) {
-        float dt = (float)(t - d->prev_t);
-        float c = (d->prev_gap - d->gap) / (dt > 1e-3f ? dt : 1e-3f);
-        d->closing = 0.6f * d->closing + 0.4f * c;
-    } else if (isnan(d->gap)) {
-        d->closing = 0;
+    float g = isinf(best) ? NAN : best - car_len / 2;
+    if (isnan(g)) {
+        /* missed return (fog dropout): keep the track for a moment instead of forgetting
+         * the object, so the closing speed is still known when it reappears */
+        if (d->prev_t < 0 || t - d->prev_t > TRACK_HOLD_S) {
+            d->gap = d->prev_gap = NAN;
+            d->closing = 0;
+            d->tracking = 0;
+        }
+        return;
     }
+    if (!isnan(d->gap) && d->prev_t >= 0) {
+        float dt = (float)(t - d->prev_t);
+        float c = (d->gap - g) / (dt > 1e-3f ? dt : 1e-3f);
+        d->closing = d->tracking ? 0.6f * d->closing + 0.4f * c : c;   /* first estimate: use it */
+        d->tracking = 1;
+    }
+    d->prev_gap = d->gap;
+    d->gap = g;
     d->prev_t = t;
 }
 

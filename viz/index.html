@@ -193,9 +193,10 @@ function setRuns(list) {
   extent = { lo: lo - 12, hi: hi + 14 };
   const holder = $("runs"); holder.innerHTML = "";
   const logs = $("logs"); logs.innerHTML = "";
+  const q = new URLSearchParams(location.search);
   runs.forEach((r, i) => {
     const relay = r.frames.some(f => f.radio && f.radio.length);
-    r.label = relay ? "With Relay + ChainBreak" : "Without Relay";
+    r.label = q.get(i === 0 ? "la" : "lb") || (relay ? "With Relay + ChainBreak" : "Without Relay");
     const el = document.createElement("section");
     el.className = "run";
     el.innerHTML = `<div class="run-head"><span class="title">${r.label}</span>

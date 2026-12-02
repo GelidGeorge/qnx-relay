@@ -1,0 +1,75 @@
+{
+ "name": "clear_road",
+ "description": "Clear road, no hazard. Eight cars at 80 km/h. Used for the security test: a hacked car forges hazard warnings.",
+ "tick_hz": 100,
+ "lidar_hz": 20,
+ "lidar_beams": 72,
+ "duration_s": 10,
+ "lanes": [
+  0.0,
+  3.5
+ ],
+ "fog": {
+  "lidar_range_m": 80.0,
+  "dropout_at_max_range": 0.1,
+  "noise_m": 0.03
+ },
+ "radio": {
+  "range_m": 300.0,
+  "delay_ms": 2.0,
+  "jitter_ms": 3.0,
+  "loss": 0.05,
+  "rssi_noise_db": 1.5
+ },
+ "cars": [
+  {
+   "id": 1,
+   "x": 0.0,
+   "v": 22.2,
+   "lane": 0
+  },
+  {
+   "id": 2,
+   "x": -22.5,
+   "v": 22.2,
+   "lane": 0
+  },
+  {
+   "id": 3,
+   "x": -42.5,
+   "v": 22.2,
+   "lane": 0
+  },
+  {
+   "id": 4,
+   "x": -67.0,
+   "v": 22.2,
+   "lane": 0
+  },
+  {
+   "id": 5,
+   "x": -88.5,
+   "v": 22.2,
+   "lane": 0
+  },
+  {
+   "id": 6,
+   "x": -112.5,
+   "v": 22.2,
+   "lane": 0
+  },
+  {
+   "id": 7,
+   "x": -133.0,
+   "v": 22.2,
+   "lane": 0
+  },
+  {
+   "id": 8,
+   "x": -158.5,
+   "v": 22.2,
+   "lane": 0
+  }
+ ],
+ "obstacles": []
+}

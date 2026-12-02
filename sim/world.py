@@ -85,6 +85,12 @@ class World:
         self.radio_jitter = radio.get("jitter_ms", 1.0) / 1e3
         self.radio_loss = radio.get("loss", 0.0)
         self.rssi_noise = radio.get("rssi_noise_db", 1.5)
+        # one shared radio channel: frames take airtime, and a busy channel makes the next
+        # frame wait (worst case: no priority between frames on the air)
+        self.bitrate = radio.get("bitrate_mbps", 6.0) * 1e6
+        self.frame_overhead = radio.get("frame_overhead_us", 100) / 1e6
+        self.channel_free = 0.0
+        self.channel_busy_s = 0.0
         self.cars = {}
         for c in sc["cars"]:
             b = Body("car", c["id"], c["x"], self.lanes[c.get("lane", 0)], CAR_L, CAR_W, c.get("v", 0.0))
@@ -190,6 +196,14 @@ class World:
             r += self.rng.gauss(0, self.lidar_noise)
             out[k] = max(1, min(65535, int(r * 100)))
         return out
+
+    def airtime(self, nbytes, now):
+        """Reserve the channel for one frame; return how long until it has been sent."""
+        dur = self.frame_overhead + (nbytes + 46) * 8 / self.bitrate     # + headers on the air
+        start = max(now, self.channel_free)
+        self.channel_free = start + dur
+        self.channel_busy_s += dur
+        return self.channel_free - now
 
     def radio_targets(self, sender):
         for c in self.cars.values():
@@ -330,7 +344,9 @@ def main():
                         # over-the-air sniffer would see them (cars never get this)
                         radio_log.append({"t": round(w.t, 3), "from": cid, "bytes": len(payload),
                                           "hdr": payload[:40].hex()})
+                        on_air = w.airtime(len(payload), time.monotonic())
                         for tgt, rssi, delay in w.radio_targets(c):
+                            delay += on_air
                             n_q += 1
                             pkt = wire.pack(wire.RADIO_RX, tgt.id, n_q, int(w.t * 1e9),
                                             wire.radio_body(payload, rssi))
@@ -346,7 +362,7 @@ def main():
     summary = {
         "scenario": name, "duration_s": duration, "wall_time_s": round(time.monotonic() - t0, 2),
         "collisions": w.collisions, "cars_crashed": crashed,
-        "radio": radio_stats,
+        "radio": dict(radio_stats, channel_busy_pct=round(100 * w.channel_busy_s / max(duration, 1e-9), 1)),
         "control": {str(cid): {"median_ms": round(pct(v, 50), 3) if v else None,
                                "p99_ms": round(pct(v, 99), 3) if v else None,
                                "max_ms": round(max(v), 3) if v else None,

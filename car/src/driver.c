@@ -27,8 +27,7 @@
 
 #include "carlink.h"
 #include "driving.h"
-#include "relay.h"
-#include <devctl.h>
+#include "relay_api.h"
 
 int main(int argc, char **argv) {
     const char *model = "human";
@@ -51,14 +50,15 @@ int main(int argc, char **argv) {
     struct driving d;
     driving_init(&d, strcmp(model, "aeb") == 0 ? REACTION_AEB_S : REACTION_HUMAN_S);
 
-    int fr = -1;
+    relay_t *rl = NULL;
     if (use_relay) {
-        fr = open(RELAY_DEV, O_RDWR | O_NONBLOCK);
-        if (fr == -1) { perror("open " RELAY_DEV); return 1; }
-        struct relay_sub sub = { RELAY_T_HAZARD, RELAY_T_HAZARD };
-        devctl(fr, RELAY_DCMD_SUBSCRIBE, &sub, sizeof sub, NULL);
+        rl = relay_open();
+        if (!rl) { perror("relay_open"); return 1; }
+        relay_subscribe(rl, RELAY_T_HAZARD, RELAY_T_HAZARD);
     }
-    struct { struct relay_in in; uint8_t payload[RELAY_MAX_PAYLOAD]; } rin;
+    struct relay_msg rin;
+    uint64_t send_worst_ns = 0, first_send_ns = 0;
+    double first_hazard_t = -1;
     double last_tx = -1;
     uint32_t sent = 0, heard = 0, heard_unknown = 0;
     double first_t = -1; unsigned first_hops = 0; float first_dist = NAN; unsigned first_between = 0;
@@ -78,11 +78,11 @@ int main(int argc, char **argv) {
                 last_scan = l.scan_seq;
             }
         }
-        if (fr != -1) {
+        if (rl) {
             double t = s.t_ns / 1e9;
             d.car_len = s.car_length_cm / 100.0f;
             /* warnings from other cars */
-            while (read(fr, &rin, sizeof rin) > 0) {
+            while (relay_recv(rl, &rin, 0) >= (ssize_t)sizeof(struct relay_hazard)) {
                 struct relay_hazard hz;
                 memcpy(&hz, rin.payload, sizeof hz);
                 if (rin.in.where != RELAY_WHERE_AHEAD) { heard_unknown++; continue; }
@@ -101,14 +101,14 @@ int main(int argc, char **argv) {
             }
             /* this car's own hazard: warn the cars behind */
             if ((d.hazard_since >= 0 || s.crashed) && t - last_tx >= 0.2) {
-                struct { struct relay_out h; struct relay_hazard hz; } __attribute__((packed)) m = {
-                    { RELAY_T_HAZARD, 0, RELAY_SAFETY, 8, sizeof(struct relay_hazard) },
-                    { s.crashed ? HAZARD_COLLISION
-                                : (d.closing > 0.8f * s.speed ? HAZARD_STOPPED_OBJECT : HAZARD_HARD_BRAKING), 0,
-                      (uint16_t)(s.crashed || isnan(d.gap) ? 0 : d.gap * 10),
-                      (uint16_t)(d.closing > 0 ? d.closing * 100 : 0), (uint16_t)(s.speed * 100) },
-                };
-                if (write(fr, &m, sizeof m) == sizeof m) sent++;
+                int kind = s.crashed ? HAZARD_COLLISION
+                         : (d.closing > 0.8f * s.speed ? HAZARD_STOPPED_OBJECT : HAZARD_HARD_BRAKING);
+                uint64_t t0 = car_now_ns();
+                if (first_hazard_t < 0) first_hazard_t = t;
+                if (relay_send_hazard(rl, kind, s.crashed || isnan(d.gap) ? 0 : d.gap, d.closing, s.speed) == 0) sent++;
+                uint64_t took = car_now_ns() - t0;          /* how long the send call blocked */
+                if (took > send_worst_ns) send_worst_ns = took;
+                if (sent == 1) first_send_ns = took;
                 last_tx = t;
             }
         }
@@ -127,9 +127,12 @@ int main(int argc, char **argv) {
             printf("t=%.2f v=%.1f gap=%.1f closing=%.1f cmd=%.1f\n",
                    s.t_ns / 1e9, s.speed, d.gap, d.closing, c.accel_cmd);
     }
-    if (fr != -1) {
-        struct relay_stats rs = { 0 };
-        devctl(fr, RELAY_DCMD_STATS, &rs, sizeof rs, NULL);
+    if (rl) {
+        struct relay_stats rs;
+        relay_get_stats(rl, &rs);
+        if (first_hazard_t >= 0)
+            printf("chainbreak: own lidar saw danger at t=%.3f s; sending the warning took %.0f us "
+                   "(worst send %.0f us)\n", first_hazard_t, first_send_ns / 1e3, send_worst_ns / 1e3);
         if (first_t >= 0)
             printf("chainbreak: first warning at t=%.3f s, %u hops, hazard %.1f m ahead, %u cars between, "
                    "%.0f us inside cars on the way, picked up %.0f us after radio arrival\n",
@@ -138,6 +141,8 @@ int main(int argc, char **argv) {
                "relayd: rx %u dup %u relayed %u, safety send worst %u us, relay worst %u us, beacons %u\n",
                sent, heard, heard_unknown, rs.rx, rs.dup, rs.relayed, rs.safety_tx_worst_us,
                rs.relay_worst_us, rs.tx[RELAY_NORMAL]);
+        printf("chainbreak: relayd mode 0x%x, bad signatures dropped %u, library reconnects %u\n",
+               rs.mode, rs.bad_sig, relay_reconnects(rl));
     }
     printf("driver (%s%s): %u decisions, update-to-decision mean %.1f us, worst %.1f us, %s\n",
            model, use_relay ? " + chainbreak" : "", ticks, ticks ? sum_ns / 1e3 / ticks : 0.0, worst_ns / 1e3,

@@ -1,35 +1,37 @@
-# Relay + ChainBreak — 15-day plan (Dec 1 – Dec 15, 2026)
+# Plan (updated Dec 2, 2026)
 
-Hackathon: QNX Global Hackathon, category **Automotive & Mobility**.
+Hackathon: QNX Global Hackathon. Category **Automotive & Mobility**; bonus entries Best
+Codelab / Tutorial and Best use of QNX-specific Technologies.
 Deadline: Dec 15, 2026, 2:00 pm Eastern = Dec 16, 00:30 India time. Target submit: Dec 14.
 
-**Relay**: an open car-to-car (vehicle-to-vehicle) message layer for QNX. Each car runs a
-resource manager `/dev/relay`. Fixed message envelope (rotating sender ID, message type with
-reserved safety types and car-maker ranges, urgency: safety / normal / bulk, hop limit,
-lidar-measured neighbour positions, timestamp, car-maker payload). Messages are passed
-backward car to car with duplicate suppression. Safety messages keep their deadline using
-QNX priority inheritance. No GPS: positions come from each car's own lidar.
+**Direction (decided Dec 2):** Relay, the open car-to-car communication layer car makers
+build on, is the product. ChainBreak (fog pile-up prevention) is the safety app that
+proves it. The "why QNX" proof: a busy car maker's app can never delay a safety warning,
+shown with QNX kernel traces. No object detection or overtaking: they would not show QNX.
 
-**ChainBreak**: pile-up prevention built on Relay. The story is fog on an Indian expressway:
-without Relay 8 cars pile up, with Relay none do.
+## Done (Dec 1–2)
 
-**Mac side**: world simulator (physics, simulated lidar with fog, radio with range, delay
-and loss) and a top-down web view.
+- [x] Fleet of 8 QNX 8.0 cars on one Mac (Apple Hypervisor, patched QEMU), 12 s boot
+- [x] World simulator: physics, lidar in fog, shared radio channel (6 Mbit/s), crashes
+- [x] carlink: the car's hardware as QNX resource managers
+- [x] Relay (`/dev/relay`): envelope, urgency queues, multi-hop, duplicates, rotating ids,
+      GPS-free ordering from lidar gaps, signing (HMAC-SHA256), experiment switches
+- [x] librelay (C API, reconnect, kernel timeouts), message registry, developer guide
+- [x] ChainBreak (slot stopping), Maker A example app (road reports, CPU hog, map flood)
+- [x] relay_guard restart, relay_selftest, relay_spoof security test
+- [x] Kernel-trace proof of priority inheritance (`tools/trace_report.py`)
+- [x] Replay page, one-command demo, experiment runner, README, codelab, video script
 
-Inspired by India's draft rule (Ministry of Road Transport and Highways, Aug 2026, standard
-AIS-230) for vehicle-to-vehicle radios in new vehicles. We do NOT claim compliance.
+## Remaining
 
-| Day | Date | Work | Checkpoint |
-|---|---|---|---|
-| 1 | Dec 1 | Repo, license, fleet of QNX cars + timing spike | **PASSED: 8 cars, 0 lost, ~1 ms round trip** |
-| 2–3 | Dec 2–3 | World simulator: road, car physics, simulated lidar, fog, radio model; car software on QNX | **DONE Dec 2: 8 QNX cars reproduce the pile-up, 0 missed deadlines** |
-| 4–6 | Dec 4–6 | Relay: `/dev/relay`, envelope, backward relaying, urgency levels | **Day 6 checkpoint met early (Dec 2): 8 cars, 1 of 8 crash with Relay vs 8 of 8 without, multi-hop** |
-| 7–8 | Dec 7–8 | ChainBreak brake cascade, with/without comparison | |
-| 9 | Dec 9 | Top-down web view, recorded runs that replay in a browser | **First version done Dec 2** |
-| 10 | Dec 10 | Stress tests, kernel-trace timing proof | |
-| 11 | Dec 11 | Codelab: running a QNX fleet at full speed on Apple Silicon | |
-| 12 | Dec 12 | README, build instructions, "Evidence of QNX use" | |
-| 13–14 | Dec 13–14 | Video (under 3 min), Devpost page, submit | |
-| 15 | Dec 15 | Buffer | |
+| Date | Work | Who |
+|---|---|---|
+| Dec 3–4 | Review pass: README and docs read cold; fix anything unclear; GitHub repo (private) | Claude + you |
+| Dec 5–6 | Polish the replay for the video (labels, 1080p layout); record terminal takes | Claude + you |
+| Dec 7–9 | Record and edit the video (your voice-over), upload to YouTube (public) | You (Claude drafts) |
+| Dec 10–11 | Devpost page: description, links, codelab URL; make the repo public | You (Claude drafts) |
+| Dec 12–13 | Full rerun from a clean clone, as a judge would | Claude |
+| Dec 14 | Submit | You |
+| Dec 15 | Buffer | |
 
-Cut order if behind: AI incident report → shoulder escape → stress tests → fewer cars.
+User-side items: join the hackathon on Devpost; YouTube channel; change the myQNX password.

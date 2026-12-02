@@ -53,11 +53,13 @@ struct __attribute__((packed)) relay_env {
     uint16_t chain_dm;        /* distance from origin's front bumper back to the transmitter's
                                  front bumper along the chain of relays; 0xFFFF = unknown */
     uint8_t  chain_cars;      /* vehicles between origin and transmitter; 0xFF = unknown */
-    uint8_t  reserved;
+    uint8_t  flags;           /* RELAY_ENV_* */
 };
+#define RELAY_ENV_SIGNED  0x01u   /* an 8-byte tag follows the payload (see relayd -k) */
+#define RELAY_TAG_LEN     8
 
 #define RELAY_FRAME_MAX   1024
-#define RELAY_MAX_PAYLOAD (RELAY_FRAME_MAX - (int)sizeof(struct relay_env))
+#define RELAY_MAX_PAYLOAD (RELAY_FRAME_MAX - (int)sizeof(struct relay_env) - RELAY_TAG_LEN)
 #define RELAY_GAP_NONE    (-1)
 #define RELAY_CHAIN_NONE  0xFFFFu
 
@@ -117,7 +119,12 @@ struct relay_stats {
     uint32_t id_rotations;
     uint32_t safety_tx_worst_us;                 /* app write -> radio write, worst case */
     uint32_t relay_worst_us;                     /* radio in -> relayed copy out, worst case */
+    uint32_t bad_sig;                            /* dropped: missing or wrong signature */
+    uint32_t mode;                               /* RELAY_MODE_* flags relayd runs with */
 };
+#define RELAY_MODE_NO_INHERIT  0x1u   /* -I: priority inheritance off (experiment) */
+#define RELAY_MODE_ONE_QUEUE   0x2u   /* -n: no urgency levels, one queue (experiment) */
+#define RELAY_MODE_SIGNED      0x4u   /* -k: messages signed and checked */
 #define RELAY_DCMD_SUBSCRIBE  __DIOT(_DCMD_MISC, 0x51, struct relay_sub)
 #define RELAY_DCMD_CLEAR_SUBS __DION(_DCMD_MISC, 0x52)
 #define RELAY_DCMD_STATS      __DIOF(_DCMD_MISC, 0x53, struct relay_stats)

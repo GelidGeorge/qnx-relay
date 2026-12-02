@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Run every experiment on the QNX fleet and write the results table (runs/results.md).
+# Needs the fleet up:  ./fleet/fleet.sh up 8 && ./fleet/run.sh --deploy
+#   fleet/experiments.sh [SEEDS]      SEEDS: how many random seeds per experiment (default 3)
+set -uo pipefail
+cd "$(dirname "$0")/.."
+SEEDS="${1:-3}"
+K="-k /tmp/relay/fleet.key"
+BUSY="-b 400:500 -t 5"          # Maker A: CPU busy 400 ms of every 500 ms + map-tile flood
+FOG=sim/scenarios/fog_pileup.json
+HOP=sim/scenarios/fog_pileup_multihop.json
+CLEAR=sim/scenarios/clear_road.json
+OUT=runs/results.md
+: > runs/results.tsv
+
+run() {   # name scenario model env...
+  local name=$1 sc=$2 model=$3; shift 3
+  for s in $(seq 1 "$SEEDS"); do
+    local label="exp-$name-s$s"
+    env "$@" SEED=$s timeout 180 ./fleet/run.sh "$sc" "$label" "$model" >/dev/null 2>&1
+    python3 tools/run_summary.py "runs/$label" "$name" >> runs/results.tsv
+    echo "  $name seed $s: $(tail -1 runs/results.tsv | cut -f3-5)"
+  done
+}
+
+echo "== fog pile-up: with and without Relay"
+run no-relay           "$FOG" human
+run relay              "$FOG" human+relay       RELAY_OPTS="$K"
+run no-relay-multihop  "$HOP" human
+run relay-multihop     "$HOP" human+relay       RELAY_OPTS="$K"
+echo "== busy car: Maker A's app hogging the CPU and flooding the radio on every car"
+run A-qnx-as-designed  "$FOG" human+relay       RELAY_OPTS="$K"    MAKER_OPTS="$BUSY"
+run B-no-inheritance   "$FOG" human+relay       RELAY_OPTS="$K -I" MAKER_OPTS="$BUSY"
+run C-one-queue        "$FOG" human+relay       RELAY_OPTS="$K -n" MAKER_OPTS="$BUSY"
+echo "== relayd killed on car 3 at 3.5 s, just before the danger"
+run restart            "$FOG" human+relay       RELAY_OPTS="$K" KILL_CAR=3 KILL_S=3.5
+echo "== security: car 8 hacked, forging warnings on a clear road"
+run attack-unsigned    "$CLEAR" human+relay     ATTACK_CAR=8 ATTACK_S=4
+run attack-signed      "$CLEAR" human+relay     RELAY_OPTS="$K" ATTACK_CAR=8 ATTACK_S=4
+
+python3 tools/run_summary.py --table runs/results.tsv > "$OUT"
+cat "$OUT"

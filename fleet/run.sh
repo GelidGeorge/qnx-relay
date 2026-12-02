@@ -9,10 +9,14 @@ cd "$(dirname "$0")/.."
 FLEET=fleet/fleet.sh
 
 deploy() {
-  ./env/qnx-env.sh run 'source ~/qnx800/qnxsdp-env.sh >/dev/null && make -s -C ~/qnxprojects/relay/car'
+  ./env/qnx-env.sh run 'source ~/qnx800/qnxsdp-env.sh >/dev/null && make -B -s -C ~/qnxprojects/relay/car'
+  # shared fleet signing key (demo only: real cars would hold per-vehicle certificates)
+  mkdir -p runs; [ -s runs/fleet.key ] || head -c 32 /dev/urandom > runs/fleet.key
   for i in $($FLEET list); do
-    $FLEET ssh "$i" 'mkdir -p /tmp/relay'
-    for f in car/build/aarch64le/* car/run_car.sh; do $FLEET cp "$i" "$f" /tmp/relay/; done
+    $FLEET ssh "$i" 'slay -f run_car.sh carlink relay_guard relayd driver maker_a relay_spoof >/dev/null 2>&1; mkdir -p /tmp/relay'
+    for f in car/build/aarch64le/carlink car/build/aarch64le/relayd car/build/aarch64le/relay_guard car/build/aarch64le/driver \
+             car/build/aarch64le/maker_a car/build/aarch64le/relay_selftest car/build/aarch64le/relay_spoof car/run_car.sh; do $FLEET cp "$i" "$f" /tmp/relay/; done
+    $FLEET cp "$i" runs/fleet.key /tmp/relay/fleet.key
     $FLEET ssh "$i" 'chmod +x /tmp/relay/*'
   done &
   wait
@@ -25,14 +29,21 @@ SC="$1"; LABEL="$2"; MODEL="${3:-human}"
 $FLEET ssh 1 'test -x /tmp/relay/run_car.sh' 2>/dev/null || deploy
 N=$(python3 -c "import json; print(len(json.load(open('$SC'))['cars']))")
 OUT="runs/$LABEL"; mkdir -p "$OUT"
-python3 sim/world.py "$SC" --out "$OUT" > "$OUT/sim.log" 2>&1 &
+python3 sim/world.py "$SC" --out "$OUT" --seed "${SEED:-1}" > "$OUT/sim.log" 2>&1 &
 SIM=$!
 sleep 0.5
 for i in $(seq 1 "$N"); do
-  $FLEET ssh "$i" "RELAY_OPTS='${RELAY_OPTS:-}' /tmp/relay/run_car.sh $i $MODEL" > "$OUT/car$i.log" 2>&1 &
+  $FLEET ssh "$i" "RELAY_OPTS='${RELAY_OPTS:-}' MAKER_OPTS='${MAKER_OPTS:-}' TRACE_SECS='$( [ "$i" = "${TRACE_CAR:-0}" ] && echo "${TRACE_SECS:-8}" )' ATTACK_S='$( [ "$i" = "${ATTACK_CAR:-0}" ] && echo "${ATTACK_S:-3}" )' KILL_RELAYD_S='$( [ "$i" = "${KILL_CAR:-0}" ] && echo "${KILL_S:-3}" )' /tmp/relay/run_car.sh $i $MODEL" > "$OUT/car$i.log" 2>&1 &
 done
 wait $SIM
 wait
 sed -n '/done in/,$p' "$OUT/sim.log"
+if [ -n "${TRACE_CAR:-}" ]; then          # fetch and decode the kernel trace of that car
+  sleep 1
+  scp -q -P $((2300 + TRACE_CAR)) -i "$(cd .. && pwd)/vm/ssh/id_ed25519" -o StrictHostKeyChecking=no \
+      -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "root@localhost:/dev/shmem/relay.kev" "$OUT/car$TRACE_CAR.kev"
+  ./env/qnx-env.sh run "source ~/qnx800/qnxsdp-env.sh >/dev/null && traceprinter -f ~/qnxprojects/relay/$OUT/car$TRACE_CAR.kev > ~/qnxprojects/relay/$OUT/car$TRACE_CAR.trace.txt"
+  echo "kernel trace: $OUT/car$TRACE_CAR.kev ($(wc -l < "$OUT/car$TRACE_CAR.trace.txt") lines decoded)"
+fi
 echo "car-side summaries:"
-for i in $(seq 1 "$N"); do grep -h 'driver\|carlink .*run over' "$OUT/car$i.log" | sed "s/^/  [car $i] /"; done
+for i in $(seq 1 "$N"); do grep -h 'driver\|carlink .*run over\|maker_a: road' "$OUT/car$i.log" | sed "s/^/  [car $i] /"; done

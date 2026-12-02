@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Summarise one fleet run (runs/LABEL) as a TSV row, or turn rows into a Markdown table.
+  run_summary.py runs/LABEL NAME      -> one TSV line
+  run_summary.py --table results.tsv  -> Markdown table (median over seeds)
+"""
+import glob, json, os, re, statistics, sys
+
+
+def row(folder, name):
+    s = json.load(open(os.path.join(folder, "summary.json")))
+    frames = [json.loads(l) for l in open(os.path.join(folder, "world.jsonl"))][1:]
+    hard = set()
+    for f in frames:
+        for c in f["cars"]:
+            if c["cmd"] < -3 and not c["crashed"]:
+                hard.add(c["id"])
+    logs = "".join(open(p).read() for p in glob.glob(os.path.join(folder, "car*.log")))
+    num = lambda pat: [int(x) for x in re.findall(pat, logs)]
+    send = num(r"safety send worst (\d+) us")
+    late = sum(v["late_ticks"] for v in s["control"].values())
+    ticks = sum(v["ticks"] for v in s["control"].values())
+    restarts = len(re.findall(r"relay_guard: relayd died", logs))
+    return [name, os.path.basename(folder), str(len(s["cars_crashed"])), str(len(hard)),
+            str(max(send) if send else ""), f"{100 * late / max(ticks, 1):.1f}",
+            str(sum(num(r"bad signatures dropped (\d+)"))), str(restarts)]
+
+
+def table(path):
+    rows = [l.rstrip("\n").split("\t") for l in open(path) if l.strip()]
+    order, by = [], {}
+    for r in rows:
+        if r[0] not in by:
+            order.append(r[0]); by[r[0]] = []
+        by[r[0]].append(r)
+    out = ["| Experiment | Runs | Cars crashed (of 8), each run | Cars braking hard | "
+           "Safety send worst (µs, app → radio) | Control deadlines missed | Forged messages dropped | relayd restarts |",
+           "|---|---|---|---|---|---|---|---|"]
+    for n in order:
+        rs = by[n]
+        med = lambda i: statistics.median(float(r[i]) for r in rs if r[i] != "")
+        safe = [r[4] for r in rs if r[4]]
+        out.append(f"| {n} | {len(rs)} | {', '.join(r[2] for r in rs)} | {', '.join(r[3] for r in rs)} | "
+                   f"{max(int(x) for x in safe) if safe else '-'} | {med(5):.1f}% | "
+                   f"{sum(int(r[6]) for r in rs)} | {sum(int(r[7]) for r in rs)} |")
+    return "\n".join(out)
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "--table":
+        print(table(sys.argv[2]))
+    else:
+        print("\t".join(row(sys.argv[1], sys.argv[2])))

@@ -35,6 +35,7 @@ class Car:
         self.gap = self.prev_gap = None
         self.prev_t = None
         self.closing = 0.0
+        self.tracking = False
         self.hazard_since = None       # sim time hazard first perceived
         self.warned_at = None          # sim time radio warning heard
         self.braking = False
@@ -55,13 +56,18 @@ class Car:
             if abs(r * math.sin(th)) < 1.2:
                 fwd = r * math.cos(th)
                 best = fwd if best is None else min(best, fwd)
-        self.prev_gap, self.gap = self.gap, (best - self.car_l / 2) if best is not None else None
-        if self.gap is not None and self.prev_gap is not None and self.prev_t is not None:
-            c = (self.prev_gap - self.gap) / max(1e-3, t - self.prev_t)
-            self.closing = 0.6 * self.closing + 0.4 * c
-        elif self.gap is None:
-            self.closing = 0.0
-        self.prev_t = t
+        g = (best - self.car_l / 2) if best is not None else None
+        if g is None:
+            # missed return (fog): keep the track for 0.3 s (same as car/include/driving.h)
+            if self.prev_t is None or t - self.prev_t > 0.3:
+                self.gap = self.prev_gap = None
+                self.closing, self.tracking = 0.0, False
+            return
+        if self.gap is not None and self.prev_t is not None:
+            c = (self.gap - g) / max(1e-3, t - self.prev_t)
+            self.closing = 0.6 * self.closing + 0.4 * c if self.tracking else c
+            self.tracking = True
+        self.prev_gap, self.gap, self.prev_t = self.gap, g, t
 
     def decide(self, t, v, crashed):
         if crashed:

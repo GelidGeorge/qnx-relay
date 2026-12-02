@@ -1,0 +1,124 @@
+# Building on Relay: guide for car makers and app developers
+
+Relay is a car-to-car message layer for QNX 8.0. Your app runs as an ordinary QNX
+process on the car, links `librelay`, and exchanges messages with nearby cars. Relay
+handles the radio, passing messages on from car to car, duplicate suppression, signing,
+and working out where the sender is. It does that without GPS.
+
+```c
+#include "relay_api.h"                      /* car/include/, link car/build/aarch64le/librelay.a */
+
+relay_t *r = relay_open();
+relay_subscribe(r, MAKERA_T_ROAD_SURFACE, MAKERA_T_ROAD_SURFACE);
+
+struct makera_road rep = { .grip_pct = 55, .surface = 1 };
+relay_send(r, MAKERA_T_ROAD_SURFACE, RELAY_MAKER_A, RELAY_NORMAL, 2, &rep, sizeof rep);
+
+struct relay_msg m;
+if (relay_recv(r, &m, 100) >= 0 && m.in.where == RELAY_WHERE_AHEAD)
+    printf("%u cars ahead, %.1f m: grip %u%%\n", m.in.cars_between, relay_msg_dist_m(&m),
+           ((struct makera_road *)m.payload)->grip_pct);
+```
+
+Full example: `car/src/maker_a.c`. Library tests: `car/src/relay_selftest.c`.
+
+## API (`car/include/relay_api.h`)
+
+| Call | What it does |
+|---|---|
+| `relay_open()` | Connects to relayd (`/dev/relay`). |
+| `relay_subscribe(r, lo, hi)` | Receive only types `lo..hi` (up to 8 ranges). With no subscription you get every type except beacons. |
+| `relay_send(r, type, maker, urgency, hop_limit, payload, len)` | Broadcast. Up to `RELAY_MAX_PAYLOAD` (978) bytes. `EAGAIN`: your urgency's queue is full, so back off. |
+| `relay_recv(r, &m, timeout_ms)` | One message, waiting up to `timeout_ms` (0 = don't wait, -1 = forever). Uses a QNX kernel timeout: no polling. |
+| `relay_send_hazard(...)` | The standard safety message. |
+| `relay_get_stats(r, &st)` | Counters for this car. |
+
+If relayd restarts (it is supervised by `relay_guard`), the library reconnects on your
+next call and restores your subscriptions. Tested: sending works again 11 ms after
+relayd was killed. One `relay_t` per thread.
+
+## What every received message tells you (`struct relay_in`)
+
+- `env.type`, `env.maker`, `env.urgency`, `env.hops` (times relayed), `env.age_us`
+  (time spent inside cars on the way)
+- `where`: `RELAY_WHERE_AHEAD`, `BEHIND` or `UNKNOWN`, relative to *this* car
+- `dist_dm`: front bumper to the sender's front bumper (decimetres) when ahead
+- `cars_between`: vehicles between you and the sender
+- `rssi_dbm`, `rx_mono_ns` (when the radio got it)
+
+Position comes from lidar, not GPS. The car directly ahead measures the same physical
+gap with its rear lidar that this car measures with its front lidar. Matching the two
+numbers in beacons identifies the car ahead, and chaining the matches gives the ordered
+list of cars ahead with distances.
+
+## Urgency: what your app gets, and what it can never do
+
+| Urgency | Who may use it | How it is sent |
+|---|---|---|
+| `RELAY_SAFETY` | Safety types `0x0000-0x00FF` only (registry below) | At once, inside your `write`, at your thread's priority. Relayed by every car immediately (relay thread priority 45). |
+| `RELAY_NORMAL` | Anyone | Queue served by relayd's transmit thread (priority 15). |
+| `RELAY_BULK` | Anyone | Separate queue, rate-limited (default 50 frames/s per car, `relayd -b`), only when NORMAL is empty. |
+
+The guarantee: **an app cannot delay a safety message**, by flooding the radio or by
+keeping the CPU busy:
+
+- Bulk traffic waits in its own rate-limited queue, so it never sits in front of safety.
+  Measured: with Maker A flooding map tiles on every car, the safety send took ≤ 56 µs.
+  With one shared queue (`relayd -n`, experiment only), warnings were stuck behind tiles
+  and 8 of 8 cars crashed.
+- `/dev/relay` requests are served at the requesting app's priority (QNX priority
+  inheritance through message passing), so a busy lower-priority app cannot hold up the
+  safety app's request. Measured with QNX kernel traces: relayd served the driver at
+  priority 30 while Maker A's busy thread had 77% of the CPU, and the longest wait was
+  0.17 ms. With inheritance switched off (`relayd -I`, experiment only), the wait was
+  452 ms.
+- Beacons (where am I) are sent by relayd's own sensing thread, not through any app queue.
+
+Rules for app developers:
+- Run your app's threads below the safety apps (the driver runs at 30; Maker A runs at 12 and 20).
+- Use `NORMAL` for small periodic data and `BULK` for anything big. Handle `EAGAIN`.
+- Don't spin when Relay is unavailable: `relay_recv` returns `-1`; back off.
+
+## Message registry (`car/include/relay_types.h`)
+
+| Range | Owner | Meaning |
+|---|---|---|
+| `0x0000-0x00FF` | Relay (reserved) | Safety. Always `RELAY_SAFETY`. |
+| `0x0100-0x7FFF` | Relay | Standard, non-safety. |
+| `0x8000-0xFFFF` | Car makers | Meaning set by the maker named in `env.maker`. Two makers may use the same number for different things. |
+
+Defined types:
+
+| Type | Name | Payload | Notes |
+|---|---|---|---|
+| `0x0001` | `RELAY_T_HAZARD` | `struct relay_hazard` (kind, gap to hazard, closing speed, speed) | Sent by ChainBreak when a car's lidar sees danger, every 200 ms, hop limit 8 |
+| `0x0002` | `RELAY_T_HARD_BRAKE` | `struct relay_hazard` | Reserved |
+| `0x0100` | `RELAY_T_BEACON` | `struct relay_beacon` (cars ahead, distances) | relayd only, 10 per second, never relayed; apps get `EPERM` |
+
+Registered makers (example registry): `0x0A01` Maker A, with types `0x8001`
+`MAKERA_T_ROAD_SURFACE` (`struct makera_road`) and `0x8002` `MAKERA_T_MAP_TILE` (bulk).
+
+## On-air envelope (`car/include/relay.h`, 38 bytes)
+
+`magic 'RY'`, version, urgency, type, maker, origin id, message id, sender id, hops, hop
+limit, payload length, age, sender's lidar gaps ahead and behind, sender's speed,
+distance and car count back to the origin, flags. Then the payload, then an 8-byte
+signature tag when signing is on.
+
+- **Privacy:** ids are random and change every 60 s (`relayd -r`).
+- **Authenticity:** with `relayd -k KEYFILE`, the originator signs the parts relays never
+  change (HMAC-SHA256 via OpenSSL, truncated to 8 bytes). Unsigned or wrongly signed
+  messages are dropped. Tested: forged warnings from a hacked car made 6 cars brake hard
+  without signing, and 0 with it. A production system would use per-vehicle certificates
+  (IEEE 1609.2) instead of a shared fleet key.
+
+## Limits (stated plainly)
+
+- The lidar ordering assumes one lane of traffic, needs the next car to be visible (fog
+  thicker than the gap breaks the chain, and then messages arrive with `where =
+  UNKNOWN`), and needs uneven gaps (identical spacing is ambiguous).
+- Relayed copies carry the relaying car's gaps and distance unsigned: a hacked car in
+  the chain could misreport distances, though it cannot forge a hazard.
+- The radio is simulated (range, delay, loss, shared 6 Mbit/s channel). It is not the
+  real ETSI or SAE message sets. Relay is the in-car layer that would sit on top of a
+  real vehicle-to-vehicle radio.

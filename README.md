@@ -1,16 +1,183 @@
-# Relay
+# Relay: an open car-to-car communication layer for QNX
 
-An open car-to-car message layer for QNX 8.0, and **ChainBreak**, a pile-up prevention
-demo built on it. Every car is a real QNX 8.0 system (QEMU virtual machine); a world
-simulator on the host provides roads, simulated lidar, fog and the radio between cars.
+**Relay** is a vehicle-to-vehicle message layer that runs on QNX 8.0. Any car maker can
+build on it: their apps exchange messages with nearby cars through `/dev/relay`. Relay
+passes them on from car to car, works out where each sender is from lidar instead of GPS,
+signs them, and guarantees that **no app, however busy or broken, can delay a safety
+warning**.
 
-Work in progress for the QNX Global Hackathon 2026. See `docs/plan.md`.
+**ChainBreak** is the safety app built on it. In dense fog, the car that sees a stalled
+truck warns every car behind it within milliseconds, and each car brakes to its own slot
+in the queue.
 
-- `fleet/` — run a fleet of QNX cars on one machine (`fleet.sh`), run a scenario on it (`run.sh`)
-- `car/` — code that runs on each QNX car: `carlink` (the car's hardware as QNX devices), `relayd` (Relay at `/dev/relay`) and `driver` (with ChainBreak)
-- `sim/` — world simulator (host)
-- `viz/` — top-down replay in the browser (`viz/serve.sh RUN_A RUN_B` compares two runs)
-- `env/` — QNX SDK container and the QEMU build for Apple Silicon
-- `docs/` — design notes and results
+Every car in the demo is a real QNX 8.0 computer (a QEMU virtual machine) running our C
+code. Up to 8 run at once on one Mac. A simulator on the host plays the physical world:
+road, lidar in fog, and the radio between cars.
 
-License: Apache-2.0, except `env/qemu-hvf-qnx.patch` (GPL-2.0, see `env/QEMU-PATCH-LICENSE.md`).
+> Video (under 3 minutes): *link added at submission*
+
+## The problem
+
+Fog pile-ups kill people every winter on north Indian expressways: one car hits an
+obstacle it saw too late, and the cars behind, too close to see or react, follow it in.
+India's Ministry of Road Transport and Highways published a draft rule in August 2026
+proposing vehicle-to-vehicle radios in new vehicles (standard AIS-230, voluntary from
+October 2027, mandatory from October 2028). Relay is *inspired by* that rule; it does not
+implement or claim compliance with AIS-230.
+
+A radio that can carry a warning is only half the answer. In a real car, the
+software that sends it shares the computer with infotainment, maps and every car maker's
+own apps. **A warning that arrives late saves nobody.** That is a real-time problem, and
+this is what QNX is for.
+
+## Results (8 QNX cars, dense fog, stalled truck, 80 km/h, gaps of 15–21 m)
+
+Full table and method: [docs/results.md](docs/results.md). Reproduce: `fleet/experiments.sh`.
+
+| What runs on the cars | Cars crashed (of 8) |
+|---|---|
+| Human drivers, no Relay | **8** every run |
+| Lidar automatic emergency braking, no Relay | **8** |
+| Relay + ChainBreak | **1**: only the car that hits the truck itself |
+| Relay + ChainBreak, radio reaches only ~2 cars (warnings relayed up to 3 hops) | **1** |
+| Relay + ChainBreak, **Maker A's app hogging every car's CPU and flooding the radio** | **1**, safety warning sent in ≤ 56 µs |
+| Same busy cars, but one QNX setting changed: priority inheritance off | 2, control loops frozen up to 452 ms |
+| Same busy cars, but no urgency levels: safety waits behind bulk data | **8** |
+| Relay killed on a car just before the danger | 1: restarted at once, apps reconnect in ~11 ms |
+| A hacked car forges warnings on a clear road, no signing | 6 cars brake hard for nothing |
+| Same, with Relay's message signing | 0 cars react; all forgeries dropped |
+
+## Why QNX: the evidence
+
+- **Priority inheritance through message passing.** Apps reach Relay through ordinary
+  `open`/`read`/`write` on `/dev/relay`. QNX turns each call into a message, and relayd's
+  thread serving it runs at the *caller's* priority. A QNX kernel trace of car 1, with
+  Maker A's busy thread taking 77% of the CPU, shows relayd serving the safety app at
+  priority 30 (its own priority is 10), with a longest wait of **0.17 ms**. Switch
+  inheritance off with one channel flag (`_NTO_CHF_FIXED_PRIORITY`, `relayd -I`) and the
+  same trace shows waits of **452 ms**, with the driver's 100 Hz control loop frozen 18
+  times. That's a priority inversion, and the kernel trace proves it
+  (`tools/trace_report.py`).
+- **Resource managers.** The car's hardware (`/dev/vehicle/*`, `/dev/radio`) and Relay
+  (`/dev/relay`) are QNX resource managers. Readers block in the kernel until data
+  arrives (deferred replies, `_RESMGR_NOREPLY` + `MsgReply`), with no polling. Swap the
+  simulator for real lidar and radio drivers presenting the same devices, and nothing
+  above changes.
+- **Microkernel fault isolation.** Every component is its own process. Kill relayd and
+  `relay_guard` restarts it immediately; apps using `librelay` reconnect on their next
+  call. The car keeps driving throughout.
+- **Determinism you can measure.** Mean decision time 35 µs per 100 Hz tick, 0 missed
+  control deadlines in normal runs; safety message from app to radio ≤ 71 µs; relayed
+  copy out ≤ 150 µs.
+
+## How it fits together
+
+```
+ one QNX 8.0 car (QEMU aarch64 virtual machine, 1 CPU)
+ ┌──────────────────────────────────────────────────────────────────────────┐
+ │ driver + ChainBreak (prio 30)     maker_a (Maker A's app, prio 12/20)    │
+ │        │ librelay                         │ librelay                     │
+ │        ▼                                  ▼                              │
+ │ relayd  /dev/relay   rx 45 · sensing 25 · queue 15 · requests at caller's │
+ │        │ /dev/radio, /dev/vehicle/*        ▲ relay_guard restarts it      │
+ │ carlink (the car's "hardware" as QNX devices)                            │
+ └────────┼─────────────────────────────────────────────────────────────────┘
+          │ UDP (sim/wire.py = car/include/relay_wire.h)
+ ┌────────▼───────────────────────────────────┐      ┌──────────────────────┐
+ │ world simulator on the host (sim/world.py) │ ───▶ │ replay page (viz/)   │
+ │ physics · lidar in fog · shared radio      │      │ top-down, side by side│
+ └────────────────────────────────────────────┘      └──────────────────────┘
+```
+
+All driving decisions are made on the QNX cars. The host only plays the world, and the
+cars never receive their true positions.
+
+## Try it
+
+### Just watch (no QNX needed, 1 minute)
+
+```bash
+./demo.sh replay        # then open the printed URL
+```
+
+The bundled recordings replay top-down: without Relay above, with Relay below, synced in time.
+
+### Run it on QNX
+
+**Built and tested with:** QNX SDP 8.0 (QNX OS 8.0.0, QNX Everywhere licence) ·
+target: QEMU `virt` machine, aarch64le, image from `mkqnximage --type=qemu` ·
+toolchain: `qcc -Vgcc_ntoaarch64le` (GCC 12.2) from the SDP, run in a Linux container ·
+host: macOS on Apple Silicon (Apple Hypervisor with a patched QEMU 11.2.0-rc2), or any host
+with stock QEMU in software emulation (`FLEET_ACCEL=tcg`, fewer cars).
+
+One-time setup (about an hour, mostly downloads). Full walkthrough with explanations:
+[docs/codelab-qnx-fleet-on-apple-silicon.md](docs/codelab-qnx-fleet-on-apple-silicon.md).
+
+```bash
+./env/qnx-env.sh build      # container with the SDP host tools
+./env/install-sdp.sh        # your myQNX login; installs SDP 8.0 into ../qnx800
+./env/install-pkgs.sh       # QEMU target packages
+./env/make-image.sh         # the QNX image every car boots
+./env/build-qemu.sh         # Apple Silicon only: patched QEMU (GPL-2.0 patch)
+```
+
+Then:
+
+```bash
+./demo.sh                   # 8 cars in fog, without vs with Relay, then the replay
+./demo.sh busy              # busy cars: QNX as designed vs inheritance off, with kernel traces
+./fleet/experiments.sh      # every experiment, 3 seeds each -> runs/results.md
+```
+
+Building by hand: `./env/qnx-env.sh run 'source ~/qnx800/qnxsdp-env.sh && make -C ~/qnxprojects/relay/car'`
+produces `car/build/aarch64le/{carlink,relayd,relay_guard,driver,maker_a,relay_selftest,relay_spoof,librelay.a}`.
+On a car: `/tmp/relay/relay_selftest -r` tests the library, including restart.
+
+## Evidence of QNX use
+
+| Where | QNX feature |
+|---|---|
+| `car/src/relayd.c`: `main`, `io_read`, `io_write`, `io_devctl`, `io_unblock` | Resource manager at `/dev/relay` (`resmgr_attach`, `iofunc_*`, custom OCB per app), deferred replies, unblock handling, `devctl` commands |
+| `car/src/relayd.c`: `main` (`ChannelCreate`, `dispatch_create_channel`) | Channel flags; `_NTO_CHF_FIXED_PRIORITY` only for the inversion experiment |
+| `car/src/relayd.c`: `rx_thread`, `sense_thread`, `tx_thread`, `start_thread` | `SCHED_FIFO` priorities chosen per job; pulses (`pulse_attach`, `MsgSendPulse`) to wake the request thread |
+| `car/src/carlink.c` | Four resource managers (`/dev/vehicle/sense`, `lidar`, `control`, `/dev/radio`), blocked reads answered on new data |
+| `car/src/librelay.c`: `relay_recv` | `TimerTimeout` kernel timeouts on message passing (no polling) |
+| `car/src/relay_guard.c` | Process supervision and restart (`posix_spawn`, `waitpid`) |
+| `car/src/relayd.c`: `make_tag` | Message signing with the SDP's OpenSSL 3 `libcrypto` |
+| `car/run_car.sh` | `waitfor`, `slay`, `tracelogger` on the target |
+| `tools/trace_report.py`, `fleet/run.sh` | QNX kernel traces (`tracelogger` → host `traceprinter`) analysed for priorities, waits and inversions |
+| `env/make-image.sh`, `env/qnx-env.sh`, `car/Makefile` | `mkqnximage`, `qcc -Vgcc_ntoaarch64le`, SDP 8.0 |
+| `env/qemu-hvf-qnx.patch`, `env/build-qemu.sh` | Making the QNX 8.0 QEMU image boot under Apple's Hypervisor |
+
+## Repository
+
+- `car/`: everything that runs on a QNX car. `src/relayd.c` (Relay), `librelay.c` (the
+  library apps use), `carlink.c` (hardware as devices), `driver.c` (driving +
+  ChainBreak), `maker_a.c` (example car-maker app), `relay_guard.c`, `relay_selftest.c`,
+  `relay_spoof.c` (security test). Headers in `include/`: `relay_api.h` (app API),
+  `relay.h` (envelope), `relay_types.h` (registry).
+- `sim/`: world simulator and scenarios (standard-library Python).
+- `fleet/`: run N QNX cars (`fleet.sh`), run a scenario (`run.sh`), all experiments (`experiments.sh`).
+- `viz/`: replay page (one HTML file, no libraries) and sample recordings.
+- `tools/`: kernel-trace report, run summaries.
+- `env/`: SDP container, image build, QEMU build.
+- `docs/`: [developer guide for car makers](docs/relay-developer-guide.md),
+  [results](docs/results.md), [codelab](docs/codelab-qnx-fleet-on-apple-silicon.md),
+  day-by-day build notes.
+
+## Limits, plainly
+
+- The world is simulated: 2D road, simulated lidar (72 beams), simulated radio (range,
+  delay, loss, one shared 6 Mbit/s channel). The QNX software is real.
+- Lidar-based ordering assumes one lane of traffic, needs the car ahead to be visible
+  through the fog, and needs gaps that are not all identical.
+- Signing uses a shared fleet key (HMAC-SHA256). Production would use per-vehicle
+  certificates (IEEE 1609.2). Relayed copies' distance fields are not signed.
+- Relay is the in-car layer; it is not an implementation of the ETSI or SAE
+  vehicle-to-vehicle message standards or of AIS-230.
+
+## License
+
+Apache-2.0 ([LICENSE](LICENSE)), except `env/qemu-hvf-qnx.patch`, which modifies QEMU
+and is GPL-2.0 ([env/QEMU-PATCH-LICENSE.md](env/QEMU-PATCH-LICENSE.md)). QNX SDP files
+are not included; install them with your own QNX Everywhere licence.

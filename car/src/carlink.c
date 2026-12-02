@@ -63,7 +63,7 @@ static int wake_coid = -1, wake_code = -1;
 
 /* ---- clients waiting for data (deferred replies) ---- */
 #define MAX_WAIT 32
-static struct waiter { int rcvid; struct car_ocb *ocb; size_t nbytes; } waiters[MAX_WAIT];
+static struct waiter { rcvid_t rcvid; struct car_ocb *ocb; size_t nbytes; } waiters[MAX_WAIT];
 static int nwait;
 
 static uint64_t now_ns(void) { return car_now_ns(); }
@@ -77,7 +77,7 @@ static void sim_send(uint8_t type, uint32_t seq, const void *body, uint16_t len)
 }
 
 /* Try to answer a read now. Returns 1 if replied, 0 if the client must wait. Holds mu. */
-static int try_reply(int rcvid, struct car_ocb *ocb, size_t nbytes) {
+static int try_reply(rcvid_t rcvid, struct car_ocb *ocb, size_t nbytes) {
     switch (ocb->o.attr->dev) {
     case DEV_SENSE:
         if (sense.seq <= ocb->last) return 0;
@@ -152,11 +152,14 @@ static int io_read(resmgr_context_t *ctp, io_read_t *msg, struct car_ocb *ocb) {
 }
 
 static int io_unblock(resmgr_context_t *ctp, io_pulse_t *msg, struct car_ocb *ocb) {
+    /* the kernel's unblock pulse carries the rcvid of the client that gave up waiting */
+    rcvid_t who = msg ? (rcvid_t)msg->value.sival_long : ctp->rcvid;
     pthread_mutex_lock(&mu);
     for (int i = 0; i < nwait; i++) {
-        if (waiters[i].rcvid == ctp->rcvid) {
+        if (waiters[i].rcvid == who || waiters[i].rcvid == ctp->rcvid) {
+            rcvid_t id = waiters[i].rcvid;
             waiters[i] = waiters[--nwait];
-            MsgError(ctp->rcvid, EINTR);
+            MsgError(id, EINTR);
             break;
         }
     }
