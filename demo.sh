@@ -5,6 +5,7 @@
 #   ./demo.sh              fog pile-up, without vs with Relay (about 3 minutes)
 #   ./demo.sh busy         Maker A's app hogging every car: QNX as designed vs inheritance off
 #   ./demo.sh replay       just serve the bundled recordings (no QNX needed)
+#   ./demo.sh replay-busy  bundled busy-car recordings: inheritance off vs QNX as designed
 #
 # Needs the one-time setup in README.md (SDP, image, patched QEMU). Without Apple Silicon:
 #   FLEET_ACCEL=tcg CARS=4 ./demo.sh   (slower, fewer cars; scenarios use 8 cars by default)
@@ -24,6 +25,10 @@ serve() {   # $1 $2: world.jsonl paths relative to the repo; $3 $4: optional lab
 
 if [ "$WHAT" = replay ]; then
   serve viz/sample/without-relay.jsonl viz/sample/with-relay.jsonl
+fi
+if [ "$WHAT" = replay-busy ]; then
+  serve viz/sample/busy-no-inheritance.jsonl viz/sample/busy-qnx.jsonl \
+        "Busy car, priority inheritance OFF" "Busy car, QNX as designed"
 fi
 
 N="$(./fleet/fleet.sh list | wc -l | tr -d ' ')"

@@ -32,7 +32,8 @@ this is what QNX is for.
 
 ## Results (8 QNX cars, dense fog, stalled truck, 80 km/h, gaps of 15–21 m)
 
-Full table and method: [docs/results.md](docs/results.md). Reproduce: `fleet/experiments.sh`.
+Every row ran 3 times (3 simulator seeds). Full table, method and kernel traces:
+[docs/results.md](docs/results.md). Reproduce: `fleet/experiments.sh`.
 
 | What runs on the cars | Cars crashed (of 8) |
 |---|---|
@@ -40,12 +41,12 @@ Full table and method: [docs/results.md](docs/results.md). Reproduce: `fleet/exp
 | Lidar automatic emergency braking, no Relay | **8** |
 | Relay + ChainBreak | **1**: only the car that hits the truck itself |
 | Relay + ChainBreak, radio reaches only ~2 cars (warnings relayed up to 3 hops) | **1** |
-| Relay + ChainBreak, **Maker A's app hogging every car's CPU and flooding the radio** | **1**, safety warning sent in ≤ 56 µs |
-| Same busy cars, but one QNX setting changed: priority inheritance off | 2, control loops frozen up to 452 ms |
-| Same busy cars, but no urgency levels: safety waits behind bulk data | **8** |
+| Relay + ChainBreak, **Maker A's app hogging every car's CPU and flooding the radio** | **1**, safety warning sent in under 0.5 ms |
+| Same busy cars, but one QNX setting changed: priority inheritance off | 2–4, control loops frozen up to 400 ms, 78% of control deadlines missed |
+| Same busy cars, but no urgency levels: safety waits behind bulk data | **8**: warnings stuck 6.5 s behind map tiles |
 | Relay killed on a car just before the danger | 1: restarted at once, apps reconnect in ~11 ms |
-| A hacked car forges warnings on a clear road, no signing | 6 cars brake hard for nothing |
-| Same, with Relay's message signing | 0 cars react; all forgeries dropped |
+| A hacked car forges warnings on a clear road, no signing | 0 crashes, but 5–7 cars brake hard for nothing |
+| Same, with Relay's message signing | 0 cars react; all 401 forgeries dropped |
 
 ## Why QNX: the evidence
 
@@ -53,10 +54,10 @@ Full table and method: [docs/results.md](docs/results.md). Reproduce: `fleet/exp
   `open`/`read`/`write` on `/dev/relay`. QNX turns each call into a message, and relayd's
   thread serving it runs at the *caller's* priority. A QNX kernel trace of car 1, with
   Maker A's busy thread taking 77% of the CPU, shows relayd serving the safety app at
-  priority 30 (its own priority is 10), with a longest wait of **0.17 ms**. Switch
+  priority 30 (its own priority is 10) and never holding the driver up. Switch
   inheritance off with one channel flag (`_NTO_CHF_FIXED_PRIORITY`, `relayd -I`) and the
-  same trace shows waits of **452 ms**, with the driver's 100 Hz control loop frozen 18
-  times. That's a priority inversion, and the kernel trace proves it
+  same trace shows the request thread stuck at priority 10, waiting up to **400 ms**
+  behind Maker A, with the driver's 100 Hz control loop frozen 17 times. That's a priority inversion, and the kernel trace proves it
   (`tools/trace_report.py`).
 - **Resource managers.** The car's hardware (`/dev/vehicle/*`, `/dev/radio`) and Relay
   (`/dev/relay`) are QNX resource managers. Readers block in the kernel until data
@@ -66,9 +67,9 @@ Full table and method: [docs/results.md](docs/results.md). Reproduce: `fleet/exp
 - **Microkernel fault isolation.** Every component is its own process. Kill relayd and
   `relay_guard` restarts it immediately; apps using `librelay` reconnect on their next
   call. The car keeps driving throughout.
-- **Determinism you can measure.** Mean decision time 35 µs per 100 Hz tick, 0 missed
-  control deadlines in normal runs; safety message from app to radio ≤ 71 µs; relayed
-  copy out ≤ 150 µs.
+- **Determinism you can measure.** Mean decision time about 35 µs per 100 Hz tick, at
+  most 0.1% of control deadlines missed in normal runs; safety message from app to radio
+  ≤ 120 µs (≤ 0.5 ms with a busy app on every car).
 
 ## How it fits together
 

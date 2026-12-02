@@ -63,15 +63,15 @@ The guarantee: **an app cannot delay a safety message**, by flooding the radio o
 keeping the CPU busy:
 
 - Bulk traffic waits in its own rate-limited queue, so it never sits in front of safety.
-  Measured: with Maker A flooding map tiles on every car, the safety send took ≤ 56 µs.
-  With one shared queue (`relayd -n`, experiment only), warnings were stuck behind tiles
-  and 8 of 8 cars crashed.
+  Measured: with Maker A flooding map tiles and hogging the CPU on every car, the safety
+  send took under 0.5 ms. With one shared queue (`relayd -n`, experiment only), warnings
+  waited 6.5 s behind tiles and 8 of 8 cars crashed.
 - `/dev/relay` requests are served at the requesting app's priority (QNX priority
   inheritance through message passing), so a busy lower-priority app cannot hold up the
   safety app's request. Measured with QNX kernel traces: relayd served the driver at
-  priority 30 while Maker A's busy thread had 77% of the CPU, and the longest wait was
-  0.17 ms. With inheritance switched off (`relayd -I`, experiment only), the wait was
-  452 ms.
+  priority 30 while Maker A's busy thread had 77% of the CPU, and the driver was never
+  held up by it. With inheritance switched off (`relayd -I`, experiment only), the request
+  waited up to 400 ms and the control loop froze 17 times.
 - Beacons (where am I) are sent by relayd's own sensing thread, not through any app queue.
 
 Rules for app developers:
@@ -108,7 +108,7 @@ signature tag when signing is on.
 - **Privacy:** ids are random and change every 60 s (`relayd -r`).
 - **Authenticity:** with `relayd -k KEYFILE`, the originator signs the parts relays never
   change (HMAC-SHA256 via OpenSSL, truncated to 8 bytes). Unsigned or wrongly signed
-  messages are dropped. Tested: forged warnings from a hacked car made 6 cars brake hard
+  messages are dropped. Tested: forged warnings from a hacked car made 5–7 cars brake hard
   without signing, and 0 with it. A production system would use per-vehicle certificates
   (IEEE 1609.2) instead of a shared fleet key.
 

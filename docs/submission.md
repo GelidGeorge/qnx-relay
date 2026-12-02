@@ -16,8 +16,8 @@ page; no music or royalty-free music you have rights to; voice-over in your own 
 | 0:30–0:55 | Editor: `car/include/relay_api.h` snippet (relay_open / relay_send / relay_recv), then `docs/relay-developer-guide.md` registry table | "So I built Relay: an open car-to-car communication layer for QNX. Any car maker's app opens /dev/relay, sends and receives messages, and Relay passes them car to car, signs them, and tells each car where the sender is, without GPS." |
 | 0:55–1:10 | Simple diagram: two cars, front lidar of car 2 and rear lidar of car 1 measuring the same gap | "Each car beacons the gap it measures ahead and behind. The car in front sees the same gap with its rear lidar that I see with my front lidar. Matching those numbers tells every car exactly who is ahead, and how far, down the whole line." |
 | 1:10–1:35 | Terminal: `./demo.sh` — 8 QEMU consoles/`fleet up in 12 s`, a `pidin` on a car showing relayd, carlink, driver, then the replay page with both panels: 8 crashed vs 1 | "Every car here is a real QNX 8.0 computer, eight of them on one laptop. The car that sees the truck warns the cars behind. The message reaches the back in milliseconds, hop by hop, and each car brakes to its own slot in the queue. Eight crashes become one." |
-| 1:35–2:15 | Terminal: `./demo.sh busy` output: trace reports side by side, highlight "priority 30" vs "priority 10", "0.17 ms" vs "452 ms" | "Now make the cars busy. A car maker's app takes 80 percent of every CPU and floods the radio. With QNX, Relay serves the safety app at the safety app's priority — priority inheritance through message passing. The kernel trace shows the longest wait: 0.17 milliseconds. Change one channel flag to turn inheritance off, and the same trace shows 452 milliseconds of waiting, with the car's control loop frozen. Without urgency levels, all eight cars crash again." |
-| 2:15–2:35 | Terminal: `relay_selftest -r` output "send works again 11 ms after relayd was killed"; then security run: "bad signatures dropped 20" | "If Relay crashes, it restarts and every app reconnects in about 11 milliseconds. And a hacked car forging warnings makes six cars brake for nothing — unless Relay's signing is on, which drops every forgery." |
+| 1:35–2:15 | Terminal: `./demo.sh busy` output: trace reports side by side, highlight "priority 30" vs "priority 10", "never held up" vs "400 ms" | "Now make the cars busy. A car maker's app takes 80 percent of every CPU and floods the radio. With QNX, Relay serves the safety app at the safety app's priority — priority inheritance through message passing. The kernel trace shows the safety app was never held up. Change one channel flag to turn inheritance off, and the same trace shows 400 milliseconds of waiting, with the car's control loop frozen. Without urgency levels, the warning waits six and a half seconds behind map data, and all eight cars crash again." |
+| 2:15–2:35 | Terminal: `relay_selftest -r` output "send works again 11 ms after relayd was killed"; then security run: "bad signatures dropped 20" | "If Relay crashes, it restarts and every app reconnects in about 11 milliseconds. And a hacked car forging warnings makes five to seven cars brake for nothing — unless Relay's signing is on, which drops every forgery." |
 | 2:35–2:45 | README results table, repo URL, codelab title | "Relay, ChainBreak, and a codelab for running a QNX fleet at full speed on a laptop. All open source. Thank you." |
 
 Recording tips: keep the Mac otherwise idle; run `./demo.sh` once beforehand so the
@@ -50,9 +50,9 @@ else. That is exactly what QNX promises: not just that code runs, but when.
 ### Results
 8 of 8 cars crash without Relay; 1 of 8 with it, also when the radio reaches only two
 cars, and also when a car maker's app hogs every CPU. Turning off priority inheritance
-froze control loops for up to 452 ms (kernel-trace proven); removing urgency levels
-brought back 8 of 8 crashes. Relay restarts after a crash with apps reconnecting in
-~11 ms. Forged warnings: 6 cars brake without signing, 0 with it.
+froze control loops for up to 400 ms and caused 2–4 crashes (kernel-trace proven); removing urgency levels
+brought back 8 of 8 crashes (warnings stuck 6.5 s behind map tiles). Relay restarts after a crash with apps reconnecting in
+~11 ms. Forged warnings: 5–7 cars brake hard without signing, 0 with it.
 
 ### How I built it
 C on QNX 8.0 with the SDP 8.0 toolchain (`qcc`, GCC 12.2): resource managers, message
