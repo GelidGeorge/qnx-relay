@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relay · replay</title>
+<style>
+  :root {
+    --bg: #0d1014; --panel: #151a21; --line: #262e39; --text: #e6e9ee; --muted: #8b95a5;
+    --road: #2a2f36; --shoulder: #23272d; --mark: #c9ced6;
+    --car: #dfe6ee; --brake: #ff3b30; --hazard: #ffb020; --crash: #ff453a;
+    --safety: #ff5a4f; --beacon: #4fb3ff; --ok: #34c759; --truck: #c8783c;
+    --font: ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 var(--font); }
+  header { display: flex; align-items: baseline; gap: 16px; padding: 16px 24px 8px; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0; font-weight: 650; letter-spacing: .2px; }
+  header .sub { color: var(--muted); }
+  main { padding: 0 24px 24px; display: grid; gap: 14px; }
+  .run { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .run-head { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  .run-head .title { font-weight: 650; }
+  .run-head .file { color: var(--muted); font: 12px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge { margin-left: auto; font: 600 13px var(--font); padding: 3px 10px; border-radius: 999px; background: #222a34; white-space: nowrap; }
+  .badge.bad { background: rgba(255,69,58,.16); color: #ff8a80; }
+  .badge.good { background: rgba(52,199,89,.16); color: #7be09a; }
+  canvas { display: block; width: 100%; height: 200px; }
+  .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--panel);
+              border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+  button, select { font: 600 13px var(--font); color: var(--text); background: #222a34; border: 1px solid var(--line);
+                   border-radius: 7px; padding: 6px 12px; cursor: pointer; }
+  button:hover { background: #2a3440; }
+  button.on { background: #2d3b4d; border-color: #3d5068; }
+  input[type=range] { flex: 1; min-width: 200px; accent-color: #9fb4cc; }
+  .time { font: 600 15px var(--mono); min-width: 92px; text-align: right; }
+  label.tog { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; user-select: none; }
+  .bottom { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .log { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px;
+         height: 210px; overflow: auto; font: 12.5px/1.6 var(--mono); }
+  .log h3 { font: 650 13px var(--font); margin: 0 0 6px; color: var(--muted); }
+  .log .ev { color: #aab3c0; }
+  .log .ev.past { color: var(--text); }
+  .log .ev .t { color: var(--muted); display: inline-block; width: 64px; }
+  .log .crash { color: #ff8a80; }
+  .log .warn { color: #ffb4a8; }
+  .log .ok { color: #7be09a; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; color: var(--muted); font-size: 12.5px; padding: 0 2px; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -2px; }
+  .drop { border: 1px dashed var(--line); border-radius: 10px; padding: 18px; color: var(--muted); text-align: center; }
+  .drop code { font-family: var(--mono); color: var(--text); }
+  @media (max-width: 900px) { .bottom { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Relay · ChainBreak replay</h1>
+  <span class="sub" id="scenario-desc">Top-down view of recorded runs. Each car is a QNX 8.0 computer; the world is simulated.</span>
+</header>
+<main>
+  <div id="runs"></div>
+  <div class="drop" id="drop" hidden>
+    Drop one or two <code>world.jsonl</code> files here (from <code>runs/&lt;name&gt;/</code>), or open this page as
+    <code>viz/index.html?a=../runs/A/world.jsonl&amp;b=../runs/B/world.jsonl</code> through <code>viz/serve.sh</code>.
+  </div>
+  <div class="controls">
+    <button id="play" title="Space">Play</button>
+    <button id="restart" title="Home">⟲</button>
+    <input id="scrub" type="range" min="0" max="1000" value="0" step="1">
+    <span class="time" id="time">0.00 s</span>
+    <select id="speed" title="Playback speed">
+      <option value="0.25">0.25×</option><option value="0.5">0.5×</option>
+      <option value="1" selected>1×</option><option value="2">2×</option>
+    </select>
+    <label class="tog"><input type="checkbox" id="fog" checked> fog</label>
+    <label class="tog"><input type="checkbox" id="beacons"> beacons</label>
+  </div>
+  <div class="legend">
+    <span><i style="background:var(--car)"></i>car (QNX)</span>
+    <span><i style="background:var(--brake)"></i>braking</span>
+    <span><i style="background:var(--hazard)"></i>hazard lights</span>
+    <span><i style="background:transparent;border:2px solid var(--crash)"></i>crashed</span>
+    <span><i style="background:transparent;border:2px solid var(--safety);border-radius:50%"></i>Relay safety message</span>
+    <span><i style="background:transparent;border:2px solid var(--beacon);border-radius:50%"></i>beacon</span>
+    <span>shaded area: fog; clear circles: what each car's lidar can see</span>
+  </div>
+  <div class="bottom" id="logs"></div>
+</main>
+<script>
+"use strict";
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const C = {};
+["--road","--shoulder","--mark","--car","--brake","--hazard","--crash","--safety","--beacon","--truck","--muted","--text","--ok"]
+  .forEach(k => C[k.slice(2)] = css(k));
+
+/* ---------- loading ---------- */
+function parseRun(text, name) {
+  const lines = text.split("\n").filter(Boolean).map(l => JSON.parse(l));
+  const head = lines[0], frames = lines.slice(1);
+  const run = { name, head, frames, events: [], idToCar: {}, crashedFinal: 0, cars: 0 };
+  run.cars = frames[0].cars.length;
+  const last = frames[frames.length - 1];
+  run.crashedFinal = last.cars.filter(c => c.crashed).length;
+  run.duration = last.t;
+  // radio: decode the Relay envelope header (sniffer view) and build an event log
+  const firstSeen = new Set();
+  for (const f of frames) {
+    for (const r of f.radio || []) {
+      const e = decodeEnv(r.hdr);
+      r.env = e;
+      if (e && e.hops === 0) run.idToCar[e.origin] = r.from;
+    }
+    for (const c of f.collisions || []) {
+      run.events.push({ t: c.t, cls: "crash",
+        text: `car ${c.a} hit ${c.b === "stalled_truck" ? "the stalled truck" : "car " + c.b} at ${c.impact_speed_kmh} km/h` });
+    }
+  }
+  const originStart = {};
+  for (const f of frames) for (const r of f.radio || []) {
+    const e = r.env;
+    if (!e || e.type !== 1) continue;
+    if (!(e.origin in originStart)) originStart[e.origin] = r.t;
+    // the first wave of the first warning is the story: bold; later cars' first waves: medium
+    r.fresh = r.t - originStart[e.origin] < 0.6 ? (Object.keys(originStart)[0] == e.origin ? 2 : 1) : 0;
+  }
+  for (const f of frames) for (const r of f.radio || []) {
+    const e = r.env;
+    if (!e || e.type !== 1) continue;                // HAZARD only
+    const key = e.origin + ":" + e.hops;
+    const oc = run.idToCar[e.origin];
+    if (e.hops === 0 && !firstSeen.has("o" + e.origin)) {
+      firstSeen.add("o" + e.origin);
+      run.events.push({ t: r.t, cls: "warn", kind: r.from === firstHazardOrigin(run) ? "origin" : "",
+                        text: `car ${r.from}: lidar sees danger → Relay safety warning` });
+    } else if (e.hops > 0 && !firstSeen.has(key) && oc === firstHazardOrigin(run)) {
+      firstSeen.add(key);
+      run.events.push({ t: r.t, cls: "warn", kind: "hop",
+                        text: `car ${r.from} passes car ${oc}'s warning on (hop ${e.hops})` });
+    }
+  }
+  // when each car started braking hard, from the frames
+  const braking = new Set();
+  for (const f of frames) for (const c of f.cars) {
+    if (!braking.has(c.id) && c.cmd < -1.5 && !c.crashed) {
+      braking.add(c.id);
+      run.events.push({ t: f.t, cls: "", text: `car ${c.id} brakes` });
+    }
+  }
+  const o = run.events.find(e => e.kind === "origin"), hops = run.events.filter(e => e.kind === "hop");
+  if (o && hops.length) {
+    const ms = Math.round((hops[hops.length - 1].t - o.t) * 1000);
+    // the last car's own retransmission is counted as a hop, so it received after one fewer
+    const n = Math.max(...hops.map(h => +h.text.match(/hop (\d+)/)[1])) - 1;
+    run.reach = `first warning reached the back of the line after ${n} relay${n === 1 ? "" : "s"}, ` +
+                (ms <= 10 ? "within one 10 ms simulator step" : `within ${ms} ms`);
+  }
+  const stopped = last.cars.filter(c => !c.crashed && c.v < 0.1).map(c => c.id);
+  if (stopped.length) run.events.push({ t: last.t, cls: "ok", text: `stopped safely: car ${stopped.join(", ")}` });
+  run.events.sort((a, b) => a.t - b.t);
+  return run;
+}
+function firstHazardOrigin(run) {
+  if (run._fho !== undefined) return run._fho;
+  for (const f of run.frames) for (const r of f.radio || [])
+    if (r.env && r.env.type === 1 && r.env.hops === 0) return (run._fho = r.from);
+  return (run._fho = null);
+}
+function decodeEnv(hex) {
+  if (!hex || hex.length < 76) return null;
+  const b = new Uint8Array(hex.match(/../g).map(h => parseInt(h, 16)));
+  const v = new DataView(b.buffer);
+  if (v.getUint16(0, true) !== 0x5952) return null;
+  return { urgency: b[3], type: v.getUint16(4, true), origin: v.getUint32(8, true),
+           msg: v.getUint32(12, true), sender: v.getUint32(16, true), hops: b[20], hopLimit: b[21] };
+}
+
+/* ---------- state ---------- */
+let runs = [], t = 0, playing = false, speed = 1, lastWall = null, extent = null;
+const $ = id => document.getElementById(id);
+
+function setRuns(list) {
+  runs = list;
+  $("drop").hidden = runs.length > 0;
+  const desc = runs[0] && runs[0].head.scenario.description;
+  if (desc) $("scenario-desc").textContent = desc;
+  // one camera for all runs: covers every car and obstacle over the whole run
+  let lo = Infinity, hi = -Infinity;
+  for (const r of runs) for (const f of r.frames) {
+    for (const c of f.cars) { lo = Math.min(lo, c.x); hi = Math.max(hi, c.x); }
+    for (const o of f.obstacles) hi = Math.max(hi, o.x + o.l / 2);
+  }
+  extent = { lo: lo - 12, hi: hi + 14 };
+  const holder = $("runs"); holder.innerHTML = "";
+  const logs = $("logs"); logs.innerHTML = "";
+  runs.forEach((r, i) => {
+    const relay = r.frames.some(f => f.radio && f.radio.length);
+    r.label = relay ? "With Relay + ChainBreak" : "Without Relay";
+    const el = document.createElement("section");
+    el.className = "run";
+    el.innerHTML = `<div class="run-head"><span class="title">${r.label}</span>
+      <span class="file">${r.name}</span>${r.reach ? `<span class="file" style="color:var(--text)">· ${r.reach}</span>` : ""}
+      <span class="badge" data-badge></span></div><canvas></canvas>`;
+    holder.appendChild(el);
+    r.canvas = el.querySelector("canvas");
+    r.badge = el.querySelector("[data-badge]");
+    const lg = document.createElement("div");
+    lg.className = "log";
+    lg.innerHTML = `<h3>${r.label}: what happened</h3>` + r.events.map(e =>
+      `<div class="ev ${e.cls}" data-t="${e.t}"><span class="t">${e.t.toFixed(2)} s</span>${e.text}</div>`).join("");
+    logs.appendChild(lg);
+    r.log = lg;
+  });
+  t = 0; draw();
+}
+
+function frameAt(run, tt) {
+  const fr = run.frames, hz = run.head.frame_hz || 20;
+  let i = Math.min(fr.length - 2, Math.max(0, Math.floor((tt - fr[0].t) * hz)));
+  while (i < fr.length - 2 && fr[i + 1].t <= tt) i++;
+  while (i > 0 && fr[i].t > tt) i--;
+  const a = fr[i], b = fr[i + 1], k = Math.max(0, Math.min(1, (tt - a.t) / ((b.t - a.t) || 1)));
+  const cars = a.cars.map((c, j) => {
+    const d = b.cars[j];
+    return { ...c, x: c.x + (d.x - c.x) * k, y: c.y + (d.y - c.y) * k, v: c.v + (d.v - c.v) * k,
+             crashed: k < 0.5 ? c.crashed : d.crashed, cmd: k < 0.5 ? c.cmd : d.cmd, hazard: k < 0.5 ? c.hazard : d.hazard };
+  });
+  return { t: tt, cars, obstacles: a.obstacles, idx: i };
+}
+
+/* ---------- drawing ---------- */
+function draw() {
+  for (const r of runs) drawRun(r);
+  const dur = Math.max(...runs.map(r => r.duration), 0.001);
+  $("time").textContent = t.toFixed(2) + " s";
+  $("scrub").value = Math.round(t / dur * 1000);
+}
+
+function drawRun(run) {
+  const cv = run.canvas, dpr = window.devicePixelRatio || 1;
+  {
+    const sx0 = cv.clientWidth / (extent.hi - extent.lo), sy0 = Math.max(8, Math.min(sx0 * 3, 24));
+    const want = Math.round(3.5 * (run.head.lanes || [0, 3.5]).length * sy0 + 120) + "px";
+    if (cv.style.height !== want) cv.style.height = want;
+  }
+  const W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== W * dpr || cv.height !== H * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
+  const g = cv.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+  const f = frameAt(run, Math.min(t, run.duration));
+  const lanes = run.head.lanes || [0, 3.5];
+  const sx = W / (extent.hi - extent.lo);                 // pixels per metre along the road
+  const sy = Math.max(8, Math.min(sx * 3, 24));           // sideways exaggerated so lanes read clearly
+  const midY = H / 2 + 6;
+  const X = x => (x - extent.lo) * sx;
+  const Y = y => midY - (y - (lanes[0] + lanes[lanes.length - 1]) / 2) * sy;
+  const laneW = 3.5;
+
+  // road surface
+  lanes.forEach((ly, i) => {
+    g.fillStyle = i === 0 ? C.road : C.shoulder;
+    g.fillRect(0, Y(ly + laneW / 2), W, laneW * sy);
+  });
+  g.fillStyle = C.mark;
+  g.fillRect(0, Y(lanes[lanes.length - 1] + laneW / 2) - 2, W, 2);
+  g.fillRect(0, Y(lanes[0] - laneW / 2), W, 2);
+  g.setLineDash([sx * 3, sx * 6]); g.strokeStyle = C.mark; g.lineWidth = 1.5;
+  g.beginPath(); g.moveTo(0, Y(lanes[0] + laneW / 2)); g.lineTo(W, Y(lanes[0] + laneW / 2)); g.stroke();
+  g.setLineDash([]);
+  g.fillStyle = C.muted; g.font = "11px " + css("--mono");
+  g.fillText("hard shoulder", 8, Y(lanes[lanes.length - 1]) + 4);
+  // distance ticks
+  for (let m = Math.ceil(extent.lo / 20) * 20; m < extent.hi; m += 20) {
+    g.fillStyle = "rgba(201,206,214,.35)";
+    g.fillRect(X(m), Y(lanes[0] - laneW / 2) + 2, 1, 6);
+    g.fillStyle = C.muted;
+    g.fillText(m + " m", X(m) + 3, Y(lanes[0] - laneW / 2) + 16);
+  }
+
+  // obstacles
+  for (const o of f.obstacles) {
+    g.fillStyle = C.truck;
+    roundRect(g, X(o.x - o.l / 2), Y(o.y + o.w / 2), o.l * sx, o.w * sy, 3); g.fill();
+    g.fillStyle = C.truck; g.font = "600 11px " + css("--font");
+    g.textAlign = "right";
+    g.fillText("stalled truck", X(o.x + o.l / 2), Y(o.y + o.w / 2) - 8);
+    g.textAlign = "left";
+  }
+
+  // radio ripples (drawn under the fog so they glow through it)
+  const showBeacons = $("beacons").checked;
+  const rr = run.head.radio_range || 300;
+  for (let i = Math.max(0, f.idx - 12); i <= f.idx + 1 && i < run.frames.length; i++) {
+    for (const r of run.frames[i].radio || []) {
+      const age = t - r.t;
+      if (age < 0) continue;
+      const e = r.env;
+      const safety = e && e.urgency === 0;
+      if (!safety && !showBeacons) continue;
+      const life = safety ? 0.45 : 0.25;
+      if (age > life) continue;
+      const car = carById(f, r.from); if (!car) continue;
+      const reach = safety ? Math.min(rr, 60) : 10;
+      const rad = (age / life) * reach * sx;
+      g.strokeStyle = safety ? C.safety : C.beacon;
+      const strength = safety ? [0.12, 0.45, 0.95][r.fresh || 0] : 0.35;   // repeats fade away
+      g.globalAlpha = (1 - age / life) * strength;
+      g.lineWidth = safety && r.fresh === 2 ? 2.5 : 1;
+      g.beginPath(); g.ellipse(X(car.x), Y(car.y), rad, rad * sy / sx * 0.5, 0, 0, Math.PI * 2); g.stroke();
+      g.globalAlpha = 1;
+    }
+  }
+
+  // fog with clear windows around each car (its lidar range)
+  if ($("fog").checked) {
+    const fog = run._fog || (run._fog = document.createElement("canvas"));
+    fog.width = cv.width; fog.height = cv.height;
+    const fg = fog.getContext("2d");
+    fg.setTransform(dpr, 0, 0, dpr, 0, 0);
+    fg.fillStyle = "rgba(150,160,172,0.55)"; fg.fillRect(0, 0, W, H);
+    fg.globalCompositeOperation = "destination-out";
+    const lr = (run.head.lidar_range || 35) * sx;
+    for (const c of f.cars) {
+      const gr = fg.createRadialGradient(X(c.x), Y(c.y), lr * 0.35, X(c.x), Y(c.y), lr);
+      gr.addColorStop(0, "rgba(0,0,0,0.85)"); gr.addColorStop(1, "rgba(0,0,0,0)");
+      fg.fillStyle = gr; fg.beginPath(); fg.arc(X(c.x), Y(c.y), lr, 0, Math.PI * 2); fg.fill();
+    }
+    fg.globalCompositeOperation = "source-over";
+    g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(fog, 0, 0); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  // cars
+  const L = run.head.car_length || 4.5, Wd = run.head.car_width || 1.8;
+  const blink = Math.floor(t * 2.5) % 2 === 0;
+  for (const c of f.cars) {
+    const x0 = X(c.x - L / 2), y0 = Y(c.y + Wd / 2), w = L * sx, h = Wd * sy;
+    const braking = !c.crashed && c.cmd < -1.5 && c.v > 0.1;
+    if (braking) {                                        // brake-light glow behind the car
+      g.fillStyle = "rgba(255,59,48,.45)";
+      g.beginPath(); g.ellipse(x0, Y(c.y), 7, h * 0.7, 0, 0, Math.PI * 2); g.fill();
+    }
+    g.fillStyle = c.crashed ? "#3a1d1d" : C.car;
+    roundRect(g, x0, y0, w, h, 3); g.fill();
+    if (c.crashed) { g.strokeStyle = C.crash; g.lineWidth = 2; roundRect(g, x0, y0, w, h, 3); g.stroke(); }
+    g.fillStyle = braking ? C.brake : "#7a8492";            // rear lights
+    g.fillRect(x0, y0 + 1, 2.5, 3); g.fillRect(x0, y0 + h - 4, 2.5, 3);
+    if (c.hazard && blink && !c.crashed) {
+      g.fillStyle = C.hazard;
+      for (const [hx, hy] of [[x0 - 1, y0 - 1], [x0 - 1, y0 + h - 2], [x0 + w - 2, y0 - 1], [x0 + w - 2, y0 + h - 2]])
+        g.fillRect(hx, hy, 4, 4);
+    }
+    g.fillStyle = c.crashed ? C.crash : "#0d1014";
+    g.font = "700 11px " + css("--font");
+    g.textAlign = "center";
+    g.fillText(c.crashed ? "✕" + c.id : String(c.id), x0 + w / 2, Y(c.y) + 4);
+    g.fillStyle = C.muted; g.font = "11px " + css("--mono");
+    g.fillText(Math.round(c.v * 3.6) + "", x0 + w / 2, y0 - 6);
+    g.textAlign = "left";
+  }
+  g.fillStyle = C.muted; g.font = "11px " + css("--mono");
+  g.fillText("km/h above each car · travel →", W - 210, 16);
+
+  // badge
+  const crashed = f.cars.filter(c => c.crashed).length;
+  const done = t >= run.duration - 0.01;
+  run.badge.textContent = done ? `${run.crashedFinal} of ${run.cars} cars crashed`
+                               : `${crashed} of ${run.cars} crashed so far`;
+  run.badge.className = "badge " + (crashed > 1 ? "bad" : done ? "good" : "");
+  // log highlight
+  for (const ev of run.log.querySelectorAll(".ev")) ev.classList.toggle("past", +ev.dataset.t <= t);
+}
+function carById(f, id) { for (const c of f.cars) if (c.id === id) return c; return null; }
+function roundRect(g, x, y, w, h, r) {
+  g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+}
+
+/* ---------- playback ---------- */
+function tick(now) {
+  if (playing) {
+    if (lastWall !== null) t += (now - lastWall) / 1000 * speed;
+    const dur = Math.max(...runs.map(r => r.duration));
+    if (t >= dur) { t = dur; setPlaying(false); }
+    draw();
+  }
+  lastWall = now;
+  requestAnimationFrame(tick);
+}
+function setPlaying(p) { playing = p; $("play").textContent = p ? "Pause" : "Play"; $("play").classList.toggle("on", p); }
+$("play").onclick = () => { const dur = Math.max(...runs.map(r => r.duration)); if (t >= dur) t = 0; setPlaying(!playing); };
+$("restart").onclick = () => { t = 0; draw(); };
+$("scrub").oninput = e => { const dur = Math.max(...runs.map(r => r.duration)); t = e.target.value / 1000 * dur; draw(); };
+$("speed").onchange = e => speed = +e.target.value;
+$("fog").onchange = draw; $("beacons").onchange = draw;
+window.addEventListener("resize", draw);
+document.addEventListener("keydown", e => {
+  if (e.code === "Space") { e.preventDefault(); $("play").click(); }
+  if (e.code === "Home") $("restart").click();
+  if (e.code === "ArrowRight") { t += 0.05; draw(); }
+  if (e.code === "ArrowLeft") { t = Math.max(0, t - 0.05); draw(); }
+});
+document.addEventListener("dragover", e => e.preventDefault());
+document.addEventListener("drop", async e => {
+  e.preventDefault();
+  const files = [...e.dataTransfer.files].slice(0, 2);
+  const list = await Promise.all(files.map(async f => parseRun(await f.text(), f.name)));
+  list.sort((a, b) => b.crashedFinal - a.crashedFinal);    // "without" on top
+  setRuns(list);
+});
+
+(async () => {
+  const q = new URLSearchParams(location.search);
+  const urls = ["a", "b"].map(k => q.get(k)).filter(Boolean);
+  if (!urls.length) { $("drop").hidden = false; requestAnimationFrame(tick); return; }
+  const list = await Promise.all(urls.map(async u => parseRun(await (await fetch(u)).text(), u.replace(/^\.\.\//, ""))));
+  setRuns(list);
+  if (q.get("play") === "1") setPlaying(true);
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

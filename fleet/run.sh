@@ -21,6 +21,8 @@ deploy() {
 
 if [ "${1:-}" = --deploy ]; then deploy; exit 0; fi
 SC="$1"; LABEL="$2"; MODEL="${3:-human}"
+# cars lose /tmp when they restart: deploy if the car software is missing
+$FLEET ssh 1 'test -x /tmp/relay/run_car.sh' 2>/dev/null || deploy
 N=$(python3 -c "import json; print(len(json.load(open('$SC'))['cars']))")
 OUT="runs/$LABEL"; mkdir -p "$OUT"
 python3 sim/world.py "$SC" --out "$OUT" > "$OUT/sim.log" 2>&1 &

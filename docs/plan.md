@@ -25,7 +25,7 @@ AIS-230) for vehicle-to-vehicle radios in new vehicles. We do NOT claim complian
 | 2–3 | Dec 2–3 | World simulator: road, car physics, simulated lidar, fog, radio model; car software on QNX | **DONE Dec 2: 8 QNX cars reproduce the pile-up, 0 missed deadlines** |
 | 4–6 | Dec 4–6 | Relay: `/dev/relay`, envelope, backward relaying, urgency levels | **Day 6 checkpoint met early (Dec 2): 8 cars, 1 of 8 crash with Relay vs 8 of 8 without, multi-hop** |
 | 7–8 | Dec 7–8 | ChainBreak brake cascade, with/without comparison | |
-| 9 | Dec 9 | Top-down web view, recorded runs that replay in a browser | |
+| 9 | Dec 9 | Top-down web view, recorded runs that replay in a browser | **First version done Dec 2** |
 | 10 | Dec 10 | Stress tests, kernel-trace timing proof | |
 | 11 | Dec 11 | Codelab: running a QNX fleet at full speed on Apple Silicon | |
 | 12 | Dec 12 | README, build instructions, "Evidence of QNX use" | |

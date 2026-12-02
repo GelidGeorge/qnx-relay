@@ -9,6 +9,7 @@ Work in progress for the QNX Global Hackathon 2026. See `docs/plan.md`.
 - `fleet/` — run a fleet of QNX cars on one machine (`fleet.sh`), run a scenario on it (`run.sh`)
 - `car/` — code that runs on each QNX car: `carlink` (the car's hardware as QNX devices), `relayd` (Relay at `/dev/relay`) and `driver` (with ChainBreak)
 - `sim/` — world simulator (host)
+- `viz/` — top-down replay in the browser (`viz/serve.sh RUN_A RUN_B` compares two runs)
 - `env/` — QNX SDK container and the QEMU build for Apple Silicon
 - `docs/` — design notes and results
 

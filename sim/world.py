@@ -202,6 +202,14 @@ class World:
                 yield c, rssi, delay
 
     def frame(self):
+        new = self.collisions[getattr(self, "_logged", 0):]
+        self._logged = len(self.collisions)
+        fr = self._frame()
+        if new:
+            fr["collisions"] = new
+        return fr
+
+    def _frame(self):
         return {"t": round(self.t, 3),
                 "cars": [{"id": c.id, "x": round(c.x, 2), "y": round(c.y, 2), "v": round(c.v, 2),
                           "a": round(c.a, 2), "cmd": round(c.cmd, 2), "crashed": c.crashed,
@@ -251,7 +259,9 @@ def main():
     time.sleep(0.2)
 
     log = open(os.path.join(out, "world.jsonl"), "w")
-    log.write(json.dumps({"scenario": sc, "car_length": CAR_L, "car_width": CAR_W}) + "\n")
+    log.write(json.dumps({"scenario": sc, "car_length": CAR_L, "car_width": CAR_W,
+                          "lanes": w.lanes, "lidar_range": w.lidar_range,
+                          "radio_range": w.radio_range, "frame_hz": 20}) + "\n")
     sent_at = {}                                       # (car, seq) -> host time SENSE sent
     latency = {cid: [] for cid in w.cars}              # ms from SENSE to matching CONTROL
     late = {cid: 0 for cid in w.cars}                  # ticks applied without a fresh CONTROL
@@ -316,7 +326,10 @@ def main():
                     elif mtype == wire.RADIO_TX:
                         _, payload = wire.parse_radio(body)
                         radio_stats["tx"] += 1
-                        radio_log.append({"t": round(w.t, 3), "from": cid, "bytes": len(payload)})
+                        # for the replay view only: the first bytes of each transmission, as an
+                        # over-the-air sniffer would see them (cars never get this)
+                        radio_log.append({"t": round(w.t, 3), "from": cid, "bytes": len(payload),
+                                          "hdr": payload[:40].hex()})
                         for tgt, rssi, delay in w.radio_targets(c):
                             n_q += 1
                             pkt = wire.pack(wire.RADIO_RX, tgt.id, n_q, int(w.t * 1e9),
