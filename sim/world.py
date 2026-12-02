@@ -84,6 +84,7 @@ class World:
         self.radio_delay = radio.get("delay_ms", 2.0) / 1e3
         self.radio_jitter = radio.get("jitter_ms", 1.0) / 1e3
         self.radio_loss = radio.get("loss", 0.0)
+        self.rssi_noise = radio.get("rssi_noise_db", 1.5)
         self.cars = {}
         for c in sc["cars"]:
             b = Body("car", c["id"], c["x"], self.lanes[c.get("lane", 0)], CAR_L, CAR_W, c.get("v", 0.0))
@@ -196,7 +197,7 @@ class World:
                 continue
             d = math.hypot(c.x - sender.x, c.y - sender.y)
             if d <= self.radio_range and self.rng.random() >= self.radio_loss:
-                rssi = int(-40 - 20 * math.log10(max(d, 1.0)))     # simple free-space-like falloff
+                rssi = int(round(-40 - 20 * math.log10(max(d, 1.0)) + self.rng.gauss(0, self.rssi_noise)))
                 delay = self.radio_delay + self.rng.uniform(0, self.radio_jitter)
                 yield c, rssi, delay
 

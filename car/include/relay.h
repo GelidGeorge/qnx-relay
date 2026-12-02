@@ -1,0 +1,125 @@
+/* Relay: an open car-to-car message layer for QNX.
+ *
+ * relayd presents /dev/relay. Any program on the car (a safety app such as ChainBreak,
+ * or a car maker's own app) opens it and:
+ *   write()  struct relay_out header + payload  -> broadcast to nearby cars
+ *   read()   struct relay_in  header + payload  <- one message from another car
+ *            (blocks until one arrives; O_NONBLOCK returns EAGAIN when none)
+ *   devctl() RELAY_DCMD_SUBSCRIBE  only receive these message types
+ *            RELAY_DCMD_STATS      counters for this car
+ *
+ * relayd does the rest: it wraps the payload in the envelope below, stamps it with the
+ * car's lidar-measured gaps (no GPS), passes safety messages on hop by hop with duplicate
+ * suppression, and sends by urgency: SAFETY goes out at once at the writer's priority
+ * (QNX priority inheritance through message passing), NORMAL and BULK wait in queues
+ * served by a lower-priority thread, BULK rate-limited.
+ */
+#ifndef RELAY_H
+#define RELAY_H
+#include <stdint.h>
+#include <devctl.h>
+
+#define RELAY_DEV        "/dev/relay"
+#define RELAY_MAGIC      0x5952u      /* bytes 'R','Y' */
+#define RELAY_VERSION    1u
+
+/* urgency */
+enum { RELAY_SAFETY = 0, RELAY_NORMAL = 1, RELAY_BULK = 2, RELAY_NURGENCY };
+
+/* message types: 0x0000-0x00FF safety (reserved), 0x0100-0x7FFF standard,
+ * 0x8000-0xFFFF car-maker defined (meaning depends on the `maker` field) */
+#define RELAY_T_HAZARD        0x0001u   /* hazard ahead: payload struct relay_hazard */
+#define RELAY_T_HARD_BRAKE    0x0002u
+#define RELAY_T_BEACON        0x0100u   /* periodic "I am here", never relayed */
+#define RELAY_T_MAKER_FIRST   0x8000u
+
+/* On-air envelope (little-endian, packed), followed by `len` payload bytes. */
+struct __attribute__((packed)) relay_env {
+    uint16_t magic;
+    uint8_t  version;
+    uint8_t  urgency;
+    uint16_t type;
+    uint16_t maker;           /* 0 = standard type; else car-maker id for 0x8000+ types */
+    uint32_t origin;          /* originator's rotating id (changes every few minutes: privacy) */
+    uint32_t msg_id;          /* originator's counter; (origin, msg_id) identifies a message */
+    uint32_t sender;          /* rotating id of the car that transmitted this copy */
+    uint8_t  hops;            /* times relayed so far */
+    uint8_t  hop_limit;       /* relay no further once hops == hop_limit */
+    uint16_t len;
+    uint32_t age_us;          /* time spent inside cars since origin, summed per hop */
+    int16_t  gap_ahead_dm;    /* transmitter's lidar gap to the vehicle ahead, -1 = none seen */
+    int16_t  gap_behind_dm;   /* transmitter's lidar gap to the vehicle behind, -1 = none seen */
+    uint16_t speed_cms;       /* transmitter's speed */
+    uint16_t chain_dm;        /* distance from origin's front bumper back to the transmitter's
+                                 front bumper along the chain of relays; 0xFFFF = unknown */
+    uint8_t  chain_cars;      /* vehicles between origin and transmitter; 0xFF = unknown */
+    uint8_t  reserved;
+};
+
+#define RELAY_FRAME_MAX   1024
+#define RELAY_MAX_PAYLOAD (RELAY_FRAME_MAX - (int)sizeof(struct relay_env))
+#define RELAY_GAP_NONE    (-1)
+#define RELAY_CHAIN_NONE  0xFFFFu
+
+/* write() to /dev/relay: this header then `len` payload bytes */
+struct __attribute__((packed)) relay_out {
+    uint16_t type;
+    uint16_t maker;
+    uint8_t  urgency;
+    uint8_t  hop_limit;       /* 0 = only cars in direct radio range */
+    uint16_t len;
+};
+
+/* read() from /dev/relay: this header then env.len payload bytes.
+ * relayd works out where the originator is relative to this car, without GPS, from
+ * beacons: each car's front lidar gap must match the rear lidar gap reported by the car
+ * ahead (they measure the same physical gap), with signal strength as a cross-check.
+ * Chaining those matches gives every car an ordered list of the cars ahead of it. */
+enum { RELAY_WHERE_UNKNOWN = 0, RELAY_WHERE_AHEAD = 1, RELAY_WHERE_BEHIND = 2 };
+#define RELAY_IN_UPDATE   0x01u       /* repeat delivery: position now known */
+#define RELAY_DIST_NONE   0xFFFFFFFFu
+#define RELAY_COUNT_NONE  0xFFu
+struct __attribute__((packed)) relay_in {
+    struct relay_env env;
+    int16_t  rssi_dbm;
+    uint8_t  where;           /* RELAY_WHERE_* : originator relative to this car */
+    uint8_t  flags;
+    uint32_t dist_dm;         /* this car's front bumper to originator's front bumper */
+    uint8_t  cars_between;    /* vehicles between this car and the originator */
+    uint8_t  reserved[3];
+    uint64_t rx_mono_ns;      /* CLOCK_MONOTONIC when this car's radio received it */
+};
+
+/* payload of RELAY_T_BEACON: the cars this car knows to be ahead of it, nearest first */
+#define RELAY_AHEAD_MAX 16
+struct __attribute__((packed)) relay_ahead { uint32_t id; uint32_t dist_dm; };
+struct __attribute__((packed)) relay_beacon {
+    uint8_t n;
+    uint8_t reserved[3];
+    struct relay_ahead ahead[RELAY_AHEAD_MAX];
+};
+
+/* payload of RELAY_T_HAZARD */
+enum { HAZARD_STOPPED_OBJECT = 1, HAZARD_HARD_BRAKING = 2, HAZARD_COLLISION = 3 };
+struct __attribute__((packed)) relay_hazard {
+    uint8_t  kind;
+    uint8_t  reserved;
+    uint16_t gap_dm;          /* origin's lidar gap to the hazard */
+    uint16_t closing_cms;     /* how fast the origin is closing on it */
+    uint16_t origin_speed_cms;
+};
+
+/* devctl */
+struct relay_sub { uint16_t lo, hi; };          /* receive types lo..hi (inclusive) */
+struct relay_stats {
+    uint32_t tx[RELAY_NURGENCY];                 /* frames sent, by urgency (own + relayed) */
+    uint32_t rx, rx_bad, dup, delivered, relayed, hop_limited, queue_full;
+    uint32_t id_rotations;
+    uint32_t safety_tx_worst_us;                 /* app write -> radio write, worst case */
+    uint32_t relay_worst_us;                     /* radio in -> relayed copy out, worst case */
+};
+#define RELAY_DCMD_SUBSCRIBE  __DIOT(_DCMD_MISC, 0x51, struct relay_sub)
+#define RELAY_DCMD_CLEAR_SUBS __DION(_DCMD_MISC, 0x52)
+#define RELAY_DCMD_STATS      __DIOF(_DCMD_MISC, 0x53, struct relay_stats)
+
+#endif

@@ -3,7 +3,7 @@
 CC      = qcc -Vgcc_ntoaarch64le
 CFLAGS  = -O2 -g -Wall -Wextra -Wno-unused-parameter -std=gnu11 -Iinclude
 OUT     = build/aarch64le
-PROGS   = carlink driver
+PROGS   = carlink relayd driver
 HDRS    = $(wildcard include/*.h)
 
 all: $(addprefix $(OUT)/,$(PROGS))

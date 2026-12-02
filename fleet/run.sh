@@ -27,7 +27,7 @@ python3 sim/world.py "$SC" --out "$OUT" > "$OUT/sim.log" 2>&1 &
 SIM=$!
 sleep 0.5
 for i in $(seq 1 "$N"); do
-  $FLEET ssh "$i" "/tmp/relay/run_car.sh $i $MODEL" > "$OUT/car$i.log" 2>&1 &
+  $FLEET ssh "$i" "RELAY_OPTS='${RELAY_OPTS:-}' /tmp/relay/run_car.sh $i $MODEL" > "$OUT/car$i.log" 2>&1 &
 done
 wait $SIM
 wait

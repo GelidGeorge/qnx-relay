@@ -24,11 +24,20 @@ struct driving {
     double warned_at;         /* sim time an external warning was accepted; <0 = none */
     int braking;
     double scan_t;
+    /* ChainBreak: stop point from Relay hazard warnings (odometer metres), NAN = none */
+    double odo, last_t;
+    double stop_at;
+    float car_len;
 };
+
+#define SLOT_SPACING_M   3.0f   /* gap to leave to each stopped car ahead */
+#define STOP_MARGIN_M    3.0f
+#define CHAINBREAK_MIN_DECEL 2.0f
 
 static inline void driving_init(struct driving *d, float reaction_s) {
     *d = (struct driving){ .reaction_s = reaction_s, .v0 = -1, .gap = NAN, .prev_gap = NAN,
-                           .prev_t = -1, .hazard_since = -1, .warned_at = -1 };
+                           .prev_t = -1, .hazard_since = -1, .warned_at = -1,
+                           .last_t = -1, .stop_at = NAN, .car_len = 4.5f };
 }
 
 /* Nearest return within +/-10 degrees of straight ahead and within 1.2 m sideways. */
@@ -65,7 +74,17 @@ static inline int driving_hazard(const struct driving *d, float v) {
     return ttc < TTC_HAZARD_S || d->gap < 0.3f * v;
 }
 
+/* A Relay hazard warning from a car known to be ahead. dist_m: this car's front to the
+ * hazard; between: vehicles in between (they will stop first, each needs a slot). */
+static inline void driving_warn(struct driving *d, double t, float dist_m, int between) {
+    double stop = d->odo + dist_m - between * (d->car_len + SLOT_SPACING_M) - STOP_MARGIN_M;
+    if (isnan(d->stop_at) || stop < d->stop_at) d->stop_at = stop;
+    if (d->warned_at < 0) d->warned_at = t;
+}
+
 static inline float driving_decide(struct driving *d, double t, float v, int crashed) {
+    if (d->last_t >= 0) d->odo += v * (t - d->last_t);
+    d->last_t = t;
     if (crashed) return 0;
     if (d->v0 < 0) d->v0 = v;
     int hazard = driving_hazard(d, v);
@@ -74,7 +93,21 @@ static inline float driving_decide(struct driving *d, double t, float v, int cra
     int react = d->hazard_since >= 0 && t - d->hazard_since >= d->reaction_s;
     int heard = d->warned_at >= 0 && t - d->warned_at >= REACTION_RELAY_S;
     if (react || heard) d->braking = 1;
-    if (d->braking) return v < 0.05f ? -1.0f : -MAX_BRAKE;
+    if (d->braking) {
+        if (v < 0.05f) return -1.0f;
+        if (react || isnan(d->stop_at)) return -MAX_BRAKE;      /* own lidar: full braking */
+        /* ChainBreak: brake just hard enough to stop at this car's slot in the queue,
+         * and at least hard enough not to hit the car ahead (own lidar). */
+        float room = (float)(d->stop_at - d->odo);
+        float need = v * v / (2.0f * (room > 0.5f ? room : 0.5f));
+        if (!isnan(d->gap) && d->closing > 0) {
+            float g = d->gap - 2.0f;
+            float n2 = d->closing * d->closing / (2.0f * (g > 0.5f ? g : 0.5f));
+            if (n2 > need) need = n2;
+        }
+        if (need < CHAINBREAK_MIN_DECEL) need = CHAINBREAK_MIN_DECEL;
+        return -(need > MAX_BRAKE ? MAX_BRAKE : need);
+    }
     float a = CRUISE_GAIN * (d->v0 - v);
     return a > 1 ? 1 : a < -1 ? -1 : a;
 }

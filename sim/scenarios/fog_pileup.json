@@ -1,10 +1,10 @@
 {
  "name": "fog_pileup",
- "description": "Dense fog on a two-lane expressway section (one lane plus a hard shoulder). Eight cars at 80 km/h, 18 m apart (under one second). A stalled truck sits in the lane ahead, hidden by fog until about 35 m away.",
+ "description": "Dense fog on an expressway section (one lane plus a hard shoulder). Eight cars at 80 km/h, 15.5-21 m apart (under one second, uneven as in real traffic). A stalled truck sits in the lane ahead, hidden by fog until about 35 m away (car 1 reaches that point after about 3.6 s).",
  "tick_hz": 100,
  "lidar_hz": 20,
  "lidar_beams": 72,
- "duration_s": 12,
+ "duration_s": 15,
  "lanes": [
   0.0,
   3.5
@@ -18,7 +18,8 @@
   "range_m": 300.0,
   "delay_ms": 2.0,
   "jitter_ms": 3.0,
-  "loss": 0.05
+  "loss": 0.05,
+  "rssi_noise_db": 1.5
  },
  "cars": [
   {
@@ -35,19 +36,19 @@
   },
   {
    "id": 3,
-   "x": -45.0,
+   "x": -42.5,
    "v": 22.2,
    "lane": 0
   },
   {
    "id": 4,
-   "x": -67.5,
+   "x": -67.0,
    "v": 22.2,
    "lane": 0
   },
   {
    "id": 5,
-   "x": -90.0,
+   "x": -88.5,
    "v": 22.2,
    "lane": 0
   },
@@ -59,13 +60,13 @@
   },
   {
    "id": 7,
-   "x": -135.0,
+   "x": -133.0,
    "v": 22.2,
    "lane": 0
   },
   {
    "id": 8,
-   "x": -157.5,
+   "x": -158.5,
    "v": 22.2,
    "lane": 0
   }
@@ -73,7 +74,7 @@
  "obstacles": [
   {
    "name": "stalled_truck",
-   "x": 60.0,
+   "x": 120.0,
    "lane": 0,
    "length": 10.0,
    "width": 2.5,

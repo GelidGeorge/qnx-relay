@@ -1,0 +1,616 @@
+/* relayd: the Relay car-to-car message layer, as a QNX resource manager at /dev/relay.
+ * API and on-air format: include/relay.h.
+ *
+ * Threads (all SCHED_FIFO):
+ *   radio-rx   (45) blocking read of /dev/radio. Drops duplicates, works out where the
+ *                   originator is, delivers to local apps, and passes SAFETY messages on
+ *                   at once (hop by hop, up to the hop limit).
+ *   sensing    (25) blocking read of /dev/vehicle/sense + lidar: own speed and lidar gaps
+ *                   ahead/behind. Sends a beacon every 100 ms. Rotates the car's id.
+ *   tx-queue   (15) sends queued NORMAL then BULK messages (BULK rate-limited).
+ *   dispatch        serves /dev/relay. A SAFETY write is transmitted inside the write
+ *                   call, so it runs at the writing app's priority (QNX message passing
+ *                   gives the server thread the client's priority).
+ *
+ * Usage: relayd [-r ROTATE_S] [-b BULK_PER_S] [-v]
+ */
+#include <errno.h>
+#include <fcntl.h>
+#include <math.h>
+#include <pthread.h>
+#include <sched.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+struct r_attr;
+struct r_ocb;
+#define IOFUNC_ATTR_T struct r_attr
+#define IOFUNC_OCB_T  struct r_ocb
+#include <sys/iofunc.h>
+#include <sys/dispatch.h>
+#include <sys/neutrino.h>
+
+#include "carlink.h"
+#include "relay.h"
+
+/* ---------- tunables ---------- */
+#define BEACON_EVERY_TICKS  10         /* 100 Hz updates -> beacon at 10 Hz */
+#define NEIGH_FRESH_NS      300000000ull
+#define DUP_SLOTS           2048
+#define DUP_KEEP_NS         10000000000ull
+#define CLIENT_RING         64
+#define MAX_SUBS            8
+#define TXQ_LEN             64
+#define RSSI_AT_1M          (-40.0)    /* radio model: matches sim/world.py */
+#define PATHLOSS_EXP        2.0
+#define GAP_HOLD_NS         300000000ull  /* keep a lidar gap through missed returns (fog) */
+#define GAP_MATCH_M         0.6        /* + 5% of the gap: both cars measure the same gap */
+#define RSSI_DIST_RATIO     1.5        /* radio distance may be at most 1.5x the lidar one */
+
+struct r_attr { iofunc_attr_t a; };
+struct slot { struct relay_in in; uint8_t payload[RELAY_MAX_PAYLOAD]; };
+struct r_ocb {
+    iofunc_ocb_t o;
+    struct r_ocb *next;
+    struct relay_sub subs[MAX_SUBS];
+    int nsubs;
+    struct slot ring[CLIENT_RING];
+    uint32_t head, tail;               /* head - tail = messages waiting */
+    uint32_t dropped;
+};
+
+static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+static struct r_ocb *clients;
+static struct relay_stats st;
+static int verbose;
+
+/* this car */
+static uint32_t my_id;
+static uint32_t msg_ctr;
+static float my_speed, gap_ahead = NAN, gap_behind = NAN, car_len = 4.5f;
+static int radio_fd = -1;
+
+/* neighbours heard by beacon */
+#define MAX_NEIGH 32
+struct neigh {
+    uint32_t id;
+    uint64_t seen_ns;
+    float gap_ahead, gap_behind, speed;
+    int16_t rssi;
+    struct relay_beacon b;
+};
+static struct neigh neigh[MAX_NEIGH];
+static uint32_t pred_id;                       /* car directly ahead, 0 = unknown */
+static struct relay_ahead ahead[RELAY_AHEAD_MAX];
+static int nahead;
+
+/* duplicate suppression: (origin, msg_id) seen recently */
+static struct dup { uint32_t origin, msg_id; uint64_t t; uint8_t where; } dups[DUP_SLOTS];
+
+/* queued NORMAL/BULK transmissions */
+struct txq_item { struct relay_env env; uint8_t payload[RELAY_MAX_PAYLOAD]; };
+static struct txq_item txq[2][TXQ_LEN];        /* [0] NORMAL, [1] BULK */
+static uint32_t txq_head[2], txq_tail[2];
+static pthread_cond_t txq_cv = PTHREAD_COND_INITIALIZER;
+static int bulk_per_s = 50;
+
+/* readers blocked on /dev/relay */
+#define MAX_WAIT 32
+static struct waiter { int rcvid; struct r_ocb *ocb; size_t nbytes; } waiters[MAX_WAIT];
+static int nwait;
+static int wake_coid = -1, wake_code = -1;
+
+static uint64_t now_ns(void) { return car_now_ns(); }
+static uint32_t rand_id(void) {
+    uint32_t id;
+    do { id = (uint32_t)random() ^ ((uint32_t)ClockCycles() << 7); } while (id == 0);
+    return id;
+}
+static int16_t to_dm(float m) { return isnan(m) ? RELAY_GAP_NONE : (int16_t)fminf(m * 10.0f, 32767); }
+static float from_dm(int16_t dm) { return dm < 0 ? NAN : dm / 10.0f; }
+
+/* ---------- transmit ---------- */
+
+/* Stamp this car's live data into the envelope and write it to the radio. Caller holds mu. */
+static void transmit(struct relay_env *e, const void *payload) {
+    uint8_t frame[RELAY_FRAME_MAX];
+    e->sender = my_id;
+    e->gap_ahead_dm = to_dm(gap_ahead);
+    e->gap_behind_dm = to_dm(gap_behind);
+    e->speed_cms = (uint16_t)fminf(my_speed * 100.0f, 65535);
+    memcpy(frame, e, sizeof *e);
+    memcpy(frame + sizeof *e, payload, e->len);
+    if (write(radio_fd, frame, sizeof *e + e->len) > 0 && e->urgency < RELAY_NURGENCY)
+        st.tx[e->urgency]++;
+}
+
+static int txq_put(int u, const struct relay_env *e, const void *payload) {
+    int q = (u == RELAY_BULK);
+    if (txq_head[q] - txq_tail[q] >= TXQ_LEN) { st.queue_full++; return -1; }
+    struct txq_item *it = &txq[q][txq_head[q]++ % TXQ_LEN];
+    it->env = *e;
+    memcpy(it->payload, payload, e->len);
+    pthread_cond_signal(&txq_cv);
+    return 0;
+}
+
+static void *tx_thread(void *arg) {
+    uint64_t next_bulk = 0;
+    pthread_mutex_lock(&mu);
+    for (;;) {
+        int q = -1;
+        if (txq_head[0] != txq_tail[0]) q = 0;
+        else if (txq_head[1] != txq_tail[1] && now_ns() >= next_bulk) q = 1;
+        if (q < 0) {
+            if (txq_head[1] != txq_tail[1]) {            /* bulk waiting on its rate limit */
+                pthread_mutex_unlock(&mu);
+                usleep(1000);
+                pthread_mutex_lock(&mu);
+            } else {
+                pthread_cond_wait(&txq_cv, &mu);
+            }
+            continue;
+        }
+        struct txq_item *it = &txq[q][txq_tail[q]++ % TXQ_LEN];
+        transmit(&it->env, it->payload);
+        if (q == 1) next_bulk = now_ns() + 1000000000ull / (uint64_t)bulk_per_s;
+    }
+    return NULL;
+}
+
+/* ---------- where are other cars? (no GPS) ---------- */
+
+static struct neigh *neigh_find(uint32_t id, int create) {
+    struct neigh *oldest = &neigh[0];
+    for (int i = 0; i < MAX_NEIGH; i++) {
+        if (neigh[i].id == id && id) return &neigh[i];
+        if (neigh[i].seen_ns < oldest->seen_ns) oldest = &neigh[i];
+    }
+    if (!create) return NULL;
+    memset(oldest, 0, sizeof *oldest);
+    oldest->id = id;
+    return oldest;
+}
+
+/* Pick the car directly ahead and rebuild the list of cars ahead. Caller holds mu. */
+static void recompute_ahead(void) {
+    uint64_t now = now_ns();
+    struct neigh *best = NULL;
+    float best_score = INFINITY;
+    if (!isnan(gap_ahead)) {
+        float expect = gap_ahead + car_len;                   /* front-to-front distance */
+        for (int i = 0; i < MAX_NEIGH; i++) {
+            struct neigh *n = &neigh[i];
+            if (!n->id || now - n->seen_ns > NEIGH_FRESH_NS || isnan(n->gap_behind)) continue;
+            float dg = fabsf(n->gap_behind - gap_ahead);     /* same gap, seen from both ends */
+            if (dg > GAP_MATCH_M + 0.05f * gap_ahead) continue;
+            int lists_me = 0;                                   /* it already has us ahead of it: */
+            for (int k = 0; k < n->b.n; k++) lists_me |= n->b.ahead[k].id == my_id;
+            if (lists_me) continue;                             /* so it is behind us */
+            float d_radio = powf(10.0f, (float)((RSSI_AT_1M - n->rssi) / (10.0 * PATHLOSS_EXP)));
+            if (d_radio > RSSI_DIST_RATIO * expect) continue;   /* too far away by radio */
+            float score = dg / GAP_MATCH_M + fabsf(d_radio - expect) / expect;
+            if (n->id == pred_id) score *= 0.5f;                /* prefer the current match */
+            if (score < best_score) { best_score = score; best = n; }
+        }
+    }
+    pred_id = best ? best->id : 0;
+    nahead = 0;
+    if (!best) return;
+    uint32_t base = (uint32_t)((gap_ahead + car_len) * 10.0f);
+    ahead[nahead++] = (struct relay_ahead){ best->id, base };
+    for (int i = 0; i < best->b.n && nahead < RELAY_AHEAD_MAX; i++) {
+        if (best->b.ahead[i].id == my_id) continue;
+        ahead[nahead++] = (struct relay_ahead){ best->b.ahead[i].id, base + best->b.ahead[i].dist_dm };
+    }
+}
+
+static int ahead_lookup(uint32_t id, uint32_t *dist, int *index) {
+    for (int i = 0; i < nahead; i++)
+        if (ahead[i].id == id) { *dist = ahead[i].dist_dm; *index = i; return 1; }
+    return 0;
+}
+
+/* Is car `id` behind this car? True if a fresh neighbour lists us as ahead of it. */
+static int is_behind(uint32_t id) {
+    struct neigh *n = neigh_find(id, 0);
+    if (!n || now_ns() - n->seen_ns > NEIGH_FRESH_NS) return 0;
+    for (int i = 0; i < n->b.n; i++) if (n->b.ahead[i].id == my_id) return 1;
+    return 0;
+}
+
+static void locate(const struct relay_env *e, struct relay_in *in) {
+    uint32_t d; int idx;
+    in->where = RELAY_WHERE_UNKNOWN;
+    in->dist_dm = RELAY_DIST_NONE;
+    in->cars_between = RELAY_COUNT_NONE;
+    if (ahead_lookup(e->origin, &d, &idx)) {
+        in->where = RELAY_WHERE_AHEAD; in->dist_dm = d; in->cars_between = (uint8_t)idx;
+    } else if (e->chain_dm != RELAY_CHAIN_NONE && ahead_lookup(e->sender, &d, &idx)) {
+        /* originator beyond our list, but the relaying car ahead knows its distance */
+        in->where = RELAY_WHERE_AHEAD; in->dist_dm = d + e->chain_dm;
+        /* cars before the relaying car, the relaying car itself, and those it counted */
+        if (e->chain_cars != RELAY_COUNT_NONE) in->cars_between = (uint8_t)(idx + 1 + e->chain_cars);
+    } else if (is_behind(e->origin) || is_behind(e->sender)) {
+        in->where = RELAY_WHERE_BEHIND;
+    }
+}
+
+/* ---------- delivery to apps on this car ---------- */
+
+static int subscribed(struct r_ocb *c, uint16_t type) {
+    if (c->nsubs == 0) return type != RELAY_T_BEACON;
+    for (int i = 0; i < c->nsubs; i++)
+        if (type >= c->subs[i].lo && type <= c->subs[i].hi) return 1;
+    return 0;
+}
+
+static int deliver(const struct relay_in *in, const void *payload) {   /* holds mu */
+    int n = 0;
+    for (struct r_ocb *c = clients; c; c = c->next) {
+        if (!subscribed(c, in->env.type)) continue;
+        if (c->head - c->tail >= CLIENT_RING) { c->tail++; c->dropped++; }
+        struct slot *s = &c->ring[c->head++ % CLIENT_RING];
+        s->in = *in;
+        memcpy(s->payload, payload, in->env.len);
+        n++;
+    }
+    if (n) st.delivered++;
+    return n;
+}
+
+static int try_reply(int rcvid, struct r_ocb *c, size_t nbytes) {      /* holds mu */
+    if (c->head == c->tail) return 0;
+    struct slot *s = &c->ring[c->tail++ % CLIENT_RING];
+    size_t n = sizeof s->in + s->in.env.len;
+    if (n > nbytes) n = nbytes;
+    MsgReply(rcvid, n, s, n);
+    return 1;
+}
+
+static int on_wake(message_context_t *ctp, int code, unsigned flags, void *handle) {
+    pthread_mutex_lock(&mu);
+    int j = 0;
+    for (int i = 0; i < nwait; i++)
+        if (!try_reply(waiters[i].rcvid, waiters[i].ocb, waiters[i].nbytes)) waiters[j++] = waiters[i];
+    nwait = j;
+    pthread_mutex_unlock(&mu);
+    return 0;
+}
+
+/* ---------- receive ---------- */
+
+static struct dup *dup_slot(uint32_t origin, uint32_t id) {
+    uint32_t h = (origin * 2654435761u) ^ (id * 40503u);
+    return &dups[h % DUP_SLOTS];
+}
+
+static void *rx_thread(void *arg) {
+    static struct car_radio_frame f;
+    for (;;) {
+        ssize_t n = read(radio_fd, &f, sizeof f);
+        if (n <= 0) {
+            if (n == 0) return NULL;                     /* radio closed: run over */
+            if (errno == EINTR) continue;
+            perror("relayd: read radio"); sleep(1); continue;
+        }
+        struct relay_env e;
+        if (f.len < sizeof e) { st.rx_bad++; continue; }
+        memcpy(&e, f.payload, sizeof e);
+        if (e.magic != RELAY_MAGIC || e.version != RELAY_VERSION || sizeof e + e.len > f.len) {
+            st.rx_bad++; continue;
+        }
+        const uint8_t *payload = f.payload + sizeof e;
+        uint64_t now = now_ns();
+        pthread_mutex_lock(&mu);
+        st.rx++;
+        if (e.sender == my_id || e.origin == my_id) { pthread_mutex_unlock(&mu); continue; }
+
+        if (e.type == RELAY_T_BEACON) {
+            struct neigh *nb = neigh_find(e.sender, 1);
+            nb->seen_ns = now;
+            nb->gap_ahead = from_dm(e.gap_ahead_dm);
+            nb->gap_behind = from_dm(e.gap_behind_dm);
+            nb->speed = e.speed_cms / 100.0f;
+            nb->rssi = f.rssi_dbm;
+            memset(&nb->b, 0, sizeof nb->b);
+            memcpy(&nb->b, payload, e.len < sizeof nb->b ? e.len : sizeof nb->b);
+            if (nb->b.n > RELAY_AHEAD_MAX) nb->b.n = RELAY_AHEAD_MAX;
+            recompute_ahead();
+        }
+
+        struct relay_in in = { .env = e, .rssi_dbm = f.rssi_dbm, .rx_mono_ns = f.rx_mono_ns };
+        locate(&e, &in);
+        int wake = 0;
+        struct dup *d = dup_slot(e.origin, e.msg_id);
+        int fresh_dup = d->origin == e.origin && d->msg_id == e.msg_id && now - d->t < DUP_KEEP_NS;
+        if (e.type == RELAY_T_BEACON) {
+            wake = deliver(&in, payload);                 /* only to apps that asked for beacons */
+        } else if (fresh_dup) {
+            st.dup++;
+            if (d->where == RELAY_WHERE_UNKNOWN && in.where != RELAY_WHERE_UNKNOWN) {
+                in.flags |= RELAY_IN_UPDATE;              /* position now known: tell apps again */
+                d->where = in.where;
+                wake = deliver(&in, payload);
+            }
+        } else {
+            *d = (struct dup){ e.origin, e.msg_id, now, in.where };
+            wake = deliver(&in, payload);
+            if (e.hops < e.hop_limit) {
+                struct relay_env r = e;
+                r.hops++;
+                r.age_us += (uint32_t)((now_ns() - f.rx_mono_ns) / 1000);
+                r.chain_dm = in.dist_dm == RELAY_DIST_NONE ? RELAY_CHAIN_NONE
+                           : (uint16_t)fminf(in.dist_dm, RELAY_CHAIN_NONE - 1);
+                r.chain_cars = in.cars_between;
+                if (e.urgency == RELAY_SAFETY) {
+                    transmit(&r, payload);                /* now, at this thread's high priority */
+                    uint32_t us = (uint32_t)((now_ns() - f.rx_mono_ns) / 1000);
+                    if (us > st.relay_worst_us) st.relay_worst_us = us;
+                } else {
+                    txq_put(e.urgency, &r, payload);
+                }
+                st.relayed++;
+            } else {
+                st.hop_limited++;
+            }
+        }
+        pthread_mutex_unlock(&mu);
+        if (wake) MsgSendPulse(wake_coid, -1, wake_code, 0);
+    }
+    return NULL;
+}
+
+/* ---------- own sensing, beacons, id rotation ---------- */
+
+static int rotate_s = 60;
+
+static float lidar_gap(const struct car_lidar *l, int centre) {
+    int n = l->beams;
+    float best = INFINITY;
+    for (int dk = -2; dk <= 2; dk++) {
+        int k = (centre + dk + n) % n;
+        float r = l->range_cm[k] / 100.0f;
+        if (r <= 0) continue;
+        float th = 2.0f * (float)M_PI * k / n;
+        if (fabsf(r * sinf(th)) < 1.2f) {
+            float along = fabsf(r * cosf(th));
+            if (along < best) best = along;
+        }
+    }
+    return isinf(best) ? NAN : best - car_len / 2;
+}
+
+static void *sense_thread(void *arg) {
+    int fs = open(CAR_DEV_SENSE, O_RDONLY), fl = open(CAR_DEV_LIDAR, O_RDONLY);
+    if (fs == -1 || fl == -1) { perror("relayd: open vehicle devices"); exit(1); }
+    static struct car_lidar l;
+    struct car_sense s;
+    uint32_t last_scan = 0, ticks = 0;
+    uint64_t next_rotate = now_ns() + (uint64_t)rotate_s * 1000000000ull;
+    for (;;) {
+        ssize_t n = read(fs, &s, sizeof s);
+        if (n == 0) {                                    /* run over */
+            pthread_mutex_lock(&mu);
+            printf("relayd: run over. rx %u (bad %u), duplicates dropped %u, delivered %u, relayed %u, "
+                   "sent safety %u normal %u bulk %u, safety send worst %u us, relay worst %u us, "
+                   "id rotations %u\n", st.rx, st.rx_bad, st.dup, st.delivered, st.relayed,
+                   st.tx[0], st.tx[1], st.tx[2], st.safety_tx_worst_us, st.relay_worst_us, st.id_rotations);
+            fflush(stdout);
+            pthread_mutex_unlock(&mu);
+            sleep(1);                                    /* let apps read final stats */
+            exit(0);
+        }
+        if (n != sizeof s) continue;
+        if (s.scan_seq != last_scan && read(fl, &l, sizeof l) > 0) last_scan = l.scan_seq;
+        pthread_mutex_lock(&mu);
+        my_speed = s.speed;
+        car_len = s.car_length_cm / 100.0f;
+        if (l.beams) {
+            /* a fog dropout on one scan should not erase a car that was there 50 ms ago */
+            static uint64_t ahead_t, behind_t;
+            float ga = lidar_gap(&l, 0), gb = lidar_gap(&l, l.beams / 2);
+            uint64_t now = now_ns();
+            if (!isnan(ga)) { gap_ahead = ga; ahead_t = now; }
+            else if (now - ahead_t > GAP_HOLD_NS) gap_ahead = NAN;
+            if (!isnan(gb)) { gap_behind = gb; behind_t = now; }
+            else if (now - behind_t > GAP_HOLD_NS) gap_behind = NAN;
+        }
+        if (now_ns() >= next_rotate) {            /* new pseudonym: harder to track a car */
+            my_id = rand_id();
+            st.id_rotations++;
+            next_rotate = now_ns() + (uint64_t)rotate_s * 1000000000ull;
+        }
+        if (++ticks % BEACON_EVERY_TICKS == 0) {
+            recompute_ahead();
+            struct relay_beacon b = { .n = (uint8_t)nahead };
+            memcpy(b.ahead, ahead, nahead * sizeof ahead[0]);
+            struct relay_env e = {
+                .magic = RELAY_MAGIC, .version = RELAY_VERSION, .urgency = RELAY_NORMAL,
+                .type = RELAY_T_BEACON, .origin = my_id, .msg_id = ++msg_ctr, .hop_limit = 0,
+                .len = (uint16_t)(4 + nahead * sizeof ahead[0]), .chain_dm = 0,
+            };
+            txq_put(RELAY_NORMAL, &e, &b);
+            if (verbose && ticks % 100 == 0) {
+                printf("relayd %08x: v=%.1f gap ahead %.1f behind %.1f, pred %08x, %d ahead:",
+                       my_id, my_speed, gap_ahead, gap_behind, pred_id, nahead);
+                for (int i = 0; i < nahead; i++) printf(" %08x@%.1fm", ahead[i].id, ahead[i].dist_dm / 10.0);
+                printf("\n");
+                fflush(stdout);
+            }
+        }
+        pthread_mutex_unlock(&mu);
+    }
+    return NULL;
+}
+
+/* ---------- /dev/relay ---------- */
+
+static int io_read(resmgr_context_t *ctp, io_read_t *msg, struct r_ocb *c) {
+    int nonblock = 0;
+    int r = iofunc_read_verify(ctp, msg, &c->o, &nonblock);
+    if (r != EOK) return r;
+    if ((msg->i.xtype & _IO_XTYPE_MASK) != _IO_XTYPE_NONE) return ENOSYS;
+    pthread_mutex_lock(&mu);
+    if (try_reply(ctp->rcvid, c, msg->i.nbytes)) { pthread_mutex_unlock(&mu); return _RESMGR_NOREPLY; }
+    if (nonblock) { pthread_mutex_unlock(&mu); return EAGAIN; }
+    if (nwait == MAX_WAIT) { pthread_mutex_unlock(&mu); return EBUSY; }
+    waiters[nwait++] = (struct waiter){ ctp->rcvid, c, msg->i.nbytes };
+    pthread_mutex_unlock(&mu);
+    return _RESMGR_NOREPLY;
+}
+
+static int io_write(resmgr_context_t *ctp, io_write_t *msg, struct r_ocb *c) {
+    int r = iofunc_write_verify(ctp, msg, &c->o, NULL);
+    if (r != EOK) return r;
+    if ((msg->i.xtype & _IO_XTYPE_MASK) != _IO_XTYPE_NONE) return ENOSYS;
+    uint64_t t0 = now_ns();
+    size_t n = _IO_WRITE_GET_NBYTES(msg);
+    struct { struct relay_out h; uint8_t payload[RELAY_MAX_PAYLOAD]; } w;
+    if (n < sizeof w.h || n > sizeof w) return EINVAL;
+    if (resmgr_msgget(ctp, &w, n, sizeof msg->i) != (ssize_t)n) return EFAULT;
+    if (w.h.len != n - sizeof w.h || w.h.urgency >= RELAY_NURGENCY) return EINVAL;
+    if (w.h.type == RELAY_T_BEACON) return EPERM;            /* beacons are relayd's own */
+
+    pthread_mutex_lock(&mu);
+    struct relay_env e = {
+        .magic = RELAY_MAGIC, .version = RELAY_VERSION, .urgency = w.h.urgency,
+        .type = w.h.type, .maker = w.h.maker, .origin = my_id, .msg_id = ++msg_ctr,
+        .hop_limit = w.h.hop_limit, .len = w.h.len, .chain_dm = 0, .chain_cars = 0,
+    };
+    *dup_slot(e.origin, e.msg_id) = (struct dup){ e.origin, e.msg_id, t0, RELAY_WHERE_AHEAD };
+    int err = EOK;
+    if (e.urgency == RELAY_SAFETY) {
+        transmit(&e, w.payload);                               /* at the writer's priority */
+        uint32_t us = (uint32_t)((now_ns() - t0) / 1000);
+        if (us > st.safety_tx_worst_us) st.safety_tx_worst_us = us;
+    } else if (txq_put(e.urgency, &e, w.payload) != 0) {
+        err = EAGAIN;
+    }
+    pthread_mutex_unlock(&mu);
+    if (err != EOK) return err;
+    _IO_SET_WRITE_NBYTES(ctp, n);
+    return EOK;
+}
+
+static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, struct r_ocb *c) {
+    int r = iofunc_devctl_default(ctp, msg, &c->o);
+    if (r != _RESMGR_DEFAULT) return r;
+    void *data = _DEVCTL_DATA(msg->i);
+    int nbytes = 0;
+    pthread_mutex_lock(&mu);
+    switch (msg->i.dcmd) {
+    case RELAY_DCMD_SUBSCRIBE:
+        if (c->nsubs == MAX_SUBS) { pthread_mutex_unlock(&mu); return ENOSPC; }
+        c->subs[c->nsubs++] = *(struct relay_sub *)data;
+        break;
+    case RELAY_DCMD_CLEAR_SUBS:
+        c->nsubs = 0;
+        break;
+    case RELAY_DCMD_STATS:
+        *(struct relay_stats *)data = st;
+        nbytes = sizeof st;
+        break;
+    default:
+        pthread_mutex_unlock(&mu);
+        return ENOSYS;
+    }
+    pthread_mutex_unlock(&mu);
+    memset(&msg->o, 0, sizeof msg->o);
+    msg->o.nbytes = nbytes;
+    return _RESMGR_PTR(ctp, &msg->o, sizeof msg->o + nbytes);
+}
+
+static int io_unblock(resmgr_context_t *ctp, io_pulse_t *msg, struct r_ocb *c) {
+    pthread_mutex_lock(&mu);
+    for (int i = 0; i < nwait; i++)
+        if (waiters[i].rcvid == ctp->rcvid) {
+            waiters[i] = waiters[--nwait];
+            MsgError(ctp->rcvid, EINTR);
+            break;
+        }
+    pthread_mutex_unlock(&mu);
+    return _RESMGR_NOREPLY;
+}
+
+static IOFUNC_OCB_T *ocb_calloc(resmgr_context_t *ctp, IOFUNC_ATTR_T *attr) {
+    struct r_ocb *c = calloc(1, sizeof *c);
+    if (!c) return NULL;
+    pthread_mutex_lock(&mu);
+    c->next = clients;
+    clients = c;
+    pthread_mutex_unlock(&mu);
+    return c;
+}
+
+static void ocb_free(IOFUNC_OCB_T *c) {
+    pthread_mutex_lock(&mu);
+    for (struct r_ocb **p = &clients; *p; p = &(*p)->next)
+        if (*p == c) { *p = c->next; break; }
+    for (int i = 0; i < nwait; i++)
+        if (waiters[i].ocb == c) waiters[i--] = waiters[--nwait];
+    pthread_mutex_unlock(&mu);
+    free(c);
+}
+
+static void start_thread(void *(*fn)(void *), int prio, const char *name) {
+    pthread_attr_t ta;
+    pthread_attr_init(&ta);
+    pthread_attr_setinheritsched(&ta, PTHREAD_EXPLICIT_SCHED);
+    pthread_attr_setschedpolicy(&ta, SCHED_FIFO);
+    struct sched_param sp = { .sched_priority = prio };
+    pthread_attr_setschedparam(&ta, &sp);
+    pthread_t t;
+    if (pthread_create(&t, &ta, fn, NULL) != 0) { perror(name); exit(1); }
+    pthread_setname_np(t, name);
+}
+
+int main(int argc, char **argv) {
+    int opt;
+    while ((opt = getopt(argc, argv, "r:b:v")) != -1) {
+        if (opt == 'r') rotate_s = atoi(optarg);
+        else if (opt == 'b') bulk_per_s = atoi(optarg);
+        else if (opt == 'v') verbose = 1;
+        else { fprintf(stderr, "usage: relayd [-r ROTATE_S] [-b BULK_PER_S] [-v]\n"); return 1; }
+    }
+    srandom((unsigned)(ClockCycles() ^ (uint64_t)getpid() << 16));
+    my_id = rand_id();
+    radio_fd = open(CAR_DEV_RADIO, O_RDWR);
+    if (radio_fd == -1) { perror("relayd: open " CAR_DEV_RADIO); return 1; }
+
+    dispatch_t *dpp = dispatch_create();
+    static resmgr_connect_funcs_t cf;
+    static resmgr_io_funcs_t iof;
+    iofunc_func_init(_RESMGR_CONNECT_NFUNCS, &cf, _RESMGR_IO_NFUNCS, &iof);
+    iof.read = io_read;
+    iof.write = io_write;
+    iof.devctl = io_devctl;
+    iof.unblock = io_unblock;
+    static iofunc_funcs_t ocb_funcs = { .nfuncs = _IOFUNC_NFUNCS, .ocb_calloc = ocb_calloc, .ocb_free = ocb_free };
+    static iofunc_mount_t mount = { .funcs = &ocb_funcs };
+    static struct r_attr attr;
+    iofunc_attr_init(&attr.a, S_IFCHR | 0666, NULL, NULL);
+    attr.a.mount = &mount;
+    resmgr_attr_t rattr = { .nparts_max = 2, .msg_max_size = 2048 };
+    if (resmgr_attach(dpp, &rattr, RELAY_DEV, _FTYPE_ANY, 0, &cf, &iof, &attr) == -1) {
+        perror("relayd: attach " RELAY_DEV); return 1;
+    }
+    wake_code = pulse_attach(dpp, MSG_FLAG_ALLOC_PULSE, 0, on_wake, NULL);
+    wake_coid = message_connect(dpp, MSG_FLAG_SIDE_CHANNEL);
+    if (wake_code == -1 || wake_coid == -1) { perror("relayd: pulse setup"); return 1; }
+
+    start_thread(rx_thread, 45, "relay-rx");
+    start_thread(sense_thread, 25, "relay-sense");
+    start_thread(tx_thread, 15, "relay-txq");
+    printf("relayd: %s up, id %08x (rotates every %d s)\n", RELAY_DEV, my_id, rotate_s);
+    fflush(stdout);
+
+    dispatch_context_t *ctp = dispatch_context_alloc(dpp);
+    for (;;) {
+        if (!(ctp = dispatch_block(ctp))) { perror("dispatch_block"); return 1; }
+        dispatch_handler(ctp);
+    }
+}
