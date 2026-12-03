@@ -36,8 +36,9 @@ struct __attribute__((packed)) rl_welcome {
     uint8_t  lanes;
     uint8_t  shoulder_lane; /* index of the hard shoulder, RL_NO_SHOULDER if none */
 };
-/* WELCOME is followed by `lanes` x int16: each lane's sideways position in cm. Lanes are
- * numbered across the road, the same for every car (from road markings and the map). */
+/* WELCOME is followed by `lanes` x int16: each lane's sideways position in cm, then
+ * `lanes` x int8: each lane's direction of travel (1 = towards +x, -1 = towards -x). Lanes
+ * are numbered across the road, the same for every car (from road markings and the map). */
 #define RL_NO_SHOULDER 0xFFu
 #define RL_MAX_LANES   8
 

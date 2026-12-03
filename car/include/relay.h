@@ -35,6 +35,7 @@ enum { RELAY_SAFETY = 0, RELAY_NORMAL = 1, RELAY_BULK = 2, RELAY_NURGENCY };
 #define RELAY_SAFETY_ABILITY  "relay/safety"
 #define RELAY_T_HAZARD        0x0001u   /* hazard ahead: payload struct relay_hazard */
 #define RELAY_T_HARD_BRAKE    0x0002u
+#define RELAY_T_MANOEUVRE     0x0003u   /* manoeuvre negotiation: payload struct relay_manoeuvre */
 #define RELAY_T_BEACON        0x0100u   /* periodic "I am here", never relayed */
 #define RELAY_T_MAKER_FIRST   0x8000u
 
@@ -129,6 +130,38 @@ struct __attribute__((packed)) relay_hazard {
     uint8_t  origin_lane;     /* lane the origin is in */
     uint8_t  origin_westbound;/* origin's direction of travel (compass) */
     uint8_t  reserved;
+};
+
+/* payload of RELAY_T_MANOEUVRE: asking nearby cars to help with a lane change.
+ *
+ *   requester                         cars in the lane it wants
+ *     REQUEST (MAKE_GAP, nonce) ───────▶  each car near it decides from ITS OWN sensors:
+ *                                         ahead of the requester: speed up, if its lane
+ *                                         ahead is clear; behind it: slow down, if nothing
+ *                                         is close behind. Otherwise it refuses.
+ *     ◀─────── ACCEPT (SPEED_UP / SLOW_DOWN) or REJECT (reason)
+ *     changes lane when ITS OWN lidar sees the gap
+ *     DONE (or CANCEL) ───────────────▶  helpers go back to normal
+ *
+ * The rule that makes it safe: a message can only make a car more careful. ACCEPT never
+ * moves the requester; only its own sensors do. A helper stops helping the moment its own
+ * sensors say it is no longer safe. So a lost answer, an old car that cannot answer, or a
+ * hacked car sending fake ACCEPTs can delay a manoeuvre but never cause a collision.
+ * Sent as SAFETY, direct radio range only (hop limit 0). The nonce is random per request
+ * (the requester does not know its own rotating id); answers repeat it. */
+enum { MNV_REQUEST = 1, MNV_ACCEPT = 2, MNV_REJECT = 3, MNV_CANCEL = 4, MNV_DONE = 5 };
+enum { MNV_MAKE_GAP = 1 };                                       /* REQUEST: what for */
+enum { MNV_ACT_SPEED_UP = 1, MNV_ACT_SLOW_DOWN = 2 };            /* ACCEPT: what the helper does */
+enum { MNV_R_NO_ROOM_AHEAD = 1, MNV_R_TRAFFIC_BEHIND = 2,         /* REJECT: why */
+       MNV_R_BRAKING = 3, MNV_R_NOT_SAFE_NOW = 4 };
+struct __attribute__((packed)) relay_manoeuvre {
+    uint8_t  op;              /* MNV_REQUEST .. MNV_DONE */
+    uint8_t  what;            /* REQUEST: MNV_MAKE_GAP; ACCEPT: MNV_ACT_*; REJECT: MNV_R_* */
+    uint8_t  from_lane;       /* the requester's lane */
+    uint8_t  to_lane;         /* the lane it wants */
+    uint32_t nonce;           /* identifies the request */
+    uint16_t speed_cms;       /* sender's speed */
+    uint16_t reserved;
 };
 
 /* devctl */

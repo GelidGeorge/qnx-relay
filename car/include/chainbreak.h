@@ -10,6 +10,8 @@
  *     (oncoming traffic), makes the car slow to a speed it can stop from within what
  *     its lidar sees.
  *   - Warnings say which lanes are blocked, so the driver is told not to overtake.
+ *   - Lane blocked ahead and the lane beside free: the car asks the cars there to make a
+ *     gap and moves over when its own lidar sees one (manoeuvre.h).
  *   - Sense check (driving.h): a warning the car's own lidar shows to be false is dropped,
  *     and the car that sent it is ignored for a while (production: reported, so its
  *     certificate can be revoked).
@@ -22,6 +24,7 @@
 #include <stdint.h>
 #include "carlink.h"
 #include "driving.h"
+#include "manoeuvre.h"
 #include "relay_api.h"
 
 struct chainbreak {
@@ -45,6 +48,7 @@ struct chainbreak {
     double distrust_until, caught_t;
     float caught_dist;
     uint32_t caught, ignored;
+    struct manoeuvre mv;              /* lane changes with help from other cars */
 };
 
 /* This car's warning: kind, severity and lanes blocked from its own lidar. */

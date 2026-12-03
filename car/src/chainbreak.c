@@ -40,9 +40,10 @@ void chainbreak_stop_dist(const struct relay_msg *m, float car_len, float *dist_
 int chainbreak_open(struct chainbreak *cb) {
     *cb = (struct chainbreak){ .last_tx = -1, .first_hazard_t = -1, .first_t = -1, .first_dist = NAN,
                                .first_caution_t = -1 };
+    manoeuvre_init(&cb->mv, 0);
     cb->rl = relay_open();
     if (!cb->rl) return -1;
-    return relay_subscribe(cb->rl, RELAY_T_HAZARD, RELAY_T_HAZARD);
+    return relay_subscribe(cb->rl, RELAY_T_HAZARD, RELAY_T_MANOEUVRE);
 }
 
 void chainbreak_update(struct chainbreak *cb, struct driving *d, const struct car_sense *s) {
@@ -57,7 +58,10 @@ void chainbreak_update(struct chainbreak *cb, struct driving *d, const struct ca
 
     /* warnings from other cars */
     struct relay_msg m;
-    while (relay_recv(cb->rl, &m, 0) >= (ssize_t)sizeof(struct relay_hazard)) {
+    ssize_t n;
+    while ((n = relay_recv(cb->rl, &m, 0)) >= 0) {
+        if (m.in.env.type == RELAY_T_MANOEUVRE) { manoeuvre_on_msg(&cb->mv, d, s, cb->rl, &m, t); continue; }
+        if (m.in.env.type != RELAY_T_HAZARD || n < (ssize_t)sizeof(struct relay_hazard)) continue;
         struct relay_hazard hz;
         memcpy(&hz, m.payload, sizeof hz);
         if (cb->distrusted && m.in.env.origin == cb->distrusted && t < cb->distrust_until) {
@@ -92,6 +96,8 @@ void chainbreak_update(struct chainbreak *cb, struct driving *d, const struct ca
         }
     }
 
+    manoeuvre_update(&cb->mv, d, s, cb->rl, t);
+
     /* this car's own hazard: warn the cars behind */
     if (d->hazard_since < 0 && !s->crashed) cb->lanes_seen = 0;      /* hazard over */
     if ((d->hazard_since >= 0 || s->crashed) && t - cb->last_tx >= HAZARD_RESEND_S) {
@@ -115,6 +121,7 @@ void chainbreak_update(struct chainbreak *cb, struct driving *d, const struct ca
 }
 
 void chainbreak_report(struct chainbreak *cb) {
+    manoeuvre_report(&cb->mv);
     struct relay_stats rs;
     if (relay_get_stats(cb->rl, &rs) != 0) memset(&rs, 0, sizeof rs);
     static const char *sev[] = { "?", "caution", "danger", "critical" };

@@ -54,6 +54,7 @@ static int ended;                       /* simulator said BYE */
 static struct rl_welcome welcome;
 static int have_welcome;
 static int16_t lane_y_cm[RL_MAX_LANES];
+static int8_t lane_dir[RL_MAX_LANES];
 
 /* statistics */
 static uint32_t ctl_written, ctl_late, ctl_last_seq, radio_tx, radio_dropped_readers;
@@ -245,6 +246,9 @@ static void *net_thread(void *arg) {
             memset(lane_y_cm, 0, sizeof lane_y_cm);
             if (h.len >= sizeof welcome + welcome.lanes * sizeof(int16_t))
                 memcpy(lane_y_cm, body + sizeof welcome, welcome.lanes * sizeof(int16_t));
+            for (int i = 0; i < RL_MAX_LANES; i++) lane_dir[i] = 1;
+            if (h.len >= sizeof welcome + welcome.lanes * (sizeof(int16_t) + 1))
+                memcpy(lane_dir, body + sizeof welcome + welcome.lanes * sizeof(int16_t), welcome.lanes);
             have_welcome = 1;
             break;
         case RL_SENSE: {
@@ -267,6 +271,7 @@ static void *net_thread(void *arg) {
                 .shoulder_lane = welcome.shoulder_lane,
             };
             memcpy(sense.lane_y_cm, lane_y_cm, sizeof lane_y_cm);
+            memcpy(sense.lane_dir, lane_dir, sizeof lane_dir);
             break;
         }
         case RL_RADIO_RX: {

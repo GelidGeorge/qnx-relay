@@ -52,5 +52,22 @@ env RELAY_OPTS="$K" RECORD_CAR=8 SEED=1 timeout 180 ./fleet/run.sh "$FOG" exp-re
 run replay-unsigned    "$CLEAR" human+relay     REPLAY_CAR=8 REPLAY_S=8
 run replay-signed      "$CLEAR" human+relay     RELAY_OPTS="$K" REPLAY_CAR=8 REPLAY_S=8
 
+echo "== security: messages changed on the way (genuine signatures kept), by car 8"
+run tamper-origin-tag-only "$FOG" human+relay   RELAY_OPTS="$K -O" TAMPER_CAR=8 TAMPER_S=2
+run tamper-hop-tags        "$FOG" human+relay   RELAY_OPTS="$K"    TAMPER_CAR=8 TAMPER_S=2
+echo "== security: lead car hacked WITH the key, lying about a stopped object on a clear road"
+run lie-believed           "$CLEAR" human+relay RELAY_OPTS="$K" LIE_CAR=1 LIE_S=3 DRIVER_OPTS=-S
+run lie-sense-check        "$CLEAR" human+relay RELAY_OPTS="$K" LIE_CAR=1 LIE_S=3
+echo "== radio jammed for the whole run (share of messages lost)"
+run jam-50                 "$FOG" human+relay   RELAY_OPTS="$K" SIM_OPTS="--jam 0.5,0,15"
+run jam-90                 "$FOG" human+relay   RELAY_OPTS="$K" SIM_OPTS="--jam 0.9,0,15"
+run jam-100                "$FOG" human+relay   RELAY_OPTS="$K" SIM_OPTS="--jam 1.0,0,15"
+echo "== merge: lane 0 blocked by a wreck, busy lane 1, an old car without Relay behind"
+MERGE=sim/scenarios/merge.json
+run merge-no-manoeuvres    "$MERGE" human+relay RELAY_OPTS="$K" DRIVER_OPTS=-M
+run merge                  "$MERGE" human+relay RELAY_OPTS="$K"
+run merge-fake-accept-naive "$MERGE" human+relay RELAY_OPTS="$K" FAKE_CAR=7 FAKE_S=0 DRIVER_OPTS=-N
+run merge-fake-accept      "$MERGE" human+relay RELAY_OPTS="$K" FAKE_CAR=7 FAKE_S=0
+
 python3 tools/run_summary.py --table runs/results.tsv > "$OUT"
 cat "$OUT"

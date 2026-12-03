@@ -47,7 +47,12 @@ struct car_sense {
     uint8_t  shoulder_lane;   /* lane number of the hard shoulder, CAR_NO_SHOULDER if none */
     uint8_t  reserved;
     int16_t  lane_y_cm[CAR_MAX_LANES];   /* each lane's sideways position on the road */
+    int8_t   lane_dir[CAR_MAX_LANES];    /* each lane's direction: 1 towards +x, -1 towards -x */
 };
+/* Does traffic in lane `i` go the same way as this car? */
+static inline int car_lane_same_way(const struct car_sense *s, int i) {
+    return s->lane_dir[i] == (s->westbound ? -1 : 1);
+}
 /* Sideways offset (m, positive = to this car's left) from this car's lane to lane `to`. */
 static inline float car_lane_offset(const struct car_sense *s, int to) {
     float d = (s->lane_y_cm[to] - s->lane_y_cm[s->lane]) / 100.0f;

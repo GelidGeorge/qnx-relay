@@ -35,6 +35,9 @@
 #define CHECK_CLEAR_M      25.0f     /* ... and seeing the lane empty this far past the claimed spot
                                         (more than any error in where the spot is worked out) */
 #define CHECK_SCANS        10        /* ... for this many scans in a row (0.5 s at 20 Hz) */
+#define SIDE_MARGIN_M      6.0f      /* lane change: room to leave ahead of and behind this car */
+#define REAR_SAFE_S        1.5f      /* ... and a car coming up behind must be this many seconds away */
+#define HELP_SPEED_MS      4.0f      /* a helper speeds up or slows down by at most this much */
 
 struct driving {
     float reaction_s;
@@ -69,6 +72,15 @@ struct driving {
     double checked_scan_t;
     int withdrawn;                    /* set when a warning was found false (chainbreak clears it) */
     int no_check;                     /* experiment: sense check off */
+    /* lanes beside and behind (lidar), for lane changes */
+    int8_t same_way[CAR_MAX_LANES];   /* traffic in that lane goes this car's way */
+    int side_clear[CAR_MAX_LANES];    /* nothing beside this car in that lane */
+    float side_x[CAR_MAX_LANES];      /* nearest return beside/near in that lane (+ ahead), NAN none */
+    float rear_near[CAR_MAX_LANES];   /* nearest return behind in that lane, NAN none */
+    float rear_closing[CAR_MAX_LANES];
+    int lane_target;                  /* lane change under way to this lane, -1 none */
+    float speed_bias;                 /* helping another car: cruise this much faster/slower */
+    double bias_until;
 };
 
 #define SLOT_SPACING_M   3.0f   /* gap to leave to each stopped car ahead */
@@ -79,8 +91,8 @@ static inline void driving_init(struct driving *d, float reaction_s) {
     *d = (struct driving){ .reaction_s = reaction_s, .v0 = -1, .gap = NAN, .prev_gap = NAN,
                            .prev_t = -1, .hazard_since = -1, .warned_at = -1,
                            .last_t = -1, .stop_at = NAN, .car_len = 4.5f, .shoulder = -1,
-                           .caution_until = -1, .hazard_odo = NAN };
-    for (int i = 0; i < CAR_MAX_LANES; i++) d->lane_near[i] = NAN;
+                           .caution_until = -1, .hazard_odo = NAN, .lane_target = -1 };
+    for (int i = 0; i < CAR_MAX_LANES; i++) d->lane_near[i] = d->side_x[i] = d->rear_near[i] = NAN;
 }
 
 /* Road layout and this car's lane, from each vehicle update. */
@@ -88,16 +100,17 @@ static inline void driving_road(struct driving *d, const struct car_sense *s) {
     d->lanes = s->lanes < CAR_MAX_LANES ? s->lanes : CAR_MAX_LANES;
     d->lane = s->lane;
     d->shoulder = s->shoulder_lane < d->lanes ? s->shoulder_lane : -1;
-    for (int i = 0; i < d->lanes; i++) d->lane_dy[i] = car_lane_offset(s, i);
+    for (int i = 0; i < d->lanes; i++) { d->lane_dy[i] = car_lane_offset(s, i); d->same_way[i] = (int8_t)car_lane_same_way(s, i); }
     d->speed = s->speed;
     d->car_len = s->car_length_cm / 100.0f;
 }
 
 /* Every lane's nearest return ahead, and the shoulder beside and ahead of the car. */
 static inline void driving_scan_lanes(struct driving *d, const struct car_lidar *l, float dt) {
-    float near[CAR_MAX_LANES];
-    int shoulder_hits = 0;
-    for (int i = 0; i < CAR_MAX_LANES; i++) near[i] = NAN;
+    float near[CAR_MAX_LANES], rear[CAR_MAX_LANES], side[CAR_MAX_LANES];
+    int shoulder_hits = 0, side_hits[CAR_MAX_LANES] = { 0 };
+    float side_half = d->car_len + SIDE_MARGIN_M;
+    for (int i = 0; i < CAR_MAX_LANES; i++) near[i] = rear[i] = side[i] = NAN;
     for (int k = 0; k < l->beams; k++) {
         if (!l->range_cm[k]) continue;
         float a = 2.0f * (float)M_PI * k / l->beams, r = l->range_cm[k] / 100.0f;
@@ -105,6 +118,9 @@ static inline void driving_scan_lanes(struct driving *d, const struct car_lidar 
         for (int i = 0; i < d->lanes; i++) {
             if (fabsf(y - d->lane_dy[i]) > LANE_HALF_M) continue;
             if (i == d->shoulder && x > -d->car_len - 3.0f && x < LANE_LOOK_M) shoulder_hits++;
+            if (i != d->lane && fabsf(x) <= side_half) side_hits[i]++;
+            if (x < -side_half && x > -LANE_LOOK_M && (isnan(rear[i]) || -x < rear[i])) rear[i] = -x;
+            if (i != d->lane && fabsf(x) < 25.0f && (isnan(side[i]) || fabsf(x) < fabsf(side[i]))) side[i] = x;
             if (i != d->lane && x > 0 && x < LANE_LOOK_M && (isnan(near[i]) || x < near[i])) near[i] = x;
         }
     }
@@ -116,6 +132,13 @@ static inline void driving_scan_lanes(struct driving *d, const struct car_lidar 
         else if (isnan(near[i]))
             d->lane_closing[i] = 0;
         d->lane_near[i] = near[i];
+        if (!isnan(rear[i]) && !isnan(d->rear_near[i]) && dt > 1e-3f)
+            d->rear_closing[i] = 0.6f * d->rear_closing[i] + 0.4f * (d->rear_near[i] - rear[i]) / dt;
+        else if (isnan(rear[i]))
+            d->rear_closing[i] = 0;
+        d->rear_near[i] = rear[i];
+        d->side_clear[i] = side_hits[i] == 0;
+        d->side_x[i] = side[i];
         /* standing still: it comes closer at about this car's own speed (an oncoming car
          * comes closer at about twice that, a car going the same way hardly at all) */
         if (!isnan(near[i]) && fabsf(d->lane_closing[i] - d->speed) < 3.0f) d->lanes_stopped |= 1u << i;
@@ -195,6 +218,28 @@ static inline void driving_sense_check(struct driving *d, float lidar_range_m) {
     d->lanes_blocked = 0; d->clear_scans = 0; d->withdrawn = 1;
 }
 
+/* Is there room to move into `lane` now, as this car's own lidar sees it? The lane must go
+ * this car's way, not be the shoulder or reported blocked, be empty beside this car, have
+ * nothing close ahead in it, and nothing coming up behind faster than REAR_SAFE_S allows. */
+static inline int driving_gap_clear(const struct driving *d, int lane) {
+    if (lane < 0 || lane >= d->lanes || lane == d->lane || !d->same_way[lane] || lane == d->shoulder) return 0;
+    if ((d->lanes_blocked & (1u << lane)) || !d->side_clear[lane]) return 0;
+    float r = d->rear_near[lane], c = d->rear_closing[lane] > 0 ? d->rear_closing[lane] : 0;
+    if (!isnan(r) && r < SIDE_MARGIN_M + REAR_SAFE_S * c) return 0;
+    float a = d->lane_near[lane];
+    if (!isnan(a) && d->lane_closing[lane] > 0.5f && a / d->lane_closing[lane] < 2.0f * REAR_SAFE_S) return 0;
+    return 1;
+}
+
+/* This car has arrived in another lane. A warning that only blocked the old lane no longer
+ * applies to it (the new lane was not reported blocked, or it would not have moved). */
+static inline void driving_lane_changed(struct driving *d) {
+    d->lane_target = -1;
+    if (d->hazard_since < 0 && !(d->lanes_blocked & (1u << d->lane))) {
+        d->stop_at = NAN; d->hazard_odo = NAN; d->warned_at = -1; d->braking = 0;
+    }
+}
+
 /* Lanes another lane's traffic must not move into: blocked by a warning, or this car's
  * lidar sees something standing still there. */
 static inline int driving_no_overtake(const struct driving *d) {
@@ -250,6 +295,7 @@ static inline float driving_decide(struct driving *d, double t, float v, int cra
         return -(need > MAX_BRAKE ? MAX_BRAKE : need);
     }
     float want = d->v0;
+    if (t < d->bias_until) want += d->speed_bias;      /* helping another car change lane */
     if (t < d->caution_until) {
         float safe = driving_safe_speed(d, lidar_range_m);
         if (safe < want) want = safe;

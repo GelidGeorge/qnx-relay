@@ -54,6 +54,8 @@ unsigned relay_reconnects(const relay_t *r);   /* times the library reopened /de
 
 /* Standard safety message: hazard ahead of this car (relayed up to 8 hops). */
 int relay_send_hazard(relay_t *r, const struct relay_hazard *hz);
+/* Manoeuvre protocol message to cars in direct radio range (see relay.h). */
+int relay_send_manoeuvre(relay_t *r, const struct relay_manoeuvre *m);
 
 static inline float relay_msg_dist_m(const struct relay_msg *m) {
     return m->in.dist_dm == RELAY_DIST_NONE ? -1.0f : m->in.dist_dm / 10.0f;

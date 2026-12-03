@@ -111,3 +111,6 @@ unsigned relay_reconnects(const relay_t *r) { return r->reconnects; }
 int relay_send_hazard(relay_t *r, const struct relay_hazard *hz) {
     return relay_send(r, RELAY_T_HAZARD, RELAY_MAKER_NONE, RELAY_SAFETY, 8, hz, sizeof *hz);
 }
+int relay_send_manoeuvre(relay_t *r, const struct relay_manoeuvre *m) {
+    return relay_send(r, RELAY_T_MANOEUVRE, RELAY_MAKER_NONE, RELAY_SAFETY, 0, m, sizeof *m);
+}

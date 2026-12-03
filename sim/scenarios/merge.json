@@ -1,0 +1,86 @@
+{
+ "name": "merge",
+ "description": "Two lanes the same way in fog. Car 1 crashed earlier and blocks lane 0 far ahead; it keeps warning. Cars 2 and 3 in lane 0 must get into lane 1, which is busy (cars 4-7, 14 m apart: no gap). Car 8 is an old car without Relay coming up fast in lane 0: anything stopped in lane 0 is in its way.",
+ "tick_hz": 100,
+ "lidar_hz": 20,
+ "lidar_beams": 72,
+ "duration_s": 20,
+ "lanes": [
+  0.0,
+  3.5
+ ],
+ "lane_dirs": [
+  1,
+  1
+ ],
+ "shoulder_lane": null,
+ "fog": {
+  "lidar_range_m": 35.0,
+  "dropout_at_max_range": 0.3,
+  "noise_m": 0.03
+ },
+ "radio": {
+  "range_m": 300.0,
+  "delay_ms": 2.0,
+  "jitter_ms": 3.0,
+  "loss": 0.05,
+  "rssi_noise_db": 1.5
+ },
+ "cars": [
+  {
+   "id": 1,
+   "x": 300.0,
+   "v": 0.0,
+   "lane": 0,
+   "crashed": true
+  },
+  {
+   "id": 2,
+   "x": 0.0,
+   "v": 22.2,
+   "lane": 0
+  },
+  {
+   "id": 3,
+   "x": -30.0,
+   "v": 22.2,
+   "lane": 0
+  },
+  {
+   "id": 4,
+   "x": 6.0,
+   "v": 22.2,
+   "lane": 1
+  },
+  {
+   "id": 5,
+   "x": -8.0,
+   "v": 22.2,
+   "lane": 1
+  },
+  {
+   "id": 6,
+   "x": -22.0,
+   "v": 22.2,
+   "lane": 1
+  },
+  {
+   "id": 7,
+   "x": -36.0,
+   "v": 22.2,
+   "lane": 1
+  },
+  {
+   "id": 8,
+   "x": -170.0,
+   "v": 30.0,
+   "lane": 0,
+   "model": "human"
+  }
+ ],
+ "obstacles": [],
+ "view_m": [
+  -60,
+  340
+ ]
+}

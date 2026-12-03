@@ -12,6 +12,8 @@
  * Usage: driver [-m human|aeb] [-r] [-E] [-S] [-p PRIORITY] [-v]
  *   -E  experiment: never escape to the shoulder
  *   -S  experiment: no sense check (believe every signed warning)
+ *   -M  experiment: no manoeuvres (never ask other cars for a gap, never change lane)
+ *   -N  experiment: naive manoeuvres (change lane as soon as any car ACCEPTs)
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -27,15 +29,17 @@
 
 int main(int argc, char **argv) {
     const char *model = "human";
-    int prio = 30, verbose = 0, use_relay = 0, no_escape = 0, no_check = 0, opt;
-    while ((opt = getopt(argc, argv, "m:rESp:v")) != -1) {
+    int prio = 30, verbose = 0, use_relay = 0, no_escape = 0, no_check = 0, no_mnv = 0, naive = 0, opt;
+    while ((opt = getopt(argc, argv, "m:rESMNp:v")) != -1) {
         if (opt == 'm') model = optarg;
         else if (opt == 'r') use_relay = 1;
         else if (opt == 'E') no_escape = 1;
         else if (opt == 'S') no_check = 1;
+        else if (opt == 'M') no_mnv = 1;
+        else if (opt == 'N') naive = 1;
         else if (opt == 'p') prio = atoi(optarg);
         else if (opt == 'v') verbose = 1;
-        else { fprintf(stderr, "usage: driver [-m human|aeb] [-r] [-E] [-S] [-p PRIORITY] [-v]\n"); return 1; }
+        else { fprintf(stderr, "usage: driver [-m human|aeb] [-r] [-E] [-S] [-M] [-N] [-p PRIORITY] [-v]\n"); return 1; }
     }
     struct sched_param sp = { .sched_priority = prio };
     if (sched_setscheduler(0, SCHED_FIFO, &sp) == -1) perror("sched_setscheduler");
@@ -51,6 +55,7 @@ int main(int argc, char **argv) {
     d.no_check = no_check;
     struct chainbreak cb;
     if (use_relay && chainbreak_open(&cb) != 0) { perror("chainbreak: relay"); return 1; }
+    if (use_relay) { cb.mv.off = no_mnv; cb.mv.naive = naive; }
 
     struct car_sense s = { 0 };
     static struct car_lidar l;
@@ -70,7 +75,7 @@ int main(int argc, char **argv) {
         double t = s.t_ns / 1e9;
         struct car_control c = {
             .accel_cmd = driving_decide(&d, t, s.speed, s.crashed, s.lidar_max_cm / 100.0f),
-            .target_lane = (int8_t)(d.escape ? d.shoulder : s.lane),
+            .target_lane = (int8_t)(d.escape ? d.shoulder : d.lane_target >= 0 ? d.lane_target : s.lane),
             .flags = (uint8_t)((d.braking ? CAR_HAZARD_LIGHTS : 0) | (d.escape ? CAR_SWERVE : 0) |
                                (t < d.caution_until && !d.braking ? CAR_CAUTION : 0) | (driving_no_overtake(&d) ? CAR_NO_OVERTAKE : 0)),
             .sense_seq = s.seq,

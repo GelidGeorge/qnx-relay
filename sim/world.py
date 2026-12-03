@@ -75,6 +75,8 @@ class World:
         self.dt = 1.0 / sc.get("tick_hz", 100)
         self.lanes = sc.get("lanes", [0.0, 3.5])          # lateral position of each lane, m
         self.shoulder = sc.get("shoulder_lane", len(self.lanes) - 1)
+        # direction of travel per lane: 1 eastbound, -1 westbound (default: all eastbound)
+        self.lane_dirs = sc.get("lane_dirs", [1] * len(self.lanes))
         fog = sc.get("fog", {})
         self.lidar_range = fog.get("lidar_range_m", 120.0)
         self.lidar_dropout = fog.get("dropout_at_max_range", 0.0)
@@ -100,6 +102,8 @@ class World:
             b = Body("car", c["id"], c["x"], self.lanes[c.get("lane", 0)], CAR_L, CAR_W, c.get("v", 0.0),
                      -1 if c.get("westbound") else 1)
             b.lane = b.target_lane = c.get("lane", 0)
+            if c.get("crashed"):                       # already wrecked when the run starts
+                b.crashed, b.v, b.pre_crashed = True, 0.0, True
             self.cars[c["id"]] = b
         self.pending_obstacles = sorted(sc.get("obstacles", []), key=lambda o: o.get("appears_at", 0))
         self.obstacles = []
@@ -296,7 +300,8 @@ def main():
     welcome = wire.WELCOME_B.pack(int(w.dt * 1e9), w.beams, int(w.lidar_range * 100),
                                   int(CAR_L * 100), int(CAR_W * 100), len(w.lanes),
                                   wire.NO_SHOULDER if w.shoulder is None else w.shoulder) + \
-        struct.pack(f"<{len(w.lanes)}h", *(round(y * 100) for y in w.lanes))
+        struct.pack(f"<{len(w.lanes)}h", *(round(y * 100) for y in w.lanes)) + \
+        struct.pack(f"<{len(w.lanes)}b", *w.lane_dirs)
     for cid, a in addr.items():
         s.sendto(wire.pack(wire.WELCOME, cid, 0, 0, welcome), a)
     time.sleep(0.2)
@@ -388,7 +393,7 @@ def main():
     log.write(json.dumps(w.frame()) + "\n")
     log.close()
 
-    crashed = sorted(c.id for c in w.cars.values() if c.crashed)
+    crashed = sorted(c.id for c in w.cars.values() if c.crashed and not getattr(c, "pre_crashed", False))
     summary = {
         "scenario": name, "duration_s": duration, "wall_time_s": round(time.monotonic() - t0, 2),
         "collisions": w.collisions, "cars_crashed": crashed,

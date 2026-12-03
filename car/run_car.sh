@@ -10,11 +10,13 @@
 #              REPLAY_S    if set, relay_spoof replays that recording after REPLAY_S s
 #              TAMPER_S    if set, relay_spoof re-sends genuine messages with changed fields after TAMPER_S s
 #              LIE_S       if set, this car is hacked AND holds the key: signed false warnings after LIE_S s
+#              FAKE_S      if set, the same, answering every lane-change request with a fake ACCEPT
+#              CAR_MODEL   if set, overrides MODEL for this car (an old car without Relay: human)
 #              KILL_RELAYD_S  if set, kill relayd (SIGKILL) after that many seconds (restart test)
 #              TRACE_SECS  if set, record a QNX kernel trace for that many seconds to
 #                          /dev/shmem/relay.kev (tracelogger)
 # Output goes to /tmp/relay/car.log. Exits when the simulator ends the run.
-ID=$1; MODEL=${2:-human}; SIM=${3:-10.0.2.2}
+ID=$1; MODEL=${CAR_MODEL:-${2:-human}}; SIM=${3:-10.0.2.2}
 cd /tmp/relay || exit 1
 # stop a previous run's programs, users of the devices first and carlink last
 for p in relay_spoof maker_a driver relay_guard relayd carlink; do slay -f "$p" >/dev/null 2>&1; done
@@ -39,6 +41,7 @@ case "$MODEL" in
     [ -n "${REPLAY_S:-}" ] && ./relay_spoof -p /tmp/relay/recorded.bin "$REPLAY_S" &
     [ -n "${TAMPER_S:-}" ] && ./relay_spoof -t "$TAMPER_S" &
     [ -n "${LIE_S:-}" ] && ./relay_spoof -l "$LIE_S" &
+    [ -n "${FAKE_S:-}" ] && ./relay_spoof -a "$FAKE_S" &
     [ -n "${KILL_RELAYD_S:-}" ] && (sleep "$KILL_RELAYD_S"; slay -s KILL -f relayd) &
     ./driver -m "${MODEL%+relay}" -r ${DRIVER_OPTS:-}
     sleep 1; slay -f maker_a >/dev/null 2>&1 ;;
