@@ -48,15 +48,28 @@ shown with QNX kernel traces. No object detection or overtaking: they would not 
 - [x] Crash-site scenario, replay page for two-way roads, `./demo.sh crash`
 - [x] All experiments rerun (busy-car ablations with escape off and on)
 
+## Done (Dec 4): attacks and the manoeuvre protocol
+
+- [x] Hop tags: each transmitting car signs the fields it fills in; beacons count once
+- [x] Sense check: a warning the own lidar shows false is dropped, its sender ignored
+- [x] Attack tests: tampering, a lying car with the key, fake ACCEPTs; radio jamming
+- [x] Manoeuvre protocol: REQUEST / ACCEPT / REJECT (with reasons) / CANCEL / DONE;
+      only a car's own sensors move it; merge scenario, `./demo.sh merge`
+- [x] `docs/relay-protocol.md`: frame, checks, message types, threat table
+- [x] Bugs found and fixed: signing under a lock (5.7 ms safety sends), a shoulder bump
+      after a caught lie, cars braking for another lane's wreck
+- [x] All 29 experiments rerun (3 seeds each)
+
 ## Next
 
+- Conformance test for the protocol; "crash everything" fault-isolation demo
 - 3D replay page (fog, chase camera)
 
 ## Remaining
 
 | Date | Work | Who |
 |---|---|---|
-| Dec 5–6 | Shoulder escape, overtaking / oncoming-lane warnings, severity levels, new scenario; rerun | Claude |
+| Dec 5–6 | Protocol conformance test, crash-everything fault-isolation demo | Claude |
 | Dec 7–8 | 3D replay page | Claude |
 | Dec 9–11 | Record and edit the video (your voice-over), upload to YouTube (public) | You (Claude prepares every screen) |
 | Dec 12–13 | Devpost page; GitHub repo (noreply email first), made public; clean-clone rerun | You + Claude |

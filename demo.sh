@@ -8,6 +8,8 @@
 #   ./demo.sh replay-busy  bundled busy-car recordings: inheritance off vs QNX as designed
 #   ./demo.sh crash        crash site on a two-way road: tailgater, shoulder escape, oncoming cars
 #   ./demo.sh replay-crash bundled crash-site recordings
+#   ./demo.sh merge        blocked lane: no manoeuvres vs the manoeuvre protocol (lane changes)
+#   ./demo.sh replay-merge bundled merge recordings
 #
 # Needs the one-time setup in README.md (SDP, image, patched QEMU). Without Apple Silicon:
 #   FLEET_ACCEL=tcg CARS=4 ./demo.sh   (slower, fewer cars; scenarios use 8 cars by default)
@@ -38,6 +40,11 @@ if [ "$WHAT" = replay-crash ]; then
         "Crash site, without Relay" "Crash site, with Relay + ChainBreak"
 fi
 
+if [ "$WHAT" = replay-merge ]; then
+  serve viz/sample/merge-without-manoeuvres.jsonl viz/sample/merge-with-manoeuvres.jsonl \
+        "Blocked lane, no manoeuvres" "Blocked lane, manoeuvre protocol"
+fi
+
 N="$(./fleet/fleet.sh list | wc -l | tr -d ' ')"
 if [ "$N" -lt 8 ]; then
   ./fleet/fleet.sh down >/dev/null 2>&1 || true
@@ -65,6 +72,15 @@ case "$WHAT" in
     serve "runs/demo-$STAMP-crash-without/world.jsonl" "runs/demo-$STAMP-crash-with/world.jsonl" \
           "Crash site, without Relay" "Crash site, with Relay + ChainBreak"
     ;;
+  merge)
+    MS=sim/scenarios/merge.json
+    echo "== 1/2 lane 0 blocked ahead, lane 1 busy, old car without Relay behind: no manoeuvres"
+    RELAY_OPTS="$K" DRIVER_OPTS=-M ./fleet/run.sh "$MS" "demo-$STAMP-merge-without" human+relay | sed -n '/cars crashed/,/control replies/p'
+    echo "== 2/2 same with the manoeuvre protocol"
+    RELAY_OPTS="$K" ./fleet/run.sh "$MS" "demo-$STAMP-merge-with" human+relay | grep -E 'cars crashed|manoeuvre'
+    serve "runs/demo-$STAMP-merge-without/world.jsonl" "runs/demo-$STAMP-merge-with/world.jsonl" \
+          "Blocked lane, no manoeuvres" "Blocked lane, manoeuvre protocol"
+    ;;
   busy)
     BUSY="-b 400:500 -t 5"
     echo "== 1/2 Maker A's app busy 400 ms of every 500 ms on every car; QNX as designed (car 1 traced)"
@@ -76,5 +92,5 @@ case "$WHAT" in
     serve "runs/demo-$STAMP-busy-noinherit/world.jsonl" "runs/demo-$STAMP-busy-qnx/world.jsonl" \
           "Busy car, priority inheritance OFF" "Busy car, QNX as designed"
     ;;
-  *) sed -n '2,10p' "$0"; exit 1 ;;
+  *) sed -n '2,12p' "$0"; exit 1 ;;
 esac

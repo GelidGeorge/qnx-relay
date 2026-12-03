@@ -103,7 +103,10 @@ function parseRun(text, name) {
   const run = { name, head, frames, events: [], idToCar: {}, crashedFinal: 0, cars: 0 };
   run.cars = frames[0].cars.length;
   const last = frames[frames.length - 1];
-  run.crashedFinal = last.cars.filter(c => c.crashed).length;
+  // cars already wrecked when the run starts are part of the scene, not counted
+  run.wrecked = new Set(frames[0].cars.filter(c => c.crashed).map(c => c.id));
+  run.cars -= run.wrecked.size;
+  run.crashedFinal = last.cars.filter(c => c.crashed && !run.wrecked.has(c.id)).length;
   run.duration = last.t;
   // radio: decode the Relay envelope header (sniffer view) and build an event log
   const firstSeen = new Set();
@@ -393,7 +396,7 @@ function drawRun(run) {
   g.fillText("km/h above each car", W - 140, 16);
 
   // badge
-  const crashed = f.cars.filter(c => c.crashed).length;
+  const crashed = f.cars.filter(c => c.crashed && !run.wrecked.has(c.id)).length;
   const done = t >= run.duration - 0.01;
   run.badge.textContent = done ? `${run.crashedFinal} of ${run.cars} cars crashed`
                                : `${crashed} of ${run.cars} crashed so far`;

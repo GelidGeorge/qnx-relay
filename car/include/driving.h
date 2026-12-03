@@ -208,6 +208,7 @@ static inline void driving_caution(struct driving *d, double t, uint8_t lanes_bl
 static inline void driving_sense_check(struct driving *d, float lidar_range_m) {
     if (d->no_check || isnan(d->hazard_odo) || d->scan_t == d->checked_scan_t) return;
     if (d->lanes_blocked && !(d->lanes_blocked & (1u << d->lane))) return;  /* not about this lane */
+    if (d->escape) return;            /* committed to the shoulder: stay stopped there */
     d->checked_scan_t = d->scan_t;
     float ahead = (float)(d->hazard_odo - d->odo);
     if (ahead < 0) ahead = 0;

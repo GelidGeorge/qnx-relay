@@ -44,14 +44,21 @@ Every row ran 3 times (3 simulator seeds). Full table, method and kernel traces:
 | **Crash site on a two-way road**, no Relay: wreck ahead, a tailgater, oncoming cars | **8** |
 | Same with Relay + ChainBreak, but no escape to the hard shoulder | 3 |
 | Same with full ChainBreak: queue stops, tailgater takes the shoulder, oncoming cars slow for the debris | **1** |
-| Relay + ChainBreak, **Maker A's app hogging every car's CPU and flooding the radio** | **1**, safety warning sent in under 0.6 ms |
-| Same busy cars, but one QNX setting changed: priority inheritance off | 1–2, control loops frozen up to 400 ms, 78% of control deadlines missed |
-| Same busy cars, but no urgency levels: safety waits behind bulk data | **5**: warnings stuck up to 4 s behind map tiles |
+| Relay + ChainBreak, **Maker A's app hogging every car's CPU and flooding the radio** | **1**, safety warning sent in under 0.5 ms |
+| Same busy cars, but one QNX setting changed: priority inheritance off | 2, control loops frozen up to 400 ms, 78% of control deadlines missed |
+| Same busy cars, but no urgency levels: safety waits behind bulk data | **4–5**: warnings stuck up to 4 s behind map tiles |
 | Relay killed on a car just before the danger | 1: restarted at once, apps reconnect in ~11 ms |
-| A hacked car forges warnings on a clear road, no signing | 0 crashes, but 6–7 cars brake hard and 3 swerve onto the shoulder for nothing |
-| Same, with Relay's message signing | 0 cars react; all 401 forgeries dropped |
-| A hacked car replays a genuine recorded warning, no signing | 0 crashes, but 4–6 cars brake hard for nothing |
-| Same, with signing (signed send time) | 0 cars react; all 394 replayed copies dropped as too old |
+| A hacked car forges warnings on a clear road, no signing | 0 crashes, but 5–7 cars brake hard and 1–3 swerve onto the shoulder for nothing |
+| Same, with Relay's message signing | 0 cars react; all 399 forgeries dropped |
+| A hacked car replays a genuine recorded warning, no signing | 0 crashes, but 4 cars brake hard for nothing |
+| Same, with signing (signed send time) | 0 cars react; all 397 replayed copies dropped as too old |
+| A hacked car changes messages on the way, keeping genuine signatures | 1 (no effect); hop tags drop all 764 changed copies |
+| A hacked car **that holds the key** lies about a stopped object | 0 crashes; cars that can see the spot drop the lie (4 cars stop for nothing instead of 5) |
+| Radio jammed: half / 90% / all messages lost | 1 / 2–5 / 8: never worse than no Relay |
+| **Lane 0 blocked ahead, lane 1 busy, an old car without Relay behind**, no manoeuvres | 2: the old car hits the cars queued in lane 0 |
+| Same, with the **manoeuvre protocol** (request, accept, reject; move only when the own lidar sees the gap) | **1**: both cars merge out; only the old car crashes, into the wreck |
+| Same, a hacked car sends fake "I'm making room" answers, cars that trust them | 3: a side collision |
+| Same fake answers, our rule | **1**: no effect |
 
 ## Why QNX: the evidence
 
@@ -167,10 +174,13 @@ On a car: `/tmp/relay/relay_selftest -r` tests the library, including restart.
 
 - `car/`: everything that runs on a QNX car. In `src/`: `relayd.c` (Relay), `librelay.c`
   (the library apps use), `carlink.c` (hardware as devices), `driver.c` (driving),
-  `chainbreak.c` (the safety app), `maker_a.c` (example car-maker app), `relay_guard.c`
-  (restart), `relay_selftest.c`, `relay_spoof.c` (security test: forge, record, replay).
+  `chainbreak.c` (the safety app), `manoeuvre.c` (lane changes with help from other cars),
+  `maker_a.c` (example car-maker app), `relay_guard.c` (restart), `relay_selftest.c`,
+  `relay_spoof.c` (security tests: forge, record, replay, tamper, lie, fake accept).
   Headers in `include/`: `relay_api.h` (app API), `relay.h` (envelope), `relay_types.h`
   (registry), `chainbreak.h`, `driving.h`, `carlink.h` (devices, shared lidar helper).
+- `docs/relay-protocol.md`: the protocol: frame, checks, message types, the manoeuvre
+  exchange, what an attacker can and can't do.
 - `sim/`: world simulator and scenarios (standard-library Python).
 - `fleet/`: run N QNX cars (`fleet.sh`), run a scenario (`run.sh`), all experiments (`experiments.sh`).
 - `viz/`: replay page (one HTML file, no libraries) and sample recordings.
@@ -187,8 +197,8 @@ On a car: `/tmp/relay/relay_selftest -r` tests the library, including restart.
 - Lidar-based ordering assumes one lane of traffic, needs the car ahead to be visible
   through the fog, and needs gaps that are not all identical.
 - Signing uses a shared fleet key (HMAC-SHA256): a car whose key is stolen could sign
-  fakes. Production would use per-vehicle certificates (IEEE 1609.2). Relayed copies'
-  distance fields are not signed.
+  fakes. Production would use per-vehicle certificates (IEEE 1609.2) and revocation. The
+  sense check limits what a lying car can do but can't see through fog or past the liar.
 - Replay protection needs the cars' clocks to agree within about a second. Here they use
   the simulator's clock; a real car would use its radio's synchronised time.
 - Relay is the in-car layer; it is not an implementation of the ETSI or SAE
