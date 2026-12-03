@@ -1,0 +1,42 @@
+/* ChainBreak: fog pile-up prevention, a safety app on top of Relay.
+ *
+ *   - When this car's own lidar sees a hazard (or the car has crashed), it broadcasts a
+ *     SAFETY hazard message every 200 ms; Relay passes it back car to car.
+ *   - When a hazard message arrives from a car Relay knows is AHEAD, the car brakes
+ *     automatically, aiming to stop in its own slot in the queue: behind the hazard,
+ *     leaving room for every car between it and the hazard.
+ *
+ * Every car computes its slot the same way (chainbreak_stop_dist), so the cars agree on
+ * the queue without talking it over.
+ */
+#ifndef CHAINBREAK_H
+#define CHAINBREAK_H
+#include <stdint.h>
+#include "carlink.h"
+#include "driving.h"
+#include "relay_api.h"
+
+struct chainbreak {
+    relay_t *rl;
+    double last_tx;                  /* sim time of the last hazard message sent */
+    /* what happened, for the end-of-run report */
+    uint32_t sent, heard, heard_unknown;
+    uint64_t send_worst_ns, first_send_ns;
+    double first_hazard_t, first_t;
+    unsigned first_hops, first_between;
+    float first_dist;
+    uint64_t first_age_us;
+    float first_rx_latency_us;
+};
+
+/* Distance (m) from this car's front bumper to the hazard, and how many cars must stop
+ * before this one, from a hazard message. Unknown car count: assume a tightly packed
+ * queue (brakes harder, never later). */
+void chainbreak_stop_dist(const struct relay_msg *m, float car_len, float *dist_m, int *between);
+
+int  chainbreak_open(struct chainbreak *cb);          /* 0, or -1 with errno */
+/* Once per vehicle update, before driving_decide: take in warnings, send our own. */
+void chainbreak_update(struct chainbreak *cb, struct driving *d, const struct car_sense *s);
+void chainbreak_report(struct chainbreak *cb);
+
+#endif

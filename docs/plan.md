@@ -22,15 +22,36 @@ shown with QNX kernel traces. No object detection or overtaking: they would not 
 - [x] Kernel-trace proof of priority inheritance (`tools/trace_report.py`)
 - [x] Replay page, one-command demo, experiment runner, README, codelab, video script
 
+## Done (Dec 3): review fixes
+
+- [x] Safety messages: type/urgency rules enforced; QNX custom ability `relay/safety`
+      required (Maker A runs as `qnxuser` and is refused)
+- [x] Replay protection: signed send time, signed messages older than 1 s dropped;
+      `relay_spoof -w/-p` record and replay test
+- [x] Privacy: message counter restarts at a random value on every id change
+- [x] Cleanup: one shared lidar helper (`car_lidar_gap`), ChainBreak in its own module
+      (`chainbreak.c/.h`), Python stub cars removed, small bugs (bulk rate 0, uninitialised
+      sense data)
+- [x] Bugs found by rerunning everything, fixed: a car could freeze at the end of a run
+      (relayd and carlink retrying a failed read forever at high priority); broadcast storm
+      under load (duplicate table overwrote live entries, now 4-way); relay_guard restart
+      loop (now backs off); relayed copies that already waited over 1 s are no longer sent
+- [x] All experiments rerun on the final code (36 runs, fleet still reachable after)
+
+## Next (Dec 5–8)
+
+- Steering into the shoulder when a car can't stop in its slot (ChainBreak's other half)
+- "Don't overtake / oncoming lane blocked" warnings; hazard severity levels; crash-site scenario
+- 3D replay page (fog, chase camera)
+
 ## Remaining
 
 | Date | Work | Who |
 |---|---|---|
-| Dec 3–4 | Review pass: README and docs read cold; fix anything unclear; GitHub repo (private) | Claude + you |
-| Dec 5–6 | Polish the replay for the video (labels, 1080p layout); record terminal takes | Claude + you |
-| Dec 7–9 | Record and edit the video (your voice-over), upload to YouTube (public) | You (Claude drafts) |
-| Dec 10–11 | Devpost page: description, links, codelab URL; make the repo public | You (Claude drafts) |
-| Dec 12–13 | Full rerun from a clean clone, as a judge would | Claude |
+| Dec 5–6 | Shoulder escape, overtaking / oncoming-lane warnings, severity levels, new scenario; rerun | Claude |
+| Dec 7–8 | 3D replay page | Claude |
+| Dec 9–11 | Record and edit the video (your voice-over), upload to YouTube (public) | You (Claude prepares every screen) |
+| Dec 12–13 | Devpost page; GitHub repo (noreply email first), made public; clean-clone rerun | You + Claude |
 | Dec 14 | Submit | You |
 | Dec 15 | Buffer | |
 

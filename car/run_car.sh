@@ -5,13 +5,16 @@
 # Environment: RELAY_OPTS  extra relayd options (e.g. -k /tmp/relay/fleet.key, -I, -n)
 #              MAKER_OPTS  if set, also run Maker A's app with these options ("-" = defaults)
 #              ATTACK_S    if set, this car is hacked: relay_spoof forges warnings after ATTACK_S s
+#              RECORD      if set, relay_spoof records a genuine signed warning to /tmp/relay/recorded.bin
+#              REPLAY_S    if set, relay_spoof replays that recording after REPLAY_S s
 #              KILL_RELAYD_S  if set, kill relayd (SIGKILL) after that many seconds (restart test)
 #              TRACE_SECS  if set, record a QNX kernel trace for that many seconds to
 #                          /dev/shmem/relay.kev (tracelogger)
 # Output goes to /tmp/relay/car.log. Exits when the simulator ends the run.
 ID=$1; MODEL=${2:-human}; SIM=${3:-10.0.2.2}
 cd /tmp/relay || exit 1
-slay -f carlink relay_guard relayd driver maker_a relay_spoof >/dev/null 2>&1
+# stop a previous run's programs, users of the devices first and carlink last
+for p in relay_spoof maker_a driver relay_guard relayd carlink; do slay -f "$p" >/dev/null 2>&1; done
 if [ -n "${TRACE_SECS:-}" ]; then
   rm -f /dev/shmem/relay.kev
   tracelogger -w -k 32 -b 1024 -s "$TRACE_SECS" -f /dev/shmem/relay.kev >/dev/null 2>&1 &
@@ -24,9 +27,13 @@ case "$MODEL" in
     waitfor /dev/relay 5 >/dev/null || { echo "relayd did not start"; exit 1; }
     if [ -n "${MAKER_OPTS:-}" ]; then
       [ "$MAKER_OPTS" = "-" ] && MAKER_OPTS=""
-      ./maker_a $MAKER_OPTS &
+      # a car maker's app runs as an ordinary user: it may share data over Relay, but
+      # it lacks the QNX ability "relay/safety", so it can never send a safety message
+      on -u qnxuser ./maker_a $MAKER_OPTS &
     fi
     [ -n "${ATTACK_S:-}" ] && ./relay_spoof "$ATTACK_S" &
+    [ -n "${RECORD:-}" ] && ./relay_spoof -w /tmp/relay/recorded.bin &
+    [ -n "${REPLAY_S:-}" ] && ./relay_spoof -p /tmp/relay/recorded.bin "$REPLAY_S" &
     [ -n "${KILL_RELAYD_S:-}" ] && (sleep "$KILL_RELAYD_S"; slay -s KILL -f relayd) &
     ./driver -m "${MODEL%+relay}" -r
     sleep 1; slay -f maker_a >/dev/null 2>&1 ;;

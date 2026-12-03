@@ -39,7 +39,6 @@ behind within a few milliseconds, and they stop in time.
 "relay-lite" is a throwaway stand-in. The real Relay layer (on QNX, Days 4–6) adds the
 message envelope, hop-by-hop relaying beyond radio range, urgency levels and timing guarantees.
 
-Reproduce (host only, no QNX):
-
-    sim/try.sh sim/scenarios/fog_pileup.json day2-human --driver human
-    sim/try.sh sim/scenarios/fog_pileup.json day2-relaylite --driver human --relay-lite
+(The Python test cars, `sim/stub_car.py`, were removed on Dec 3: keeping the driving
+logic in both C and Python by hand was a source of mismatches. The QNX cars are the only
+drivers now; see `fleet/run.sh`.)

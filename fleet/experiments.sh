@@ -37,6 +37,10 @@ run restart            "$FOG" human+relay       RELAY_OPTS="$K" KILL_CAR=3 KILL_
 echo "== security: car 8 hacked, forging warnings on a clear road"
 run attack-unsigned    "$CLEAR" human+relay     ATTACK_CAR=8 ATTACK_S=4
 run attack-signed      "$CLEAR" human+relay     RELAY_OPTS="$K" ATTACK_CAR=8 ATTACK_S=4
+echo "== security: a genuine warning recorded in a fog run, replayed 8 s into a clear-road run"
+env RELAY_OPTS="$K" RECORD_CAR=8 SEED=1 timeout 180 ./fleet/run.sh "$FOG" exp-record human+relay >/dev/null 2>&1
+run replay-unsigned    "$CLEAR" human+relay     REPLAY_CAR=8 REPLAY_S=8
+run replay-signed      "$CLEAR" human+relay     RELAY_OPTS="$K" REPLAY_CAR=8 REPLAY_S=8
 
 python3 tools/run_summary.py --table runs/results.tsv > "$OUT"
 cat "$OUT"

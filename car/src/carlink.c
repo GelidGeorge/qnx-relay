@@ -215,14 +215,20 @@ static int io_write(resmgr_context_t *ctp, io_write_t *msg, struct car_ocb *ocb)
 static void *net_thread(void *arg) {
     uint8_t buf[2048];
     uint64_t last_hello = 0;
+    struct timeval tv = { 1, 0 };
+    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
     for (;;) {
         if (!have_welcome && now_ns() - last_hello > 1000000000ull) {
             sim_send(RL_HELLO, 0, NULL, 0);
             last_hello = now_ns();
         }
-        struct timeval tv = { 1, 0 };
-        setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
         ssize_t n = recv(sock, buf, sizeof buf, 0);
+        if (n == -1 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+            /* e.g. ECONNREFUSED once the simulator has closed: never retry in a tight loop
+             * at this thread's high priority, or nothing below it on the car runs again */
+            usleep(10000);
+            continue;
+        }
         if (n < (ssize_t)sizeof(struct rl_hdr)) continue;
         struct rl_hdr h;
         memcpy(&h, buf, sizeof h);
@@ -273,9 +279,11 @@ static void *net_thread(void *arg) {
             ended = 1;
             break;
         }
+        int over = ended;
         pthread_mutex_unlock(&mu);
         if (h.type != RL_WELCOME)
             MsgSendPulse(wake_coid, -1, wake_code, 0);   /* -1: at this thread's priority */
+        if (over) return NULL;                           /* run over: main thread exits */
     }
     return NULL;
 }

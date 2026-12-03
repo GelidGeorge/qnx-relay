@@ -41,35 +41,44 @@ Every row ran 3 times (3 simulator seeds). Full table, method and kernel traces:
 | Lidar automatic emergency braking, no Relay | **8** |
 | Relay + ChainBreak | **1**: only the car that hits the truck itself |
 | Relay + ChainBreak, radio reaches only ~2 cars (warnings relayed up to 3 hops) | **1** |
-| Relay + ChainBreak, **Maker A's app hogging every car's CPU and flooding the radio** | **1**, safety warning sent in under 0.5 ms |
-| Same busy cars, but one QNX setting changed: priority inheritance off | 2–4, control loops frozen up to 400 ms, 78% of control deadlines missed |
-| Same busy cars, but no urgency levels: safety waits behind bulk data | **8**: warnings stuck 6.5 s behind map tiles |
+| Relay + ChainBreak, **Maker A's app hogging every car's CPU and flooding the radio** | **1**, safety warning sent in under 0.3 ms |
+| Same busy cars, but one QNX setting changed: priority inheritance off | 2, control loops frozen up to 400 ms, 78% of control deadlines missed |
+| Same busy cars, but no urgency levels: safety waits behind bulk data | **4–5**: warnings stuck up to 4 s behind map tiles |
 | Relay killed on a car just before the danger | 1: restarted at once, apps reconnect in ~11 ms |
-| A hacked car forges warnings on a clear road, no signing | 0 crashes, but 5–7 cars brake hard for nothing |
-| Same, with Relay's message signing | 0 cars react; all 401 forgeries dropped |
+| A hacked car forges warnings on a clear road, no signing | 0 crashes, but 5–6 cars brake hard for nothing |
+| Same, with Relay's message signing | 0 cars react; all 394 forgeries dropped |
+| A hacked car replays a genuine recorded warning, no signing | 0 crashes, but 4–6 cars brake hard for nothing |
+| Same, with signing (signed send time) | 0 cars react; all 396 replayed copies dropped as too old |
 
 ## Why QNX: the evidence
 
 - **Priority inheritance through message passing.** Apps reach Relay through ordinary
   `open`/`read`/`write` on `/dev/relay`. QNX turns each call into a message, and relayd's
   thread serving it runs at the *caller's* priority. A QNX kernel trace of car 1, with
-  Maker A's busy thread taking 77% of the CPU, shows relayd serving the safety app at
+  Maker A's busy thread taking 79% of the CPU, shows relayd serving the safety app at
   priority 30 (its own priority is 10) and never holding the driver up. Switch
   inheritance off with one channel flag (`_NTO_CHF_FIXED_PRIORITY`, `relayd -I`) and the
   same trace shows the request thread stuck at priority 10, waiting up to **400 ms**
-  behind Maker A, with the driver's 100 Hz control loop frozen 17 times. That's a priority inversion, and the kernel trace proves it
+  behind Maker A, with the driver's 100 Hz control loop frozen 15 times. That's a priority inversion, and the kernel trace proves it
   (`tools/trace_report.py`).
 - **Resource managers.** The car's hardware (`/dev/vehicle/*`, `/dev/radio`) and Relay
   (`/dev/relay`) are QNX resource managers. Readers block in the kernel until data
   arrives (deferred replies, `_RESMGR_NOREPLY` + `MsgReply`), with no polling. Swap the
   simulator for real lidar and radio drivers presenting the same devices, and nothing
   above changes.
+- **QNX abilities decide who may send a safety message.** relayd creates the custom
+  ability `relay/safety` (`procmgr_ability_create`) and checks it in the kernel
+  (`iofunc_client_info_able`). Car-maker apps run as an ordinary user and are refused,
+  so no maker's app can jump the safety queue or fake a crash warning from inside a car.
 - **Microkernel fault isolation.** Every component is its own process. Kill relayd and
   `relay_guard` restarts it immediately; apps using `librelay` reconnect on their next
-  call. The car keeps driving throughout.
-- **Determinism you can measure.** Mean decision time about 35 µs per 100 Hz tick, at
-  most 0.1% of control deadlines missed in normal runs; safety message from app to radio
-  ≤ 120 µs (≤ 0.5 ms with a busy app on every car).
+  call. The car keeps driving throughout. If relayd keeps dying right after starting, the
+  guard backs off (10 ms doubling to 1 s) rather than restart-looping at high priority and
+  starving the car.
+- **Determinism you can measure.** Mean decision time about 35 µs per 100 Hz tick,
+  no control deadlines missed in normal runs; safety message from app to radio usually
+  under 0.1 ms and at most 0.3 ms, also with a busy app on every car (one 1.8 ms outlier in
+  36 runs, when the Mac paused that virtual machine).
 
 ## How it fits together
 
@@ -144,7 +153,9 @@ On a car: `/tmp/relay/relay_selftest -r` tests the library, including restart.
 | `car/src/carlink.c` | Four resource managers (`/dev/vehicle/sense`, `lidar`, `control`, `/dev/radio`), blocked reads answered on new data |
 | `car/src/librelay.c`: `relay_recv` | `TimerTimeout` kernel timeouts on message passing (no polling) |
 | `car/src/relay_guard.c` | Process supervision and restart (`posix_spawn`, `waitpid`) |
-| `car/src/relayd.c`: `make_tag` | Message signing with the SDP's OpenSSL 3 `libcrypto` |
+| `car/src/relayd.c`: `make_tag`, `rx_thread` | Message signing with the SDP's OpenSSL 3 `libcrypto`; signed send time, replays dropped |
+| `car/src/relayd.c`: `main`, `may_send_safety` | QNX custom ability `relay/safety` (`procmgr_ability_create`, `iofunc_client_info_able`) |
+| `car/run_car.sh` (`on -u qnxuser ./maker_a`) | Car-maker app run as an ordinary user, without the safety ability |
 | `car/run_car.sh` | `waitfor`, `slay`, `tracelogger` on the target |
 | `tools/trace_report.py`, `fleet/run.sh` | QNX kernel traces (`tracelogger` → host `traceprinter`) analysed for priorities, waits and inversions |
 | `env/make-image.sh`, `env/qnx-env.sh`, `car/Makefile` | `mkqnximage`, `qcc -Vgcc_ntoaarch64le`, SDP 8.0 |
@@ -152,11 +163,12 @@ On a car: `/tmp/relay/relay_selftest -r` tests the library, including restart.
 
 ## Repository
 
-- `car/`: everything that runs on a QNX car. `src/relayd.c` (Relay), `librelay.c` (the
-  library apps use), `carlink.c` (hardware as devices), `driver.c` (driving +
-  ChainBreak), `maker_a.c` (example car-maker app), `relay_guard.c`, `relay_selftest.c`,
-  `relay_spoof.c` (security test). Headers in `include/`: `relay_api.h` (app API),
-  `relay.h` (envelope), `relay_types.h` (registry).
+- `car/`: everything that runs on a QNX car. In `src/`: `relayd.c` (Relay), `librelay.c`
+  (the library apps use), `carlink.c` (hardware as devices), `driver.c` (driving),
+  `chainbreak.c` (the safety app), `maker_a.c` (example car-maker app), `relay_guard.c`
+  (restart), `relay_selftest.c`, `relay_spoof.c` (security test: forge, record, replay).
+  Headers in `include/`: `relay_api.h` (app API), `relay.h` (envelope), `relay_types.h`
+  (registry), `chainbreak.h`, `driving.h`, `carlink.h` (devices, shared lidar helper).
 - `sim/`: world simulator and scenarios (standard-library Python).
 - `fleet/`: run N QNX cars (`fleet.sh`), run a scenario (`run.sh`), all experiments (`experiments.sh`).
 - `viz/`: replay page (one HTML file, no libraries) and sample recordings.
@@ -172,8 +184,11 @@ On a car: `/tmp/relay/relay_selftest -r` tests the library, including restart.
   delay, loss, one shared 6 Mbit/s channel). The QNX software is real.
 - Lidar-based ordering assumes one lane of traffic, needs the car ahead to be visible
   through the fog, and needs gaps that are not all identical.
-- Signing uses a shared fleet key (HMAC-SHA256). Production would use per-vehicle
-  certificates (IEEE 1609.2). Relayed copies' distance fields are not signed.
+- Signing uses a shared fleet key (HMAC-SHA256): a car whose key is stolen could sign
+  fakes. Production would use per-vehicle certificates (IEEE 1609.2). Relayed copies'
+  distance fields are not signed.
+- Replay protection needs the cars' clocks to agree within about a second. Here they use
+  the simulator's clock; a real car would use its radio's synchronised time.
 - Relay is the in-car layer; it is not an implementation of the ETSI or SAE
   vehicle-to-vehicle message standards or of AIS-230.
 

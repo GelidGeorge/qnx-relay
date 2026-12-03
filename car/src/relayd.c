@@ -14,8 +14,16 @@
  *
  * Usage: relayd [-r ROTATE_S] [-b BULK_PER_S] [-k KEYFILE] [-I] [-n] [-v]
  *   -k KEYFILE  sign every message (HMAC-SHA256, 8-byte tag) and drop unsigned or wrongly
- *               signed ones. The originator signs the parts relays never change; relays
- *               forward the tag. (Production would use per-vehicle certificates, IEEE 1609.2.)
+ *               signed ones. The originator signs the parts relays never change, including
+ *               its send time, and relays forward the tag. Signed messages older than
+ *               FRESH_MS are dropped, so a recorded warning cannot be replayed later.
+ *               (Production would use per-vehicle certificates, IEEE 1609.2.)
+ *
+ * Who may send what (checked on every write to /dev/relay):
+ *   - safety types (0x0000-0x00FF) only with RELAY_SAFETY, and RELAY_SAFETY only for them;
+ *   - RELAY_SAFETY only from a process holding the QNX custom ability "relay/safety".
+ *     relayd creates it for root only (procmgr_ability_create), so a car maker's app
+ *     started as an ordinary user can share data but can never send a safety message.
  *   -I          EXPERIMENT: priority inheritance off on /dev/relay's channel
  *               (_NTO_CHF_FIXED_PRIORITY). App requests are served at relayd's own low
  *               base priority, so any busier app in between delays safety messages.
@@ -39,6 +47,7 @@ struct r_ocb;
 #include <sys/iofunc.h>
 #include <sys/dispatch.h>
 #include <sys/neutrino.h>
+#include <sys/procmgr.h>
 
 #include "carlink.h"
 #include "relay.h"
@@ -48,7 +57,8 @@ struct r_ocb;
 /* ---------- tunables ---------- */
 #define BEACON_EVERY_TICKS  10         /* 100 Hz updates -> beacon at 10 Hz */
 #define NEIGH_FRESH_NS      300000000ull
-#define DUP_SLOTS           2048
+#define DUP_WAYS            4          /* entries per group in the duplicate table */
+#define DUP_GROUPS          2048
 #define DUP_KEEP_NS         10000000000ull
 #define CLIENT_RING         64
 #define MAX_SUBS            8
@@ -58,6 +68,7 @@ struct r_ocb;
 #define GAP_HOLD_NS         300000000ull  /* keep a lidar gap through missed returns (fog) */
 #define GAP_MATCH_M         0.6        /* + 5% of the gap: both cars measure the same gap */
 #define RSSI_DIST_RATIO     1.5        /* radio distance may be at most 1.5x the lidar one */
+#define FRESH_MS            1000       /* signed messages older than this are replays */
 
 struct r_attr { iofunc_attr_t a; };
 struct slot { struct relay_in in; uint8_t payload[RELAY_MAX_PAYLOAD]; };
@@ -69,6 +80,7 @@ struct r_ocb {
     struct slot ring[CLIENT_RING];
     uint32_t head, tail;               /* head - tail = messages waiting */
     uint32_t dropped;
+    int safety_ok;                     /* -1 not checked yet, 0 no, 1 holds "relay/safety" */
 };
 
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
@@ -81,6 +93,11 @@ static uint32_t my_id;
 static uint32_t msg_ctr;
 static float my_speed, gap_ahead = NAN, gap_behind = NAN, car_len = 4.5f;
 static int radio_fd = -1;
+static int safety_ability = -1;                /* QNX custom ability id for "relay/safety" */
+
+/* Shared vehicle time, taken from the vehicle updates (in a real car: the radio's or the
+ * vehicle network's synchronised clock; time only, not position). 0 = not known yet. */
+static uint64_t net_ns, net_at_ns;
 
 /* neighbours heard by beacon */
 #define MAX_NEIGH 32
@@ -97,10 +114,16 @@ static struct relay_ahead ahead[RELAY_AHEAD_MAX];
 static int nahead;
 
 /* duplicate suppression: (origin, msg_id) seen recently */
-static struct dup { uint32_t origin, msg_id; uint64_t t; uint8_t where; } dups[DUP_SLOTS];
+static struct dup { uint32_t origin, msg_id; uint64_t t; uint8_t where; } dups[DUP_GROUPS * DUP_WAYS];
 
 /* queued NORMAL/BULK transmissions */
-struct txq_item { struct relay_env env; uint64_t queued_ns; uint8_t payload[RELAY_MAX_PAYLOAD]; };
+struct txq_item {
+    struct relay_env env;
+    uint64_t queued_ns;
+    int has_tag;                               /* relayed copy: forward the originator's tag */
+    uint8_t tag[RELAY_TAG_LEN];
+    uint8_t payload[RELAY_MAX_PAYLOAD];
+};
 static struct txq_item txq[2][TXQ_LEN];        /* [0] NORMAL, [1] BULK */
 static uint32_t txq_head[2], txq_tail[2];
 static pthread_cond_t txq_cv = PTHREAD_COND_INITIALIZER;
@@ -120,6 +143,9 @@ static uint32_t rand_id(void) {
     uint32_t id;
     do { id = (uint32_t)random() ^ ((uint32_t)ClockCycles() << 7); } while (id == 0);
     return id;
+}
+static uint32_t net_now_ms(void) {
+    return net_at_ns ? (uint32_t)((net_ns + (car_now_ns() - net_at_ns)) / 1000000u) : 0;
 }
 static int16_t to_dm(float m) { return isnan(m) ? RELAY_GAP_NONE : (int16_t)fminf(m * 10.0f, 32767); }
 static float from_dm(int16_t dm) { return dm < 0 ? NAN : dm / 10.0f; }
@@ -151,6 +177,10 @@ static void transmit_tagged(struct relay_env *e, const void *payload, const uint
     if (keylen) e->flags |= RELAY_ENV_SIGNED;
     memcpy(frame, e, sizeof *e);
     memcpy(frame + sizeof *e, payload, e->len);
+    if (!tag) {                       /* first time on air: stamp the send time now, not when */
+        e->time_ms = net_now_ms();    /* queued, so time spent waiting in a queue isn't "old" */
+        memcpy(frame, e, sizeof *e);
+    }
     if (keylen) {
         if (tag) memcpy(frame + n, tag, RELAY_TAG_LEN);
         else make_tag(e, payload, frame + n);
@@ -161,12 +191,14 @@ static void transmit_tagged(struct relay_env *e, const void *payload, const uint
 }
 static void transmit(struct relay_env *e, const void *payload) { transmit_tagged(e, payload, NULL); }
 
-static int txq_put(int u, const struct relay_env *e, const void *payload) {
+static int txq_put(int u, const struct relay_env *e, const void *payload, const uint8_t *tag) {
     int q = (u == RELAY_BULK) || (mode & RELAY_MODE_ONE_QUEUE);
     if (txq_head[q] - txq_tail[q] >= TXQ_LEN) { st.queue_full++; return -1; }
     struct txq_item *it = &txq[q][txq_head[q]++ % TXQ_LEN];
     it->env = *e;
     it->queued_ns = now_ns();
+    it->has_tag = tag != NULL;
+    if (tag) memcpy(it->tag, tag, RELAY_TAG_LEN);
     memcpy(it->payload, payload, e->len);
     pthread_cond_signal(&txq_cv);
     return 0;
@@ -190,7 +222,11 @@ static void *tx_thread(void *arg) {
             continue;
         }
         struct txq_item *it = &txq[q][txq_tail[q]++ % TXQ_LEN];
-        transmit(&it->env, it->payload);
+        if (it->has_tag && it->env.time_ms && net_at_ns && (int32_t)(net_now_ms() - it->env.time_ms) > FRESH_MS) {
+            st.expired++;         /* waited too long here: every car would drop it as a replay */
+            continue;
+        }
+        transmit_tagged(&it->env, it->payload, it->has_tag ? it->tag : NULL);
         if (it->env.urgency == RELAY_SAFETY && it->env.hops == 0) {   /* one-queue mode only */
             uint32_t us = (uint32_t)((now_ns() - it->queued_ns) / 1000);
             if (us > st.safety_tx_worst_us) st.safety_tx_worst_us = us;
@@ -322,9 +358,18 @@ static int on_wake(message_context_t *ctp, int code, unsigned flags, void *handl
 
 /* ---------- receive ---------- */
 
+/* The entry for (origin, id) if it is in the table; otherwise the entry to replace: the
+ * oldest in its group of DUP_WAYS. A single-slot table overwrote live entries once app
+ * traffic filled it, and a hazard whose entry was lost looked new again on its next copy:
+ * delivered and relayed again, which overwrote another entry, and so on (a broadcast storm). */
 static struct dup *dup_slot(uint32_t origin, uint32_t id) {
     uint32_t h = (origin * 2654435761u) ^ (id * 40503u);
-    return &dups[h % DUP_SLOTS];
+    struct dup *g = &dups[(h % DUP_GROUPS) * DUP_WAYS], *old = g;
+    for (int i = 0; i < DUP_WAYS; i++) {
+        if (g[i].origin == origin && g[i].msg_id == id) return &g[i];
+        if (g[i].t < old->t) old = &g[i];
+    }
+    return old;
 }
 
 static void *rx_thread(void *arg) {
@@ -355,6 +400,10 @@ static void *rx_thread(void *arg) {
             tag = payload + e.len;
             make_tag(&e, payload, want);
             if (memcmp(want, tag, RELAY_TAG_LEN) != 0) { st.bad_sig++; pthread_mutex_unlock(&mu); continue; }
+            uint32_t t_now = net_now_ms();               /* genuine but old: a replay */
+            if (t_now && e.time_ms && (int32_t)(t_now - e.time_ms) > FRESH_MS) {
+                st.stale++; pthread_mutex_unlock(&mu); continue;
+            }
         }
         if (e.sender == my_id || e.origin == my_id) { pthread_mutex_unlock(&mu); continue; }
 
@@ -375,7 +424,7 @@ static void *rx_thread(void *arg) {
         locate(&e, &in);
         int wake = 0;
         struct dup *d = dup_slot(e.origin, e.msg_id);
-        int fresh_dup = d->origin == e.origin && d->msg_id == e.msg_id && now - d->t < DUP_KEEP_NS;
+        int fresh_dup = d->origin == e.origin && d->msg_id == e.msg_id && (int64_t)(now - d->t) < (int64_t)DUP_KEEP_NS;
         if (e.type == RELAY_T_BEACON) {
             wake = deliver(&in, payload);                 /* only to apps that asked for beacons */
         } else if (fresh_dup) {
@@ -400,7 +449,7 @@ static void *rx_thread(void *arg) {
                     uint32_t us = (uint32_t)((now_ns() - f.rx_mono_ns) / 1000);
                     if (us > st.relay_worst_us) st.relay_worst_us = us;
                 } else {
-                    txq_put(e.urgency, &r, payload);
+                    txq_put(e.urgency, &r, payload, tag);
                 }
                 st.relayed++;
             } else {
@@ -417,22 +466,6 @@ static void *rx_thread(void *arg) {
 
 static int rotate_s = 60;
 
-static float lidar_gap(const struct car_lidar *l, int centre) {
-    int n = l->beams;
-    float best = INFINITY;
-    for (int dk = -2; dk <= 2; dk++) {
-        int k = (centre + dk + n) % n;
-        float r = l->range_cm[k] / 100.0f;
-        if (r <= 0) continue;
-        float th = 2.0f * (float)M_PI * k / n;
-        if (fabsf(r * sinf(th)) < 1.2f) {
-            float along = fabsf(r * cosf(th));
-            if (along < best) best = along;
-        }
-    }
-    return isinf(best) ? NAN : best - car_len / 2;
-}
-
 static void *sense_thread(void *arg) {
     int fs = open(CAR_DEV_SENSE, O_RDONLY), fl = open(CAR_DEV_LIDAR, O_RDONLY);
     if (fs == -1 || fl == -1) { perror("relayd: open vehicle devices"); exit(1); }
@@ -442,12 +475,17 @@ static void *sense_thread(void *arg) {
     uint64_t next_rotate = now_ns() + (uint64_t)rotate_s * 1000000000ull;
     for (;;) {
         ssize_t n = read(fs, &s, sizeof s);
-        if (n == 0) {                                    /* run over */
+        if (n == -1 && errno == EINTR) continue;
+        /* end of file, or carlink already gone (an error): the run is over either way.
+         * Never retry a failing read here: at this thread's priority a tight retry loop
+         * would starve everything below it on the car, including the network and SSH. */
+        if (n <= 0) {                                    /* run over */
             pthread_mutex_lock(&mu);
             printf("relayd: run over. rx %u (bad %u), duplicates dropped %u, delivered %u, relayed %u, "
                    "sent safety %u normal %u bulk %u, safety send worst %u us, relay worst %u us, "
-                   "id rotations %u, bad signatures %u, mode 0x%x\n", st.rx, st.rx_bad, st.dup, st.delivered, st.relayed,
-                   st.tx[0], st.tx[1], st.tx[2], st.safety_tx_worst_us, st.relay_worst_us, st.id_rotations, st.bad_sig, mode);
+                   "id rotations %u, bad signatures %u, replays %u, expired before relaying %u, safety refused %u, mode 0x%x\n", st.rx, st.rx_bad, st.dup,
+                   st.delivered, st.relayed, st.tx[0], st.tx[1], st.tx[2], st.safety_tx_worst_us, st.relay_worst_us,
+                   st.id_rotations, st.bad_sig, st.stale, st.expired, st.denied, mode);
             fflush(stdout);
             pthread_mutex_unlock(&mu);
             sleep(1);                                    /* let apps read final stats */
@@ -456,12 +494,14 @@ static void *sense_thread(void *arg) {
         if (n != sizeof s) continue;
         if (s.scan_seq != last_scan && read(fl, &l, sizeof l) > 0) last_scan = l.scan_seq;
         pthread_mutex_lock(&mu);
+        net_ns = s.t_ns;
+        net_at_ns = s.rx_mono_ns;
         my_speed = s.speed;
         car_len = s.car_length_cm / 100.0f;
         if (l.beams) {
             /* a fog dropout on one scan should not erase a car that was there 50 ms ago */
             static uint64_t ahead_t, behind_t;
-            float ga = lidar_gap(&l, 0), gb = lidar_gap(&l, l.beams / 2);
+            float ga = car_lidar_gap(&l, 0, car_len), gb = car_lidar_gap(&l, l.beams / 2, car_len);
             uint64_t now = now_ns();
             if (!isnan(ga)) { gap_ahead = ga; ahead_t = now; }
             else if (now - ahead_t > GAP_HOLD_NS) gap_ahead = NAN;
@@ -470,6 +510,7 @@ static void *sense_thread(void *arg) {
         }
         if (now_ns() >= next_rotate) {            /* new pseudonym: harder to track a car */
             my_id = rand_id();
+            msg_ctr = (uint32_t)random();         /* a continuing counter would link old and new id */
             st.id_rotations++;
             next_rotate = now_ns() + (uint64_t)rotate_s * 1000000000ull;
         }
@@ -512,6 +553,21 @@ static int io_read(resmgr_context_t *ctp, io_read_t *msg, struct r_ocb *c) {
     return _RESMGR_NOREPLY;
 }
 
+/* Does this app hold the QNX ability "relay/safety"? Asked of the kernel once per open,
+ * then remembered, so safety sends stay fast. */
+static int may_send_safety(resmgr_context_t *ctp, struct r_ocb *c) {
+    if (c->safety_ok < 0) {
+        struct _client_able able = { .ability = (uint32_t)safety_ability };
+        struct _client_info *info = NULL;
+        int ok = safety_ability >= 0 &&
+                 iofunc_client_info_able(ctp, 0, &info, 0, &able, 1) == EOK &&
+                 !(info->flags & _NTO_CI_UNABLE);
+        if (info) iofunc_client_info_ext_free(&info);
+        c->safety_ok = ok;
+    }
+    return c->safety_ok;
+}
+
 static int io_write(resmgr_context_t *ctp, io_write_t *msg, struct r_ocb *c) {
     int r = iofunc_write_verify(ctp, msg, &c->o, NULL);
     if (r != EOK) return r;
@@ -523,6 +579,11 @@ static int io_write(resmgr_context_t *ctp, io_write_t *msg, struct r_ocb *c) {
     if (resmgr_msgget(ctp, &w, n, sizeof msg->i) != (ssize_t)n) return EFAULT;
     if (w.h.len != n - sizeof w.h || w.h.urgency >= RELAY_NURGENCY) return EINVAL;
     if (w.h.type == RELAY_T_BEACON) return EPERM;            /* beacons are relayd's own */
+    if ((w.h.type <= RELAY_T_SAFETY_LAST) != (w.h.urgency == RELAY_SAFETY)) return EINVAL;
+    if (w.h.urgency == RELAY_SAFETY && !may_send_safety(ctp, c)) {
+        pthread_mutex_lock(&mu); st.denied++; pthread_mutex_unlock(&mu);
+        return EPERM;
+    }
 
     pthread_mutex_lock(&mu);
     struct relay_env e = {
@@ -536,7 +597,7 @@ static int io_write(resmgr_context_t *ctp, io_write_t *msg, struct r_ocb *c) {
         transmit(&e, w.payload);                               /* at the writer's priority */
         uint32_t us = (uint32_t)((now_ns() - t0) / 1000);
         if (us > st.safety_tx_worst_us) st.safety_tx_worst_us = us;
-    } else if (txq_put(e.urgency, &e, w.payload) != 0) {
+    } else if (txq_put(e.urgency, &e, w.payload, NULL) != 0) {
         err = EAGAIN;
     }
     pthread_mutex_unlock(&mu);
@@ -592,6 +653,7 @@ static int io_unblock(resmgr_context_t *ctp, io_pulse_t *msg, struct r_ocb *c) {
 static IOFUNC_OCB_T *ocb_calloc(resmgr_context_t *ctp, IOFUNC_ATTR_T *attr) {
     struct r_ocb *c = calloc(1, sizeof *c);
     if (!c) return NULL;
+    c->safety_ok = -1;
     pthread_mutex_lock(&mu);
     c->next = clients;
     clients = c;
@@ -625,7 +687,7 @@ int main(int argc, char **argv) {
     int opt;
     while ((opt = getopt(argc, argv, "r:b:k:Inv")) != -1) {
         if (opt == 'r') rotate_s = atoi(optarg);
-        else if (opt == 'b') bulk_per_s = atoi(optarg);
+        else if (opt == 'b') { bulk_per_s = atoi(optarg); if (bulk_per_s < 1) bulk_per_s = 1; }
         else if (opt == 'v') verbose = 1;
         else if (opt == 'I') mode |= RELAY_MODE_NO_INHERIT;
         else if (opt == 'n') mode |= RELAY_MODE_ONE_QUEUE;
@@ -645,6 +707,10 @@ int main(int argc, char **argv) {
     pthread_setschedparam(pthread_self(), SCHED_RR, &mp);
     srandom((unsigned)(ClockCycles() ^ (uint64_t)getpid() << 16));
     my_id = rand_id();
+    /* who may send safety messages: a QNX custom ability, granted to root by default */
+    safety_ability = procmgr_ability_create(RELAY_SAFETY_ABILITY, PROCMGR_ADN_ROOT);
+    if (safety_ability < 0) fprintf(stderr, "relayd: cannot create ability %s: %s (safety sends refused)\n",
+                                    RELAY_SAFETY_ABILITY, strerror(-safety_ability));
     radio_fd = open(CAR_DEV_RADIO, O_RDWR);
     if (radio_fd == -1) { perror("relayd: open " CAR_DEV_RADIO); return 1; }
 

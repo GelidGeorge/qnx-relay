@@ -2,6 +2,11 @@
  * started again at once; apps using librelay reconnect by themselves on their next call.
  * A normal exit (status 0: the run is over) ends the guard too.
  *
+ * If relayd keeps dying straight after starting (for example its devices are gone), the
+ * guard waits longer between attempts (10 ms doubling to 1 s) instead of restarting in a
+ * tight loop: at its high priority, a tight loop would starve everything else on the car.
+ * SIGTERM stops relayd and the guard.
+ *
  * Usage: relay_guard RELAYD_PATH [relayd options...]
  */
 #include <errno.h>
@@ -17,6 +22,12 @@
 
 extern char **environ;
 
+#define QUICK_DEATH_MS  1000.0    /* died sooner than this after starting: back off */
+#define BACKOFF_MAX_MS  1000
+
+static volatile sig_atomic_t stop;
+static void on_term(int sig) { stop = 1; }
+
 static double now_ms(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -28,22 +39,39 @@ int main(int argc, char **argv) {
     struct sched_param sp = { .sched_priority = 40 };       /* restart promptly even when busy */
     sched_setscheduler(0, SCHED_FIFO, &sp);
     setvbuf(stdout, NULL, _IOLBF, 0);
-    unsigned restarts = 0;
-    for (;;) {
+    struct sigaction sa = { .sa_handler = on_term };
+    sigaction(SIGTERM, &sa, NULL);
+    unsigned restarts = 0, quick = 0;
+    while (!stop) {
         pid_t pid;
+        double started = now_ms();
         if (posix_spawn(&pid, argv[1], NULL, NULL, &argv[1], environ) != 0) {
             perror("relay_guard: spawn"); sleep(1); continue;
         }
         int status;
-        while (waitpid(pid, &status, 0) == -1 && errno == EINTR) {}
+        while (waitpid(pid, &status, 0) == -1) {
+            if (errno != EINTR) { perror("relay_guard: waitpid"); return 1; }
+            if (stop) kill(pid, SIGTERM);                    /* asked to stop: take relayd along */
+        }
+        if (stop) break;
         double died = now_ms();
         if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
             printf("relay_guard: relayd finished normally; restarts during run: %u\n", restarts);
             return 0;
         }
         restarts++;
-        printf("relay_guard: relayd died (%s %d), restarting (restart %u, %.2f ms after death)\n",
+        quick = died - started < QUICK_DEATH_MS ? quick + 1 : 0;
+        unsigned wait_ms = 0;
+        if (quick) {
+            wait_ms = 10u << (quick < 7 ? quick - 1 : 6);
+            if (wait_ms > BACKOFF_MAX_MS) wait_ms = BACKOFF_MAX_MS;
+        }
+        printf("relay_guard: relayd died (%s %d), restarting (restart %u, %s)\n",
                WIFSIGNALED(status) ? "signal" : "exit status",
-               WIFSIGNALED(status) ? WTERMSIG(status) : WEXITSTATUS(status), restarts, now_ms() - died);
+               WIFSIGNALED(status) ? WTERMSIG(status) : WEXITSTATUS(status), restarts,
+               wait_ms ? "it died right after starting: waiting first" : "at once");
+        if (wait_ms) usleep(wait_ms * 1000u);
     }
+    printf("relay_guard: stopped; restarts during run: %u\n", restarts);
+    return 0;
 }

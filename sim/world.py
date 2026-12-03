@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """World simulator for the Relay fleet: road, car physics, lidar in fog, radio channel.
 
-Runs in real time on the host. Each car (a QNX virtual machine, or sim/stub_car.py
-for quick tests) connects over UDP (see sim/wire.py). Every tick the simulator:
+Runs in real time on the host. Each car (a QNX virtual machine) connects over UDP (see sim/wire.py). Every tick the simulator:
   1. applies each car's latest CONTROL (a late car keeps its previous command:
      missing a deadline has a physical cost, as in a real car),
   2. moves the cars, checks for collisions,
@@ -343,7 +342,7 @@ def main():
                         # for the replay view only: the first bytes of each transmission, as an
                         # over-the-air sniffer would see them (cars never get this)
                         radio_log.append({"t": round(w.t, 3), "from": cid, "bytes": len(payload),
-                                          "hdr": payload[:40].hex()})
+                                          "hdr": payload[:42].hex()})
                         on_air = w.airtime(len(payload), time.monotonic())
                         for tgt, rssi, delay in w.radio_targets(c):
                             delay += on_air

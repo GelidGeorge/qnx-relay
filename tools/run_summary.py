@@ -22,7 +22,7 @@ def row(folder, name):
     restarts = len(re.findall(r"relay_guard: relayd died", logs))
     return [name, os.path.basename(folder), str(len(s["cars_crashed"])), str(len(hard)),
             str(max(send) if send else ""), f"{100 * late / max(ticks, 1):.1f}",
-            str(sum(num(r"bad signatures dropped (\d+)"))), str(restarts)]
+            str(sum(num(r"bad signatures dropped (\d+)")) + sum(num(r"replays dropped (\d+)"))), str(restarts)]
 
 
 def table(path):
@@ -33,7 +33,7 @@ def table(path):
             order.append(r[0]); by[r[0]] = []
         by[r[0]].append(r)
     out = ["| Experiment | Runs | Cars crashed (of 8), each run | Cars braking hard | "
-           "Safety send worst (µs, app → radio) | Control deadlines missed | Forged messages dropped | relayd restarts |",
+           "Safety send worst (µs, app → radio) | Control deadlines missed | Forged or replayed messages dropped | relayd restarts |",
            "|---|---|---|---|---|---|---|---|"]
     for n in order:
         rs = by[n]

@@ -21,8 +21,8 @@ $(OUT)/carlink: src/carlink.c $(HDRS) | $(OUT)
 $(OUT)/relayd: src/relayd.c $(HDRS) | $(OUT)
 	$(CC) $(CFLAGS) -o $@ $< -lm -lcrypto
 
-$(OUT)/driver: src/driver.c $(HDRS) $(OUT)/librelay.a | $(OUT)
-	$(CC) $(CFLAGS) -o $@ $< $(OUT)/librelay.a -lm
+$(OUT)/driver: src/driver.c src/chainbreak.c $(HDRS) $(OUT)/librelay.a | $(OUT)
+	$(CC) $(CFLAGS) -o $@ src/driver.c src/chainbreak.c $(OUT)/librelay.a -lm
 
 $(OUT)/relay_selftest: src/relay_selftest.c $(HDRS) $(OUT)/librelay.a | $(OUT)
 	$(CC) $(CFLAGS) -o $@ $< $(OUT)/librelay.a

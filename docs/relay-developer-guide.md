@@ -28,7 +28,7 @@ Full example: `car/src/maker_a.c`. Library tests: `car/src/relay_selftest.c`.
 |---|---|
 | `relay_open()` | Connects to relayd (`/dev/relay`). |
 | `relay_subscribe(r, lo, hi)` | Receive only types `lo..hi` (up to 8 ranges). With no subscription you get every type except beacons. |
-| `relay_send(r, type, maker, urgency, hop_limit, payload, len)` | Broadcast. Up to `RELAY_MAX_PAYLOAD` (978) bytes. `EAGAIN`: your urgency's queue is full, so back off. |
+| `relay_send(r, type, maker, urgency, hop_limit, payload, len)` | Broadcast. Up to `RELAY_MAX_PAYLOAD` (974) bytes. `EAGAIN`: your urgency's queue is full, so back off. `EPERM`: your app may not send safety messages. `EINVAL`: urgency does not match the type (see below). |
 | `relay_recv(r, &m, timeout_ms)` | One message, waiting up to `timeout_ms` (0 = don't wait, -1 = forever). Uses a QNX kernel timeout: no polling. |
 | `relay_send_hazard(...)` | The standard safety message. |
 | `relay_get_stats(r, &st)` | Counters for this car. |
@@ -55,7 +55,7 @@ list of cars ahead with distances.
 
 | Urgency | Who may use it | How it is sent |
 |---|---|---|
-| `RELAY_SAFETY` | Safety types `0x0000-0x00FF` only (registry below) | At once, inside your `write`, at your thread's priority. Relayed by every car immediately (relay thread priority 45). |
+| `RELAY_SAFETY` | Safety apps only (QNX ability `relay/safety`), and only for safety types `0x0000-0x00FF` | At once, inside your `write`, at your thread's priority. Relayed by every car immediately (relay thread priority 45). |
 | `RELAY_NORMAL` | Anyone | Queue served by relayd's transmit thread (priority 15). |
 | `RELAY_BULK` | Anyone | Separate queue, rate-limited (default 50 frames/s per car, `relayd -b`), only when NORMAL is empty. |
 
@@ -73,6 +73,17 @@ keeping the CPU busy:
   held up by it. With inheritance switched off (`relayd -I`, experiment only), the request
   waited up to 400 ms and the control loop froze 17 times.
 - Beacons (where am I) are sent by relayd's own sensing thread, not through any app queue.
+
+Who may send safety messages is enforced by relayd, not left to good manners:
+
+- Safety types (`0x0000-0x00FF`) must be sent as `RELAY_SAFETY`, and `RELAY_SAFETY` is only
+  for safety types. Anything else is refused with `EINVAL`.
+- `RELAY_SAFETY` needs the QNX custom ability `relay/safety`. relayd creates it at start
+  (`procmgr_ability_create`) for root processes only, and checks it with
+  `iofunc_client_info_able` the first time each app sends a safety message. Car-maker apps
+  run as an ordinary user (`on -u qnxuser ./maker_a`), so they get `EPERM`. Tested:
+  `relay_selftest` passes as root and as `qnxuser`; Maker A logs its refusal in every busy run.
+  A system integrator can grant the ability to a specific app with a QNX security policy.
 
 Rules for app developers:
 - Run your app's threads below the safety apps (the driver runs at 30; Maker A runs at 12 and 20).
@@ -98,18 +109,23 @@ Defined types:
 Registered makers (example registry): `0x0A01` Maker A, with types `0x8001`
 `MAKERA_T_ROAD_SURFACE` (`struct makera_road`) and `0x8002` `MAKERA_T_MAP_TILE` (bulk).
 
-## On-air envelope (`car/include/relay.h`, 38 bytes)
+## On-air envelope (`car/include/relay.h`, 42 bytes, version 2)
 
 `magic 'RY'`, version, urgency, type, maker, origin id, message id, sender id, hops, hop
 limit, payload length, age, sender's lidar gaps ahead and behind, sender's speed,
-distance and car count back to the origin, flags. Then the payload, then an 8-byte
+distance and car count back to the origin, flags, send time (ms). Then the payload, then an 8-byte
 signature tag when signing is on.
 
-- **Privacy:** ids are random and change every 60 s (`relayd -r`).
+- **Privacy:** ids are random and change every 60 s (`relayd -r`). The message counter
+  restarts at a random value at each change, so old and new ids can't be linked by
+  counting. No GPS position and no number plate is ever sent, and relayd keeps nothing
+  about other cars for longer than 10 s.
 - **Authenticity:** with `relayd -k KEYFILE`, the originator signs the parts relays never
   change (HMAC-SHA256 via OpenSSL, truncated to 8 bytes). Unsigned or wrongly signed
-  messages are dropped. Tested: forged warnings from a hacked car made 5–7 cars brake hard
-  without signing, and 0 with it. A production system would use per-vehicle certificates
+  messages are dropped. The signed part includes the originator's send time, and signed
+  messages more than 1 s old are dropped, so a recorded genuine warning can't be replayed
+  later. Tested: forged warnings from a hacked car made 5–7 cars brake hard without
+  signing, and 0 with it; replayed genuine warnings were all dropped. A production system would use per-vehicle certificates
   (IEEE 1609.2) instead of a shared fleet key.
 
 ## Limits (stated plainly)

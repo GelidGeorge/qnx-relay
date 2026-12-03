@@ -16,6 +16,7 @@
  */
 #ifndef CARLINK_H
 #define CARLINK_H
+#include <math.h>
 #include <stdint.h>
 #include <time.h>
 
@@ -76,6 +77,25 @@ static inline uint64_t car_now_ns(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
+}
+
+/* Bumper-to-bumper gap (m) to the nearest return straight ahead (centre = 0) or straight
+ * behind (centre = beams / 2): beams within +/-2 of centre, at most 1.2 m to the side.
+ * NAN when nothing is seen (out of range, or lost in fog). Used by relayd and the driver. */
+static inline float car_lidar_gap(const struct car_lidar *l, int centre, float car_len) {
+    int n = l->beams;
+    float best = INFINITY;
+    for (int dk = -2; dk <= 2; dk++) {
+        int k = (centre + dk + n) % n;
+        float r = l->range_cm[k] / 100.0f;
+        if (r <= 0) continue;
+        float th = 2.0f * (float)M_PI * k / n;
+        if (fabsf(r * sinf(th)) < 1.2f) {
+            float along = fabsf(r * cosf(th));
+            if (along < best) best = along;
+        }
+    }
+    return isinf(best) ? NAN : best - car_len / 2;
 }
 
 #endif

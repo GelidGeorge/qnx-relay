@@ -1,6 +1,7 @@
 /* Baseline driving logic shared by the car programs (header-only).
  * Finds the nearest thing ahead in the lidar scan, tracks how fast the gap closes,
- * and turns that into brake/throttle with a reaction delay. Mirrors sim/stub_car.py.
+ * and turns that into brake/throttle with a reaction delay. ChainBreak adds a stop point
+ * from Relay warnings (driving_warn; see chainbreak.h).
  */
 #ifndef DRIVING_H
 #define DRIVING_H
@@ -42,22 +43,10 @@ static inline void driving_init(struct driving *d, float reaction_s) {
                            .last_t = -1, .stop_at = NAN, .car_len = 4.5f };
 }
 
-/* Nearest return within +/-10 degrees of straight ahead and within 1.2 m sideways. */
+/* New lidar scan: update the gap to whatever is ahead and how fast it is closing. */
 static inline void driving_on_scan(struct driving *d, const struct car_lidar *l, float car_len) {
-    int n = l->beams;
-    float best = INFINITY;
-    for (int dk = -2; dk <= 2; dk++) {
-        int k = (dk + n) % n;
-        float r = l->range_cm[k] / 100.0f;
-        if (r <= 0) continue;
-        float th = 2.0f * (float)M_PI * k / n;
-        if (fabsf(r * sinf(th)) < 1.2f) {
-            float fwd = r * cosf(th);
-            if (fwd < best) best = fwd;
-        }
-    }
     double t = l->t_ns / 1e9;
-    float g = isinf(best) ? NAN : best - car_len / 2;
+    float g = car_lidar_gap(l, 0, car_len);
     if (isnan(g)) {
         /* missed return (fog dropout): keep the track for a moment instead of forgetting
          * the object, so the closing speed is still known when it reappears */

@@ -38,7 +38,9 @@ else. That is exactly what QNX promises: not just that code runs, but when.
   (safety / normal / bulk), multi-hop relaying with duplicate suppression, rotating ids
   for privacy, message signing, and GPS-free positioning: every received message says how
   many cars ahead the sender is and how far, worked out by matching lidar gaps measured
-  from both ends.
+  from both ends. Only safety apps may send safety messages: a QNX custom ability
+  (`relay/safety`) checked by the kernel; car-maker apps run as ordinary users and are refused.
+  Signed send times stop recorded warnings being replayed.
 - **ChainBreak**: the safety app. A car whose lidar sees danger warns the cars behind;
   each brakes to its own slot in the queue.
 - **Maker A**: an example car-maker app sharing road-grip reports, which can also hog the
@@ -50,14 +52,16 @@ else. That is exactly what QNX promises: not just that code runs, but when.
 ### Results
 8 of 8 cars crash without Relay; 1 of 8 with it, also when the radio reaches only two
 cars, and also when a car maker's app hogs every CPU. Turning off priority inheritance
-froze control loops for up to 400 ms and caused 2–4 crashes (kernel-trace proven); removing urgency levels
-brought back 8 of 8 crashes (warnings stuck 6.5 s behind map tiles). Relay restarts after a crash with apps reconnecting in
-~11 ms. Forged warnings: 5–7 cars brake hard without signing, 0 with it.
+froze control loops for up to 400 ms and caused 2 crashes (kernel-trace proven); removing urgency levels
+brought back 4–5 crashes (warnings stuck up to 4 s behind map tiles). Relay restarts after a crash with apps reconnecting in
+~11 ms. Forged warnings: 5–6 cars brake hard without signing, 0 with it. Replayed genuine
+warnings: 4–6 cars brake hard without signing, 0 with it.
 
 ### How I built it
 C on QNX 8.0 with the SDP 8.0 toolchain (`qcc`, GCC 12.2): resource managers, message
 passing with priority inheritance, pulses, `TimerTimeout`, `SCHED_FIFO` priorities,
-process supervision, OpenSSL `libcrypto`, `tracelogger`. Host side in standard-library
+process supervision, QNX abilities (`procmgr_ability_create`, `iofunc_client_info_able`),
+OpenSSL `libcrypto`, `tracelogger`. Host side in standard-library
 Python. QNX runs in QEMU aarch64 virtual machines; I patched QEMU (GPL-2.0, local only) so
 QNX boots under Apple's Hypervisor at full speed instead of software emulation.
 

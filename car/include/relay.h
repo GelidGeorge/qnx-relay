@@ -21,13 +21,18 @@
 
 #define RELAY_DEV        "/dev/relay"
 #define RELAY_MAGIC      0x5952u      /* bytes 'R','Y' */
-#define RELAY_VERSION    1u
+#define RELAY_VERSION    2u
 
 /* urgency */
 enum { RELAY_SAFETY = 0, RELAY_NORMAL = 1, RELAY_BULK = 2, RELAY_NURGENCY };
 
 /* message types: 0x0000-0x00FF safety (reserved), 0x0100-0x7FFF standard,
- * 0x8000-0xFFFF car-maker defined (meaning depends on the `maker` field) */
+ * 0x8000-0xFFFF car-maker defined (meaning depends on the `maker` field).
+ * Safety types must be sent with RELAY_SAFETY, and RELAY_SAFETY only with safety types.
+ * Sending RELAY_SAFETY also needs the QNX ability RELAY_SAFETY_ABILITY: relayd creates it
+ * for root processes only, so an app run as an ordinary user cannot send safety messages. */
+#define RELAY_T_SAFETY_LAST   0x00FFu
+#define RELAY_SAFETY_ABILITY  "relay/safety"
 #define RELAY_T_HAZARD        0x0001u   /* hazard ahead: payload struct relay_hazard */
 #define RELAY_T_HARD_BRAKE    0x0002u
 #define RELAY_T_BEACON        0x0100u   /* periodic "I am here", never relayed */
@@ -54,6 +59,8 @@ struct __attribute__((packed)) relay_env {
                                  front bumper along the chain of relays; 0xFFFF = unknown */
     uint8_t  chain_cars;      /* vehicles between origin and transmitter; 0xFF = unknown */
     uint8_t  flags;           /* RELAY_ENV_* */
+    uint32_t time_ms;         /* originator's clock when sent (shared vehicle time, ms);
+                                 signed, so an old message cannot be replayed later */
 };
 #define RELAY_ENV_SIGNED  0x01u   /* an 8-byte tag follows the payload (see relayd -k) */
 #define RELAY_TAG_LEN     8
@@ -121,6 +128,9 @@ struct relay_stats {
     uint32_t relay_worst_us;                     /* radio in -> relayed copy out, worst case */
     uint32_t bad_sig;                            /* dropped: missing or wrong signature */
     uint32_t mode;                               /* RELAY_MODE_* flags relayd runs with */
+    uint32_t stale;                              /* dropped: signed but too old (replayed) */
+    uint32_t denied;                             /* refused: app lacks the safety ability */
+    uint32_t expired;                            /* relayed copies not sent: already too old */
 };
 #define RELAY_MODE_NO_INHERIT  0x1u   /* -I: priority inheritance off (experiment) */
 #define RELAY_MODE_ONE_QUEUE   0x2u   /* -n: no urgency levels, one queue (experiment) */

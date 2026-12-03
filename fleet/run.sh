@@ -13,7 +13,7 @@ deploy() {
   # shared fleet signing key (demo only: real cars would hold per-vehicle certificates)
   mkdir -p runs; [ -s runs/fleet.key ] || head -c 32 /dev/urandom > runs/fleet.key
   for i in $($FLEET list); do
-    $FLEET ssh "$i" 'slay -f run_car.sh carlink relay_guard relayd driver maker_a relay_spoof >/dev/null 2>&1; mkdir -p /tmp/relay'
+    $FLEET ssh "$i" 'for p in run_car.sh relay_spoof maker_a driver relay_guard relayd carlink; do slay -f "$p" >/dev/null 2>&1; done; mkdir -p /tmp/relay'
     for f in car/build/aarch64le/carlink car/build/aarch64le/relayd car/build/aarch64le/relay_guard car/build/aarch64le/driver \
              car/build/aarch64le/maker_a car/build/aarch64le/relay_selftest car/build/aarch64le/relay_spoof car/run_car.sh; do $FLEET cp "$i" "$f" /tmp/relay/; done
     $FLEET cp "$i" runs/fleet.key /tmp/relay/fleet.key
@@ -33,7 +33,7 @@ python3 sim/world.py "$SC" --out "$OUT" --seed "${SEED:-1}" > "$OUT/sim.log" 2>&
 SIM=$!
 sleep 0.5
 for i in $(seq 1 "$N"); do
-  $FLEET ssh "$i" "RELAY_OPTS='${RELAY_OPTS:-}' MAKER_OPTS='${MAKER_OPTS:-}' TRACE_SECS='$( [ "$i" = "${TRACE_CAR:-0}" ] && echo "${TRACE_SECS:-8}" )' ATTACK_S='$( [ "$i" = "${ATTACK_CAR:-0}" ] && echo "${ATTACK_S:-3}" )' KILL_RELAYD_S='$( [ "$i" = "${KILL_CAR:-0}" ] && echo "${KILL_S:-3}" )' /tmp/relay/run_car.sh $i $MODEL" > "$OUT/car$i.log" 2>&1 &
+  $FLEET ssh "$i" "RELAY_OPTS='${RELAY_OPTS:-}' MAKER_OPTS='${MAKER_OPTS:-}' TRACE_SECS='$( [ "$i" = "${TRACE_CAR:-0}" ] && echo "${TRACE_SECS:-8}" )' ATTACK_S='$( [ "$i" = "${ATTACK_CAR:-0}" ] && echo "${ATTACK_S:-3}" )' RECORD='$( [ "$i" = "${RECORD_CAR:-0}" ] && echo 1 )' REPLAY_S='$( [ "$i" = "${REPLAY_CAR:-0}" ] && echo "${REPLAY_S:-8}" )' KILL_RELAYD_S='$( [ "$i" = "${KILL_CAR:-0}" ] && echo "${KILL_S:-3}" )' /tmp/relay/run_car.sh $i $MODEL" > "$OUT/car$i.log" 2>&1 &
 done
 wait $SIM
 wait

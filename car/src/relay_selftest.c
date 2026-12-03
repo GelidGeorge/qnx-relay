@@ -1,7 +1,8 @@
 /* relay_selftest: checks librelay against a running relayd on this car.
  * Needs carlink and relayd running (no simulator needed).
  *   1. receive timeouts: 0 ms returns at once, 100 ms returns after ~100 ms
- *   2. send at each urgency
+ *   2. send at each urgency, and the rules on who may send safety messages
+ *      (run it as root and as an ordinary user: `on -u qnxuser ./relay_selftest`)
  *   3. reconnect: with -r, kills relayd, waits for it to come back (relay_guard restarts
  *      it), and checks that send and receive work again without reopening by hand
  * Exit status 0 = all passed.
@@ -41,7 +42,15 @@ int main(int argc, char **argv) {
     struct makera_road rep = { 80, 0, 0, 1 };
     CHECK(relay_send(r, MAKERA_T_ROAD_SURFACE, RELAY_MAKER_A, RELAY_NORMAL, 1, &rep, sizeof rep) == 0, "normal");
     CHECK(relay_send(r, MAKERA_T_MAP_TILE, RELAY_MAKER_A, RELAY_BULK, 0, &rep, sizeof rep) == 0, "bulk");
-    CHECK(relay_send_hazard(r, HAZARD_STOPPED_OBJECT, 30, 5, 20) == 0, "safety hazard");
+    if (geteuid() == 0)
+        CHECK(relay_send_hazard(r, HAZARD_STOPPED_OBJECT, 30, 5, 20) == 0, "safety hazard (root holds relay/safety)");
+    else
+        CHECK(relay_send_hazard(r, HAZARD_STOPPED_OBJECT, 30, 5, 20) == -1 && errno == EPERM,
+              "safety hazard refused for an ordinary user (EPERM: no relay/safety ability)");
+    CHECK(relay_send(r, RELAY_T_HAZARD, 0, RELAY_NORMAL, 1, &rep, 1) == -1 && errno == EINVAL,
+          "safety type at normal urgency rejected (EINVAL)");
+    CHECK(relay_send(r, MAKERA_T_ROAD_SURFACE, RELAY_MAKER_A, RELAY_SAFETY, 1, &rep, sizeof rep) == -1 && errno == EINVAL,
+          "car-maker type at safety urgency rejected (EINVAL)");
     CHECK(relay_send(r, RELAY_T_BEACON, 0, RELAY_NORMAL, 0, &rep, 1) == -1 && errno == EPERM,
           "apps may not send beacons (EPERM)");
     CHECK(relay_send(r, 0x8001, RELAY_MAKER_A, 7, 0, &rep, 1) == -1 && errno == EINVAL, "bad urgency rejected");
