@@ -89,6 +89,13 @@ void chainbreak_update(struct chainbreak *cb, struct driving *d, const struct ca
             cb->first_between = (unsigned)between; cb->first_age_us = m.in.env.age_us;
             cb->first_rx_latency_us = (car_now_ns() - m.in.rx_mono_ns) / 1e3f;
         }
+        if (hz.lanes_blocked && !(hz.lanes_blocked & (1u << s->lane))) {
+            /* the hazard blocks other lanes, not this car's: do not overtake into them,
+             * no need to stop (this car's own lidar still guards its own lane) */
+            d->lanes_blocked |= hz.lanes_blocked;
+            if (d->warned_at < 0 && d->caution_until < 0) d->caution_until = 0;   /* no-overtake flag */
+            continue;
+        }
         if (!s->crashed) {
             double before = d->hazard_odo;
             driving_warn(d, t, dist, between, hz.lanes_blocked);

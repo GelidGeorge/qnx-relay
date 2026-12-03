@@ -104,6 +104,7 @@ Defined types:
 |---|---|---|---|
 | `0x0001` | `RELAY_T_HAZARD` | `struct relay_hazard` (kind, severity, gap to hazard, closing speed, speed, lanes blocked, sender's lane and direction) | Sent by ChainBreak when a car's lidar sees danger, every 200 ms, hop limit 8. See *Hazard warnings* below |
 | `0x0002` | `RELAY_T_HARD_BRAKE` | `struct relay_hazard` | Reserved |
+| `0x0003` | `RELAY_T_MANOEUVRE` | `struct relay_manoeuvre` (op, what, lanes, nonce, speed) | Lane-change requests and answers, direct radio range only. See [docs/relay-protocol.md](relay-protocol.md) |
 | `0x0100` | `RELAY_T_BEACON` | `struct relay_beacon` (cars ahead, distances) | relayd only, 10 per second, never relayed; apps get `EPERM` |
 
 ## Hazard warnings (`struct relay_hazard`)
@@ -138,12 +139,12 @@ of it. A car behind passing a message on says nothing about where the message ca
 Registered makers (example registry): `0x0A01` Maker A, with types `0x8001`
 `MAKERA_T_ROAD_SURFACE` (`struct makera_road`) and `0x8002` `MAKERA_T_MAP_TILE` (bulk).
 
-## On-air envelope (`car/include/relay.h`, 42 bytes, version 2)
+## On-air envelope (`car/include/relay.h`, 42 bytes, version 3)
 
 `magic 'RY'`, version, urgency, type, maker, origin id, message id, sender id, hops, hop
 limit, payload length, age, sender's lidar gaps ahead and behind, sender's speed,
-distance and car count back to the origin, flags, send time (ms). Then the payload, then an 8-byte
-signature tag when signing is on.
+distance and car count back to the origin, flags, send time (ms). Then the payload, then
+two 8-byte tags when signing is on: the originator's, and the transmitting car's (hop tag).
 
 - **Privacy:** ids are random and change every 60 s (`relayd -r`). The message counter
   restarts at a random value at each change, so old and new ids can't be linked by
@@ -153,17 +154,26 @@ signature tag when signing is on.
   change (HMAC-SHA256 via OpenSSL, truncated to 8 bytes). Unsigned or wrongly signed
   messages are dropped. The signed part includes the originator's send time, and signed
   messages more than 1 s old are dropped, so a recorded genuine warning can't be replayed
-  later. Tested: forged warnings from a hacked car made 5–7 cars brake hard without
-  signing, and 0 with it; replayed genuine warnings were all dropped. A production system would use per-vehicle certificates
-  (IEEE 1609.2) instead of a shared fleet key.
+  later. Every car that transmits a copy also adds a **hop tag** over the whole frame, so
+  the fields it fills in on the way (its id, lidar gaps, speed, distance along the chain)
+  can't be changed either. A beacon is accepted once: a second copy, re-sent from
+  elsewhere with a different signal strength, is ignored. Tested: forged warnings from a
+  hacked car made 5–7 cars brake hard without signing, and 0 with it; replayed and
+  tampered messages were all dropped. A production system would use per-vehicle
+  certificates (IEEE 1609.2) instead of a shared fleet key.
+- **Lies from a car that holds the key:** signing proves who sent a message, not that it
+  is true. ChainBreak's sense check drops a warning when the car's own lidar can see the
+  claimed spot and sees its lane empty there and well past it, and ignores that sender for
+  10 s. See [docs/relay-protocol.md](relay-protocol.md) for the full threat list.
 
 ## Limits (stated plainly)
 
 - The lidar ordering assumes one lane of traffic, needs the next car to be visible (fog
   thicker than the gap breaks the chain, and then messages arrive with `where =
   UNKNOWN`), and needs uneven gaps (identical spacing is ambiguous).
-- Relayed copies carry the relaying car's gaps and distance unsigned: a hacked car in
-  the chain could misreport distances, though it cannot forge a hazard.
+- With one shared fleet key, a hacked car that extracts it can sign anything, including
+  hop tags. The sense check limits what its lies can do; per-vehicle certificates and
+  revocation are the real fix.
 - The radio is simulated (range, delay, loss, shared 6 Mbit/s channel). It is not the
   real ETSI or SAE message sets. Relay is the in-car layer that would sit on top of a
   real vehicle-to-vehicle radio.

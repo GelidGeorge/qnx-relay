@@ -182,27 +182,38 @@ static int hop_tags(void) { return keylen && !(mode & RELAY_MODE_ORIGIN_ONLY); }
 
 /* Stamp this car's live data into the envelope and write it to the radio. Caller holds mu.
  * `tag`: the originator's signature to forward (relayed copies), or NULL to sign now. */
-static void transmit_tagged(struct relay_env *e, const void *payload, const uint8_t *tag) {
-    uint8_t frame[RELAY_FRAME_MAX];
+/* Fill in this car's live fields. Caller holds mu. `first`: first time on the air, so stamp
+ * the send time now, not when queued (time spent waiting in a queue isn't "old"). */
+static void stamp(struct relay_env *e, int first) {
     e->sender = my_id;
     e->gap_ahead_dm = to_dm(gap_ahead);
     e->gap_behind_dm = to_dm(gap_behind);
     e->speed_cms = (uint16_t)fminf(my_speed * 100.0f, 65535);
-    size_t n = sizeof *e + e->len;
     if (keylen) e->flags |= RELAY_ENV_SIGNED;
     if (hop_tags()) e->flags |= RELAY_ENV_HOPSIG; else e->flags &= (uint8_t)~RELAY_ENV_HOPSIG;
+    if (first) e->time_ms = net_now_ms();
+}
+
+/* Build the frame and sign it: envelope, payload, originator's tag (`tag` to forward, or
+ * NULL to sign now), hop tag. Needs no lock (the key never changes). Returns its length. */
+static size_t seal(const struct relay_env *e, const void *payload, const uint8_t *tag, uint8_t *frame) {
+    size_t n = sizeof *e + e->len;
     memcpy(frame, e, sizeof *e);
     memcpy(frame + sizeof *e, payload, e->len);
-    if (!tag) {                       /* first time on air: stamp the send time now, not when */
-        e->time_ms = net_now_ms();    /* queued, so time spent waiting in a queue isn't "old" */
-        memcpy(frame, e, sizeof *e);
-    }
     if (keylen) {
         if (tag) memcpy(frame + n, tag, RELAY_TAG_LEN);
         else make_tag(e, payload, frame + n);
         n += RELAY_TAG_LEN;
         if (hop_tags()) { make_hop_tag(frame, n, frame + n); n += RELAY_TAG_LEN; }
     }
+    return n;
+}
+
+/* Stamp, sign and send now. Caller holds mu. */
+static void transmit_tagged(struct relay_env *e, const void *payload, const uint8_t *tag) {
+    uint8_t frame[RELAY_FRAME_MAX];
+    stamp(e, !tag);
+    size_t n = seal(e, payload, tag, frame);
     if (write(radio_fd, frame, n) > 0 && e->urgency < RELAY_NURGENCY)
         st.tx[e->urgency]++;
 }
@@ -243,9 +254,19 @@ static void *tx_thread(void *arg) {
             st.expired++;         /* waited too long here: every car would drop it as a replay */
             continue;
         }
-        transmit_tagged(&it->env, it->payload, it->has_tag ? it->tag : NULL);
-        if (it->env.urgency == RELAY_SAFETY && it->env.hops == 0) {   /* one-queue mode only */
-            uint32_t us = (uint32_t)((now_ns() - it->queued_ns) / 1000);
+        /* stamp under the lock, then sign and send without it: signing a 1 KB bulk frame at
+         * this low priority must not keep a safety send waiting for the lock */
+        static struct txq_item cur;
+        static uint8_t frame[RELAY_FRAME_MAX];
+        cur = *it;
+        stamp(&cur.env, !cur.has_tag);
+        pthread_mutex_unlock(&mu);
+        size_t n = seal(&cur.env, cur.payload, cur.has_tag ? cur.tag : NULL, frame);
+        ssize_t w = write(radio_fd, frame, n);
+        pthread_mutex_lock(&mu);
+        if (w > 0 && cur.env.urgency < RELAY_NURGENCY) st.tx[cur.env.urgency]++;
+        if (cur.env.urgency == RELAY_SAFETY && cur.env.hops == 0) {   /* one-queue mode only */
+            uint32_t us = (uint32_t)((now_ns() - cur.queued_ns) / 1000);
             if (us > st.safety_tx_worst_us) st.safety_tx_worst_us = us;
         }
         if (q == 1) next_bulk = now_ns() + 1000000000ull / (uint64_t)bulk_per_s;
@@ -411,6 +432,16 @@ static void *rx_thread(void *arg) {
         uint64_t now = now_ns();
         pthread_mutex_lock(&mu);
         st.rx++;
+        /* a copy of a message already taken in: drop it before any signature work (this
+         * thread runs above the apps, so its time is theirs). Unverified, it changes nothing:
+         * only the "position now known" update below needs it verified, so that one goes on. */
+        {
+            struct dup *d0 = dup_slot(e.origin, e.msg_id);
+            if (d0->origin == e.origin && d0->msg_id == e.msg_id && (int64_t)(now - d0->t) < (int64_t)DUP_KEEP_NS &&
+                (e.type == RELAY_T_BEACON || d0->where != RELAY_WHERE_UNKNOWN)) {
+                st.dup++; pthread_mutex_unlock(&mu); continue;
+            }
+        }
         if (keylen) {
             uint8_t want[RELAY_TAG_LEN];
             if (!(e.flags & RELAY_ENV_SIGNED) || sizeof e + e.len + RELAY_TAG_LEN > f.len) {
