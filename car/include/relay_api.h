@@ -53,7 +53,7 @@ int relay_get_stats(relay_t *r, struct relay_stats *st);
 unsigned relay_reconnects(const relay_t *r);   /* times the library reopened /dev/relay */
 
 /* Standard safety message: hazard ahead of this car (relayed up to 8 hops). */
-int relay_send_hazard(relay_t *r, int kind, float gap_m, float closing_mps, float speed_mps);
+int relay_send_hazard(relay_t *r, const struct relay_hazard *hz);
 
 static inline float relay_msg_dist_m(const struct relay_msg *m) {
     return m->in.dist_dm == RELAY_DIST_NONE ? -1.0f : m->in.dist_dm / 10.0f;

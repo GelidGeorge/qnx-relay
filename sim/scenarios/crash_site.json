@@ -1,0 +1,100 @@
+{
+ "name": "crash_site",
+ "description": "Two-way road in fog (one lane each way, hard shoulder on the eastbound side). At t=4 s a car hidden in the fog crashes 18 m in front of car 1: the wreck blocks the eastbound lane and debris lies in the oncoming lane. Car 2 is tailgating car 1 (8 m gap). Cars 7 and 8 come the other way towards the debris.",
+ "tick_hz": 100,
+ "lidar_hz": 20,
+ "lidar_beams": 72,
+ "duration_s": 16,
+ "lanes": [
+  0.0,
+  3.5,
+  -3.0
+ ],
+ "shoulder_lane": 2,
+ "fog": {
+  "lidar_range_m": 35.0,
+  "dropout_at_max_range": 0.3,
+  "noise_m": 0.03
+ },
+ "radio": {
+  "range_m": 300.0,
+  "delay_ms": 2.0,
+  "jitter_ms": 3.0,
+  "loss": 0.05,
+  "rssi_noise_db": 1.5
+ },
+ "cars": [
+  {
+   "id": 1,
+   "x": 0.0,
+   "v": 22.2,
+   "lane": 0
+  },
+  {
+   "id": 2,
+   "x": -12.5,
+   "v": 22.2,
+   "lane": 0
+  },
+  {
+   "id": 3,
+   "x": -33.0,
+   "v": 22.2,
+   "lane": 0
+  },
+  {
+   "id": 4,
+   "x": -55.0,
+   "v": 22.2,
+   "lane": 0
+  },
+  {
+   "id": 5,
+   "x": -77.5,
+   "v": 22.2,
+   "lane": 0
+  },
+  {
+   "id": 6,
+   "x": -100.0,
+   "v": 22.2,
+   "lane": 0
+  },
+  {
+   "id": 7,
+   "x": 319.0,
+   "v": 22.2,
+   "lane": 1,
+   "westbound": true
+  },
+  {
+   "id": 8,
+   "x": 341.0,
+   "v": 22.2,
+   "lane": 1,
+   "westbound": true
+  }
+ ],
+ "obstacles": [
+  {
+   "name": "wreck",
+   "x": 113.5,
+   "lane": 0,
+   "length": 9.0,
+   "width": 2.5,
+   "appears_at": 4.0
+  },
+  {
+   "name": "debris",
+   "x": 118.0,
+   "lane": 1,
+   "length": 4.0,
+   "width": 2.0,
+   "appears_at": 4.0
+  }
+ ],
+ "view_m": [
+  20,
+  190
+ ]
+}

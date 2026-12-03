@@ -65,7 +65,7 @@ int main(int argc, char **argv) {
     if (!r) { perror("maker_a: relay_open"); return 1; }
     relay_subscribe(r, MAKERA_T_ROAD_SURFACE, MAKERA_T_ROAD_SURFACE);
     /* a car maker's app is not a safety app: Relay refuses its safety messages */
-    if (relay_send_hazard(r, HAZARD_HARD_BRAKING, 0, 0, 0) == -1 && errno == EPERM)
+    if (relay_send_hazard(r, &(struct relay_hazard){ .kind = HAZARD_HARD_BRAKING, .severity = SEVERITY_CAUTION }) == -1 && errno == EPERM)
         printf("maker_a: running as user %d; Relay refused its safety message (EPERM), as it should\n", (int)geteuid());
     else
         printf("maker_a: running as user %d; WARNING: Relay accepted a safety message from this app\n", (int)geteuid());

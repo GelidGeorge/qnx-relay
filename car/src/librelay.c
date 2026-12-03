@@ -108,12 +108,6 @@ int relay_get_stats(relay_t *r, struct relay_stats *st) {
 
 unsigned relay_reconnects(const relay_t *r) { return r->reconnects; }
 
-int relay_send_hazard(relay_t *r, int kind, float gap_m, float closing_mps, float speed_mps) {
-    struct relay_hazard hz = {
-        (uint8_t)kind, 0,
-        (uint16_t)(gap_m > 0 ? gap_m * 10 : 0),
-        (uint16_t)(closing_mps > 0 ? closing_mps * 100 : 0),
-        (uint16_t)(speed_mps > 0 ? speed_mps * 100 : 0),
-    };
-    return relay_send(r, RELAY_T_HAZARD, RELAY_MAKER_NONE, RELAY_SAFETY, 8, &hz, sizeof hz);
+int relay_send_hazard(relay_t *r, const struct relay_hazard *hz) {
+    return relay_send(r, RELAY_T_HAZARD, RELAY_MAKER_NONE, RELAY_SAFETY, 8, hz, sizeof *hz);
 }

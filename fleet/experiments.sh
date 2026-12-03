@@ -28,10 +28,20 @@ run no-relay           "$FOG" human
 run relay              "$FOG" human+relay       RELAY_OPTS="$K"
 run no-relay-multihop  "$HOP" human
 run relay-multihop     "$HOP" human+relay       RELAY_OPTS="$K"
+echo "== crash site on a two-way road: tailgater, hard shoulder, oncoming cars"
+CRASH=sim/scenarios/crash_site.json
+run crash-no-relay        "$CRASH" human
+run crash-relay-no-escape "$CRASH" human+relay   RELAY_OPTS="$K" DRIVER_OPTS=-E
+run crash-relay           "$CRASH" human+relay   RELAY_OPTS="$K"
 echo "== busy car: Maker A's app hogging the CPU and flooding the radio on every car"
-run A-qnx-as-designed  "$FOG" human+relay       RELAY_OPTS="$K"    MAKER_OPTS="$BUSY"
-run B-no-inheritance   "$FOG" human+relay       RELAY_OPTS="$K -I" MAKER_OPTS="$BUSY"
-run C-one-queue        "$FOG" human+relay       RELAY_OPTS="$K -n" MAKER_OPTS="$BUSY"
+# escape to the shoulder off (-E), so the only difference between A, B and C is the QNX
+# setting; then the same with escape on: swerving hides part of a late warning's effect
+run A-qnx-as-designed  "$FOG" human+relay       RELAY_OPTS="$K"    MAKER_OPTS="$BUSY" DRIVER_OPTS=-E
+run B-no-inheritance   "$FOG" human+relay       RELAY_OPTS="$K -I" MAKER_OPTS="$BUSY" DRIVER_OPTS=-E
+run C-one-queue        "$FOG" human+relay       RELAY_OPTS="$K -n" MAKER_OPTS="$BUSY" DRIVER_OPTS=-E
+run A-escape-on        "$FOG" human+relay       RELAY_OPTS="$K"    MAKER_OPTS="$BUSY"
+run B-escape-on        "$FOG" human+relay       RELAY_OPTS="$K -I" MAKER_OPTS="$BUSY"
+run C-escape-on        "$FOG" human+relay       RELAY_OPTS="$K -n" MAKER_OPTS="$BUSY"
 echo "== relayd killed on car 3 at 3.5 s, just before the danger"
 run restart            "$FOG" human+relay       RELAY_OPTS="$K" KILL_CAR=3 KILL_S=3.5
 echo "== security: car 8 hacked, forging warnings on a clear road"

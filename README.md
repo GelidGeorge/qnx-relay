@@ -41,21 +41,24 @@ Every row ran 3 times (3 simulator seeds). Full table, method and kernel traces:
 | Lidar automatic emergency braking, no Relay | **8** |
 | Relay + ChainBreak | **1**: only the car that hits the truck itself |
 | Relay + ChainBreak, radio reaches only ~2 cars (warnings relayed up to 3 hops) | **1** |
-| Relay + ChainBreak, **Maker A's app hogging every car's CPU and flooding the radio** | **1**, safety warning sent in under 0.3 ms |
-| Same busy cars, but one QNX setting changed: priority inheritance off | 2, control loops frozen up to 400 ms, 78% of control deadlines missed |
-| Same busy cars, but no urgency levels: safety waits behind bulk data | **4–5**: warnings stuck up to 4 s behind map tiles |
+| **Crash site on a two-way road**, no Relay: wreck ahead, a tailgater, oncoming cars | **8** |
+| Same with Relay + ChainBreak, but no escape to the hard shoulder | 3 |
+| Same with full ChainBreak: queue stops, tailgater takes the shoulder, oncoming cars slow for the debris | **1** |
+| Relay + ChainBreak, **Maker A's app hogging every car's CPU and flooding the radio** | **1**, safety warning sent in under 0.6 ms |
+| Same busy cars, but one QNX setting changed: priority inheritance off | 1–2, control loops frozen up to 400 ms, 78% of control deadlines missed |
+| Same busy cars, but no urgency levels: safety waits behind bulk data | **5**: warnings stuck up to 4 s behind map tiles |
 | Relay killed on a car just before the danger | 1: restarted at once, apps reconnect in ~11 ms |
-| A hacked car forges warnings on a clear road, no signing | 0 crashes, but 5–6 cars brake hard for nothing |
-| Same, with Relay's message signing | 0 cars react; all 394 forgeries dropped |
+| A hacked car forges warnings on a clear road, no signing | 0 crashes, but 6–7 cars brake hard and 3 swerve onto the shoulder for nothing |
+| Same, with Relay's message signing | 0 cars react; all 401 forgeries dropped |
 | A hacked car replays a genuine recorded warning, no signing | 0 crashes, but 4–6 cars brake hard for nothing |
-| Same, with signing (signed send time) | 0 cars react; all 396 replayed copies dropped as too old |
+| Same, with signing (signed send time) | 0 cars react; all 394 replayed copies dropped as too old |
 
 ## Why QNX: the evidence
 
 - **Priority inheritance through message passing.** Apps reach Relay through ordinary
   `open`/`read`/`write` on `/dev/relay`. QNX turns each call into a message, and relayd's
   thread serving it runs at the *caller's* priority. A QNX kernel trace of car 1, with
-  Maker A's busy thread taking 79% of the CPU, shows relayd serving the safety app at
+  Maker A's busy thread taking 77% of the CPU, shows relayd serving the safety app at
   priority 30 (its own priority is 10) and never holding the driver up. Switch
   inheritance off with one channel flag (`_NTO_CHF_FIXED_PRIORITY`, `relayd -I`) and the
   same trace shows the request thread stuck at priority 10, waiting up to **400 ms**
@@ -77,8 +80,7 @@ Every row ran 3 times (3 simulator seeds). Full table, method and kernel traces:
   starving the car.
 - **Determinism you can measure.** Mean decision time about 35 µs per 100 Hz tick,
   no control deadlines missed in normal runs; safety message from app to radio usually
-  under 0.1 ms and at most 0.3 ms, also with a busy app on every car (one 1.8 ms outlier in
-  36 runs, when the Mac paused that virtual machine).
+  under 0.1 ms and at most 0.6 ms, also with a busy app on every car.
 
 ## How it fits together
 

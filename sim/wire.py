@@ -26,8 +26,12 @@ HELLO, WELCOME, SENSE, CONTROL, RADIO_TX, RADIO_RX, BYE = 1, 2, 3, 4, 5, 6, 7
 HDR = struct.Struct("<HBBHHIIQ")       # magic ver type car len seq reserved t_ns  (24 bytes)
 
 # WELCOME body: tick period ns, lidar beam count, lidar max range cm, car length cm,
-#               car width cm, lane count, reserved
+#               car width cm, lane count, hard-shoulder lane index (0xFF = none)
+#               -- followed by lane count x int16: each lane's sideways position in cm.
+#               Lanes are numbered across the road, the same for every car (as read
+#               from the road's markings and map).
 WELCOME_B = struct.Struct("<IHHHHBB")
+NO_SHOULDER = 0xFF
 
 # SENSE body: wheel speed m/s, measured acceleration m/s^2, lane index, flags,
 #             beam count, max range cm  -- followed by beam_count x uint16 range in cm
@@ -36,11 +40,16 @@ WELCOME_B = struct.Struct("<IHHHHBB")
 #             beam_count is 0 on ticks without a new lidar scan.
 SENSE_B = struct.Struct("<ffBBHH")
 SENSE_CRASHED = 0x01                    # flag: this car has collided and is stopped
+SENSE_WESTBOUND = 0x02                  # flag: this car drives towards -x (compass heading)
 
 # CONTROL body: commanded acceleration m/s^2 (negative = brake), target lane,
 #               flags, reserved, seq of the SENSE this answers
 CONTROL_B = struct.Struct("<fbBHI")
 CONTROL_HAZARD_LIGHTS = 0x01
+CONTROL_SWERVE = 0x02                   # emergency steer: change lane quickly
+# for the replay view only (what the car is doing and telling its driver):
+CONTROL_CAUTION = 0x04                  # slowed down for a hazard reported nearby
+CONTROL_NO_OVERTAKE = 0x08              # "don't overtake": the other lane is blocked ahead
 
 # RADIO_TX / RADIO_RX body: signal strength dBm (RX only; 0 on TX), payload length,
 #                           then payload bytes. The simulator never looks inside the

@@ -4,7 +4,12 @@
  *     SAFETY hazard message every 200 ms; Relay passes it back car to car.
  *   - When a hazard message arrives from a car Relay knows is AHEAD, the car brakes
  *     automatically, aiming to stop in its own slot in the queue: behind the hazard,
- *     leaving room for every car between it and the hazard.
+ *     leaving room for every car between it and the hazard. If it cannot stop in time
+ *     even braking fully, it steers onto a clear hard shoulder (driving.h).
+ *   - A warning that this car's lane is blocked, from a car whose position is unknown
+ *     (oncoming traffic), makes the car slow to a speed it can stop from within what
+ *     its lidar sees.
+ *   - Warnings say which lanes are blocked, so the driver is told not to overtake.
  *
  * Every car computes its slot the same way (chainbreak_stop_dist), so the cars agree on
  * the queue without talking it over.
@@ -27,7 +32,14 @@ struct chainbreak {
     float first_dist;
     uint64_t first_age_us;
     float first_rx_latency_us;
+    struct relay_hazard first_hazard;  /* first warning this car sent */
+    uint8_t lanes_seen;               /* lanes this car has seen blocked during its hazard */
+    double first_caution_t;
+    uint32_t cautioned;
 };
+
+/* This car's warning: kind, severity and lanes blocked from its own lidar. */
+struct relay_hazard chainbreak_hazard(const struct driving *d, const struct car_sense *s);
 
 /* Distance (m) from this car's front bumper to the hazard, and how many cars must stop
  * before this one, from a hazard message. Unknown car count: assume a tightly packed

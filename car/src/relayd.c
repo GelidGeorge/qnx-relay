@@ -309,7 +309,9 @@ static void locate(const struct relay_env *e, struct relay_in *in) {
         in->where = RELAY_WHERE_AHEAD; in->dist_dm = d + e->chain_dm;
         /* cars before the relaying car, the relaying car itself, and those it counted */
         if (e->chain_cars != RELAY_COUNT_NONE) in->cars_between = (uint8_t)(idx + 1 + e->chain_cars);
-    } else if (is_behind(e->origin) || is_behind(e->sender)) {
+    } else if (is_behind(e->origin)) {
+        /* only the originator's own list counts: a car behind us passing a message on says
+         * nothing about where it came from (it may be oncoming traffic, or far ahead) */
         in->where = RELAY_WHERE_BEHIND;
     }
 }

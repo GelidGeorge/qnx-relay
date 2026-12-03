@@ -16,7 +16,7 @@ Usage:
     sim/world.py sim/scenarios/fog_pileup.json [--out runs/NAME] [--seed N]
 Writes world.jsonl (20 frames a second, for replay) and summary.json to the out folder.
 """
-import argparse, heapq, json, math, os, random, select, socket, sys, time
+import argparse, heapq, json, math, os, random, select, socket, struct, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import wire  # noqa: E402
@@ -26,12 +26,14 @@ MAX_ACCEL, MAX_BRAKE = 2.5, 7.0  # m/s^2 (wet road)
 BRAKE_LAG = 0.15                 # s, first-order actuator lag
 WRECK_DECEL = 9.0                # m/s^2, a crashed car skids to a stop
 LATERAL_SPEED = 1.5              # m/s when changing lane
+SWERVE_SPEED = 3.0               # m/s sideways in an emergency steer
 
 
 class Body:
     """A rectangle on the road, axis-aligned (cars drive along +x)."""
-    def __init__(self, kind, ident, x, y, length, width, v=0.0):
+    def __init__(self, kind, ident, x, y, length, width, v=0.0, direction=1):
         self.kind, self.id = kind, ident
+        self.dir = direction                 # +1 drives towards +x (eastbound), -1 westbound
         self.x, self.y, self.l, self.w = x, y, length, width
         self.v, self.a, self.cmd = v, 0.0, 0.0
         self.lane = 0
@@ -72,6 +74,7 @@ class World:
         self.rng = random.Random(seed)
         self.dt = 1.0 / sc.get("tick_hz", 100)
         self.lanes = sc.get("lanes", [0.0, 3.5])          # lateral position of each lane, m
+        self.shoulder = sc.get("shoulder_lane", len(self.lanes) - 1)
         fog = sc.get("fog", {})
         self.lidar_range = fog.get("lidar_range_m", 120.0)
         self.lidar_dropout = fog.get("dropout_at_max_range", 0.0)
@@ -92,7 +95,8 @@ class World:
         self.channel_busy_s = 0.0
         self.cars = {}
         for c in sc["cars"]:
-            b = Body("car", c["id"], c["x"], self.lanes[c.get("lane", 0)], CAR_L, CAR_W, c.get("v", 0.0))
+            b = Body("car", c["id"], c["x"], self.lanes[c.get("lane", 0)], CAR_L, CAR_W, c.get("v", 0.0),
+                     -1 if c.get("westbound") else 1)
             b.lane = b.target_lane = c.get("lane", 0)
             self.cars[c["id"]] = b
         self.pending_obstacles = sorted(sc.get("obstacles", []), key=lambda o: o.get("appears_at", 0))
@@ -114,7 +118,7 @@ class World:
             if c.crashed:
                 c.a = -WRECK_DECEL if c.v > 0 else 0.0
                 v = max(0.0, c.v - WRECK_DECEL * dt)
-                c.x += (c.v + v) / 2 * dt
+                c.x += c.dir * (c.v + v) / 2 * dt
                 c.v = v
                 continue
             cmd = max(-MAX_BRAKE, min(MAX_ACCEL, c.cmd))
@@ -123,11 +127,12 @@ class World:
             if v <= 0:
                 v = 0.0
                 c.a = max(c.a, 0.0)
-            c.x += (c.v + v) / 2 * dt
+            c.x += c.dir * (c.v + v) / 2 * dt
             c.v = v
             ty = self.lanes[max(0, min(len(self.lanes) - 1, c.target_lane))]
             if abs(ty - c.y) > 1e-3 and c.v > 0.5:
-                c.y += math.copysign(min(LATERAL_SPEED * dt, abs(ty - c.y)), ty - c.y)
+                side = SWERVE_SPEED if c.flags & wire.CONTROL_SWERVE else LATERAL_SPEED
+                c.y += math.copysign(min(side * dt, abs(ty - c.y)), ty - c.y)
             c.lane = min(range(len(self.lanes)), key=lambda i: abs(self.lanes[i] - c.y))
         self.resolve_contacts()
         self.t += dt
@@ -145,18 +150,26 @@ class World:
         for _ in range(4):
             moved = False
             bodies = sorted(self.bodies(), key=lambda b: -b.x)     # front of the road first
-            for i, front in enumerate(bodies):
-                for rear in bodies[i + 1:]:
-                    if (front.kind != "car" and rear.kind != "car") or not overlap(front, rear):
+            for i, hi in enumerate(bodies):
+                for lo in bodies[i + 1:]:
+                    if (hi.kind != "car" and lo.kind != "car") or not overlap(hi, lo):
                         continue
+                    head_on = hi.kind == "car" and lo.kind == "car" and hi.dir != lo.dir
+                    # front/rear in the direction of travel (westbound: the smaller x is ahead)
+                    going = hi.dir if hi.kind == "car" else lo.dir
+                    front, rear = (lo, hi) if going < 0 and not head_on else (hi, lo)
                     key = frozenset((rear.id, front.id))
                     if key not in seen:
                         seen.add(key)
+                        rel = rear.v + front.v if head_on else abs(rear.v - front.v)
                         self.collisions.append({"t": round(self.t, 3), "a": rear.id, "b": front.id,
-                                                "impact_speed_kmh": round(abs(rear.v - front.v) * 3.6, 1)})
+                                                "impact_speed_kmh": round(rel * 3.6, 1)})
                     for x in (front, rear):
                         if x.kind == "car":
                             x.crashed = True
+                    if head_on:                            # both stop where they are
+                        front.v = rear.v = 0.0
+                        continue
                     if rear.kind != "car":                 # car beside/ahead of an obstacle: just stop it
                         front.v = 0.0
                         continue
@@ -164,7 +177,7 @@ class World:
                         rear.v = 0.0
                     elif rear.v > front.v:
                         rear.v = front.v = (rear.v + front.v) / 2
-                    rear.x = front.x - (rear.l + front.l) / 2 - 0.01
+                    rear.x = front.x - rear.dir * ((rear.l + front.l) / 2 + 0.01)
                     moved = True
             if not moved:
                 break
@@ -177,7 +190,7 @@ class World:
         best = [math.inf] * n
         for b in self.bodies():
             if b is car or abs(b.x - car.x) > rmax + b.l or abs(b.y - car.y) > rmax + b.w:
-                continue
+                continue      # (beams are found in road directions, then turned to the car's)
             box = b.box()
             ac = math.atan2(b.y - car.y, b.x - car.x)
             ds = [((math.atan2(py - car.y, px - car.x) - ac + math.pi) % (2 * math.pi)) - math.pi
@@ -194,6 +207,8 @@ class World:
                 continue
             r += self.rng.gauss(0, self.lidar_noise)
             out[k] = max(1, min(65535, int(r * 100)))
+        if car.dir < 0:                          # beam 0 is the car's own straight ahead
+            out = out[n // 2:] + out[:n // 2]
         return out
 
     def airtime(self, nbytes, now):
@@ -226,7 +241,10 @@ class World:
         return {"t": round(self.t, 3),
                 "cars": [{"id": c.id, "x": round(c.x, 2), "y": round(c.y, 2), "v": round(c.v, 2),
                           "a": round(c.a, 2), "cmd": round(c.cmd, 2), "crashed": c.crashed,
-                          "hazard": bool(c.flags & wire.CONTROL_HAZARD_LIGHTS)}
+                          "hazard": bool(c.flags & wire.CONTROL_HAZARD_LIGHTS), "dir": c.dir,
+                          "swerve": bool(c.flags & wire.CONTROL_SWERVE),
+                          "caution": bool(c.flags & wire.CONTROL_CAUTION),
+                          "no_overtake": bool(c.flags & wire.CONTROL_NO_OVERTAKE)}
                          for c in self.cars.values()],
                 "obstacles": [{"id": o.id, "x": o.x, "y": o.y, "l": o.l, "w": o.w} for o in self.obstacles]}
 
@@ -266,7 +284,9 @@ def main():
             addr[m[1]] = a
             print(f"[sim]   car {m[1]} joined", flush=True)
     welcome = wire.WELCOME_B.pack(int(w.dt * 1e9), w.beams, int(w.lidar_range * 100),
-                                  int(CAR_L * 100), int(CAR_W * 100), len(w.lanes), 0)
+                                  int(CAR_L * 100), int(CAR_W * 100), len(w.lanes),
+                                  wire.NO_SHOULDER if w.shoulder is None else w.shoulder) + \
+        struct.pack(f"<{len(w.lanes)}h", *(round(y * 100) for y in w.lanes))
     for cid, a in addr.items():
         s.sendto(wire.pack(wire.WELCOME, cid, 0, 0, welcome), a)
     time.sleep(0.2)
@@ -274,7 +294,7 @@ def main():
     log = open(os.path.join(out, "world.jsonl"), "w")
     log.write(json.dumps({"scenario": sc, "car_length": CAR_L, "car_width": CAR_W,
                           "lanes": w.lanes, "lidar_range": w.lidar_range,
-                          "radio_range": w.radio_range, "frame_hz": 20}) + "\n")
+                          "radio_range": w.radio_range, "shoulder_lane": w.shoulder, "frame_hz": 20}) + "\n")
     sent_at = {}                                       # (car, seq) -> host time SENSE sent
     latency = {cid: [] for cid in w.cars}              # ms from SENSE to matching CONTROL
     late = {cid: 0 for cid in w.cars}                  # ticks applied without a fresh CONTROL
@@ -302,7 +322,8 @@ def main():
             t_ns = int(w.t * 1e9)
             for cid, c in w.cars.items():
                 ranges = w.lidar(c) if scan else []
-                body = wire.sense_body(c.v, c.a, c.lane, wire.SENSE_CRASHED if c.crashed else 0,
+                flags = (wire.SENSE_CRASHED if c.crashed else 0) | (wire.SENSE_WESTBOUND if c.dir < 0 else 0)
+                body = wire.sense_body(c.v, c.a, c.lane, flags,
                                        int(w.lidar_range * 100), ranges)
                 sent_at[(cid, seq)] = time.monotonic()
                 s.sendto(wire.pack(wire.SENSE, cid, seq, t_ns, body), addr[cid])
@@ -367,7 +388,7 @@ def main():
                                "max_ms": round(max(v), 3) if v else None,
                                "late_ticks": late[cid], "ticks": w.tick}
                     for cid, v in latency.items()},
-        "final": {str(c.id): {"x": round(c.x, 1), "v_kmh": round(c.v * 3.6, 1), "lane": c.lane}
+        "final": {str(c.id): {"x": round(c.x, 1), "v_kmh": round(c.v * 3.6, 1), "lane": c.lane, "dir": c.dir}
                   for c in w.cars.values()},
     }
     json.dump(summary, open(os.path.join(out, "summary.json"), "w"), indent=1)

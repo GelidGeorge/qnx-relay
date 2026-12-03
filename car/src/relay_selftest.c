@@ -42,10 +42,12 @@ int main(int argc, char **argv) {
     struct makera_road rep = { 80, 0, 0, 1 };
     CHECK(relay_send(r, MAKERA_T_ROAD_SURFACE, RELAY_MAKER_A, RELAY_NORMAL, 1, &rep, sizeof rep) == 0, "normal");
     CHECK(relay_send(r, MAKERA_T_MAP_TILE, RELAY_MAKER_A, RELAY_BULK, 0, &rep, sizeof rep) == 0, "bulk");
+    struct relay_hazard hz = { .kind = HAZARD_STOPPED_OBJECT, .severity = SEVERITY_DANGER, .gap_dm = 300,
+                               .closing_cms = 500, .origin_speed_cms = 2000, .lanes_blocked = 1 };
     if (geteuid() == 0)
-        CHECK(relay_send_hazard(r, HAZARD_STOPPED_OBJECT, 30, 5, 20) == 0, "safety hazard (root holds relay/safety)");
+        CHECK(relay_send_hazard(r, &hz) == 0, "safety hazard (root holds relay/safety)");
     else
-        CHECK(relay_send_hazard(r, HAZARD_STOPPED_OBJECT, 30, 5, 20) == -1 && errno == EPERM,
+        CHECK(relay_send_hazard(r, &hz) == -1 && errno == EPERM,
               "safety hazard refused for an ordinary user (EPERM: no relay/safety ability)");
     CHECK(relay_send(r, RELAY_T_HAZARD, 0, RELAY_NORMAL, 1, &rep, 1) == -1 && errno == EINVAL,
           "safety type at normal urgency rejected (EINVAL)");

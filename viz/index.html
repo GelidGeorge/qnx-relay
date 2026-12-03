@@ -81,6 +81,8 @@
     <span><i style="background:var(--brake)"></i>braking</span>
     <span><i style="background:var(--hazard)"></i>hazard lights</span>
     <span><i style="background:transparent;border:2px solid var(--crash)"></i>crashed</span>
+    <span><b style="color:var(--hazard)">▼</b> slowing: hazard reported in its lane</span>
+    <span><b style="color:var(--crash)">⊘</b> told: don't overtake</span>
     <span><i style="background:transparent;border:2px solid var(--safety);border-radius:50%"></i>Relay safety message</span>
     <span><i style="background:transparent;border:2px solid var(--beacon);border-radius:50%"></i>beacon</span>
     <span>shaded area: fog; clear circles: what each car's lidar can see</span>
@@ -139,12 +141,20 @@ function parseRun(text, name) {
                         text: `car ${r.from} passes car ${oc}'s warning on (hop ${e.hops})` });
     }
   }
-  // when each car started braking hard, from the frames
-  const braking = new Set();
+  // when each car started braking hard, swerved or slowed, from the frames
+  const braking = new Set(), swerved = new Set(), slowed = new Set();
   for (const f of frames) for (const c of f.cars) {
     if (!braking.has(c.id) && c.cmd < -1.5 && !c.crashed) {
       braking.add(c.id);
       run.events.push({ t: f.t, cls: "", text: `car ${c.id} brakes` });
+    }
+    if (c.swerve && !swerved.has(c.id)) {
+      swerved.add(c.id);
+      run.events.push({ t: f.t, cls: "warn", text: `car ${c.id} can't stop in time: steers onto the hard shoulder` });
+    }
+    if (c.caution && !slowed.has(c.id)) {
+      slowed.add(c.id);
+      run.events.push({ t: f.t, cls: "warn", text: `car ${c.id}${c.dir < 0 ? " (oncoming)" : ""}: its lane is blocked ahead → slows down` });
     }
   }
   const o = run.events.find(e => e.kind === "origin"), hops = run.events.filter(e => e.kind === "hop");
@@ -191,6 +201,8 @@ function setRuns(list) {
     for (const o of f.obstacles) hi = Math.max(hi, o.x + o.l / 2);
   }
   extent = { lo: lo - 12, hi: hi + 14 };
+  const view = runs[0] && runs[0].head.scenario.view_m;      // scenario may choose the stretch to show
+  if (view) extent = { lo: view[0], hi: view[1] };
   const holder = $("runs"); holder.innerHTML = "";
   const logs = $("logs"); logs.innerHTML = "";
   const q = new URLSearchParams(location.search);
@@ -251,32 +263,43 @@ function drawRun(run) {
   g.clearRect(0, 0, W, H);
   const f = frameAt(run, Math.min(t, run.duration));
   const lanes = run.head.lanes || [0, 3.5];
+  const shoulder = run.head.shoulder_lane ?? lanes.length - 1;
   const sx = W / (extent.hi - extent.lo);                 // pixels per metre along the road
   const sy = Math.max(8, Math.min(sx * 3, 24));           // sideways exaggerated so lanes read clearly
   const midY = H / 2 + 6;
   const X = x => (x - extent.lo) * sx;
-  const Y = y => midY - (y - (lanes[0] + lanes[lanes.length - 1]) / 2) * sy;
+  const yLo = Math.min(...lanes), yHi = Math.max(...lanes);
+  const Y = y => midY - (y - (yLo + yHi) / 2) * sy;
   const laneW = 3.5;
+  const order = lanes.map((y, i) => i).sort((a, b) => lanes[a] - lanes[b]);   // right edge to left edge
+  const west = new Set(run.frames[0].cars.filter(c => c.dir < 0).map(c => c.lane ?? lanes.indexOf(c.y)));
 
-  // road surface
+  // road surface, edge lines, lane lines (dashed between lanes, solid next to the shoulder)
   lanes.forEach((ly, i) => {
-    g.fillStyle = i === 0 ? C.road : C.shoulder;
+    g.fillStyle = i === shoulder ? C.shoulder : C.road;
     g.fillRect(0, Y(ly + laneW / 2), W, laneW * sy);
   });
   g.fillStyle = C.mark;
-  g.fillRect(0, Y(lanes[lanes.length - 1] + laneW / 2) - 2, W, 2);
-  g.fillRect(0, Y(lanes[0] - laneW / 2), W, 2);
-  g.setLineDash([sx * 3, sx * 6]); g.strokeStyle = C.mark; g.lineWidth = 1.5;
-  g.beginPath(); g.moveTo(0, Y(lanes[0] + laneW / 2)); g.lineTo(W, Y(lanes[0] + laneW / 2)); g.stroke();
+  g.fillRect(0, Y(yHi + laneW / 2) - 2, W, 2);
+  g.fillRect(0, Y(yLo - laneW / 2), W, 2);
+  g.strokeStyle = C.mark; g.lineWidth = 1.5;
+  for (let k = 0; k + 1 < order.length; k++) {
+    const a = order[k], b = order[k + 1], yl = (lanes[a] + lanes[b]) / 2;
+    g.setLineDash(a === shoulder || b === shoulder ? [] : [sx * 3, sx * 6]);
+    g.beginPath(); g.moveTo(0, Y(yl)); g.lineTo(W, Y(yl)); g.stroke();
+  }
   g.setLineDash([]);
   g.fillStyle = C.muted; g.font = "11px " + css("--mono");
-  g.fillText("hard shoulder", 8, Y(lanes[lanes.length - 1]) + 4);
+  lanes.forEach((ly, i) => {
+    const name = i === shoulder ? "hard shoulder" : west.size ? (west.has(i) ? "← oncoming lane" : "lane →") : "";
+    if (name) g.fillText(name, 8, Y(ly) + 4);
+  });
   // distance ticks
   for (let m = Math.ceil(extent.lo / 20) * 20; m < extent.hi; m += 20) {
     g.fillStyle = "rgba(201,206,214,.35)";
-    g.fillRect(X(m), Y(lanes[0] - laneW / 2) + 2, 1, 6);
+    g.fillRect(X(m), Y(yLo - laneW / 2) + 2, 1, 6);
     g.fillStyle = C.muted;
-    g.fillText(m + " m", X(m) + 3, Y(lanes[0] - laneW / 2) + 16);
+    g.fillText(m + " m", X(m) + 3, Y(yLo - laneW / 2) + 16);
   }
 
   // obstacles
@@ -285,7 +308,7 @@ function drawRun(run) {
     roundRect(g, X(o.x - o.l / 2), Y(o.y + o.w / 2), o.l * sx, o.w * sy, 3); g.fill();
     g.fillStyle = C.truck; g.font = "600 11px " + css("--font");
     g.textAlign = "right";
-    g.fillText("stalled truck", X(o.x + o.l / 2), Y(o.y + o.w / 2) - 8);
+    g.fillText(String(o.id).replace(/_/g, " "), X(o.x + o.l / 2), Y(o.y + o.w / 2) - 8);
     g.textAlign = "left";
   }
 
@@ -339,13 +362,14 @@ function drawRun(run) {
     const braking = !c.crashed && c.cmd < -1.5 && c.v > 0.1;
     if (braking) {                                        // brake-light glow behind the car
       g.fillStyle = "rgba(255,59,48,.45)";
-      g.beginPath(); g.ellipse(x0, Y(c.y), 7, h * 0.7, 0, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.ellipse(c.dir < 0 ? x0 + w : x0, Y(c.y), 7, h * 0.7, 0, 0, Math.PI * 2); g.fill();
     }
     g.fillStyle = c.crashed ? "#3a1d1d" : C.car;
     roundRect(g, x0, y0, w, h, 3); g.fill();
     if (c.crashed) { g.strokeStyle = C.crash; g.lineWidth = 2; roundRect(g, x0, y0, w, h, 3); g.stroke(); }
-    g.fillStyle = braking ? C.brake : "#7a8492";            // rear lights
-    g.fillRect(x0, y0 + 1, 2.5, 3); g.fillRect(x0, y0 + h - 4, 2.5, 3);
+    g.fillStyle = braking ? C.brake : "#7a8492";            // rear lights (at the back: west for westbound)
+    const rx = c.dir < 0 ? x0 + w - 2.5 : x0;
+    g.fillRect(rx, y0 + 1, 2.5, 3); g.fillRect(rx, y0 + h - 4, 2.5, 3);
     if (c.hazard && blink && !c.crashed) {
       g.fillStyle = C.hazard;
       for (const [hx, hy] of [[x0 - 1, y0 - 1], [x0 - 1, y0 + h - 2], [x0 + w - 2, y0 - 1], [x0 + w - 2, y0 + h - 2]])
@@ -357,10 +381,16 @@ function drawRun(run) {
     g.fillText(c.crashed ? "✕" + c.id : String(c.id), x0 + w / 2, Y(c.y) + 4);
     g.fillStyle = C.muted; g.font = "11px " + css("--mono");
     g.fillText(Math.round(c.v * 3.6) + "", x0 + w / 2, y0 - 6);
+    const marks = (c.caution ? "▼" : "") + (c.no_overtake ? "⊘" : "");
+    if (marks && !c.crashed) {
+      g.font = "700 11px " + css("--font");
+      g.fillStyle = c.caution ? C.hazard : C.crash;
+      g.fillText(marks, x0 + w / 2, y0 + h + 12);
+    }
     g.textAlign = "left";
   }
   g.fillStyle = C.muted; g.font = "11px " + css("--mono");
-  g.fillText("km/h above each car · travel →", W - 210, 16);
+  g.fillText("km/h above each car", W - 140, 16);
 
   // badge
   const crashed = f.cars.filter(c => c.crashed).length;

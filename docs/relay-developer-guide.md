@@ -30,7 +30,7 @@ Full example: `car/src/maker_a.c`. Library tests: `car/src/relay_selftest.c`.
 | `relay_subscribe(r, lo, hi)` | Receive only types `lo..hi` (up to 8 ranges). With no subscription you get every type except beacons. |
 | `relay_send(r, type, maker, urgency, hop_limit, payload, len)` | Broadcast. Up to `RELAY_MAX_PAYLOAD` (974) bytes. `EAGAIN`: your urgency's queue is full, so back off. `EPERM`: your app may not send safety messages. `EINVAL`: urgency does not match the type (see below). |
 | `relay_recv(r, &m, timeout_ms)` | One message, waiting up to `timeout_ms` (0 = don't wait, -1 = forever). Uses a QNX kernel timeout: no polling. |
-| `relay_send_hazard(...)` | The standard safety message. |
+| `relay_send_hazard(r, &hz)` | The standard safety message (`struct relay_hazard`, below). Needs the `relay/safety` ability. |
 | `relay_get_stats(r, &st)` | Counters for this car. |
 
 If relayd restarts (it is supervised by `relay_guard`), the library reconnects on your
@@ -102,9 +102,38 @@ Defined types:
 
 | Type | Name | Payload | Notes |
 |---|---|---|---|
-| `0x0001` | `RELAY_T_HAZARD` | `struct relay_hazard` (kind, gap to hazard, closing speed, speed) | Sent by ChainBreak when a car's lidar sees danger, every 200 ms, hop limit 8 |
+| `0x0001` | `RELAY_T_HAZARD` | `struct relay_hazard` (kind, severity, gap to hazard, closing speed, speed, lanes blocked, sender's lane and direction) | Sent by ChainBreak when a car's lidar sees danger, every 200 ms, hop limit 8. See *Hazard warnings* below |
 | `0x0002` | `RELAY_T_HARD_BRAKE` | `struct relay_hazard` | Reserved |
 | `0x0100` | `RELAY_T_BEACON` | `struct relay_beacon` (cars ahead, distances) | relayd only, 10 per second, never relayed; apps get `EPERM` |
+
+## Hazard warnings (`struct relay_hazard`)
+
+| Field | Meaning |
+|---|---|
+| `kind` | `HAZARD_STOPPED_OBJECT`, `HAZARD_HARD_BRAKING` or `HAZARD_COLLISION` (the sender has crashed) |
+| `severity` | `SEVERITY_CAUTION` (traffic braking hard, road still moving), `SEVERITY_DANGER` (something stopped in a lane), `SEVERITY_CRITICAL` (a crash, or more than one lane blocked: the road is closed here) |
+| `gap_dm`, `closing_cms`, `origin_speed_cms` | The sender's lidar gap to the hazard, how fast it was closing on it, its own speed |
+| `lanes_blocked` | Bit *n* set: lane *n* is blocked. The sender's own lane (unless traffic is only braking), plus every other lane where its lidar sees something standing still. A lane once seen blocked stays in the report while the hazard lasts |
+| `origin_lane`, `origin_westbound` | Where the sender is |
+
+Lanes are numbered across the road, the same for every car (the car knows its lane
+number from its lane-keeping camera, the road's markings and which way it is driving).
+The hard shoulder is never reported as blocked by a car standing on it.
+
+How ChainBreak reacts, as an example of using the fields:
+- **From a car known to be ahead in this car's queue** (`where == RELAY_WHERE_AHEAD`):
+  brake to this car's slot in the queue. If even full braking cannot stop it in time,
+  and the lidar shows the hard shoulder clear and no warning says it is blocked, steer
+  onto the shoulder.
+- **Position unknown** (`RELAY_WHERE_UNKNOWN`, for example oncoming traffic, which is
+  never in this car's queue), severity at least `DANGER`, and this car's lane in
+  `lanes_blocked`: slow to a speed this car can stop from within 60% of its lidar range,
+  allowing for its driver's reaction time. Its own lidar then finds the hazard in time.
+- **From behind** (`RELAY_WHERE_BEHIND`): nothing to do.
+- Any warning that blocks a lane other than this car's: tell the driver not to overtake.
+
+`where` is `BEHIND` only when the originator itself lists this car among the cars ahead
+of it. A car behind passing a message on says nothing about where the message came from.
 
 Registered makers (example registry): `0x0A01` Maker A, with types `0x8001`
 `MAKERA_T_ROAD_SURFACE` (`struct makera_road`) and `0x8002` `MAKERA_T_MAP_TILE` (bulk).

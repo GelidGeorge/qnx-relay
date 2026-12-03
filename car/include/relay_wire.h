@@ -34,13 +34,18 @@ struct __attribute__((packed)) rl_welcome {
     uint16_t car_length_cm;
     uint16_t car_width_cm;
     uint8_t  lanes;
-    uint8_t  reserved;
+    uint8_t  shoulder_lane; /* index of the hard shoulder, RL_NO_SHOULDER if none */
 };
+/* WELCOME is followed by `lanes` x int16: each lane's sideways position in cm. Lanes are
+ * numbered across the road, the same for every car (from road markings and the map). */
+#define RL_NO_SHOULDER 0xFFu
+#define RL_MAX_LANES   8
 
 /* Followed by `beams` x uint16 range in cm (0 = no return). Beam 0 points straight
  * ahead, beams go counter-clockwise over 360 degrees; ranges are from the car's
  * centre. beams == 0 on ticks without a new lidar scan. */
-#define RL_SENSE_CRASHED 0x01u
+#define RL_SENSE_CRASHED   0x01u
+#define RL_SENSE_WESTBOUND 0x02u   /* car drives towards -x (its compass heading) */
 struct __attribute__((packed)) rl_sense {
     float    speed;         /* wheel speed, m/s */
     float    accel;         /* measured acceleration, m/s^2 */
@@ -51,6 +56,9 @@ struct __attribute__((packed)) rl_sense {
 };
 
 #define RL_CONTROL_HAZARD_LIGHTS 0x01u
+#define RL_CONTROL_SWERVE        0x02u
+#define RL_CONTROL_CAUTION       0x04u
+#define RL_CONTROL_NO_OVERTAKE   0x08u
 struct __attribute__((packed)) rl_control {
     float    accel_cmd;     /* m/s^2, negative = brake */
     int8_t   target_lane;

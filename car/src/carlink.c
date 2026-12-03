@@ -53,6 +53,7 @@ static uint32_t ring_count;             /* frames received so far; frame i is ri
 static int ended;                       /* simulator said BYE */
 static struct rl_welcome welcome;
 static int have_welcome;
+static int16_t lane_y_cm[RL_MAX_LANES];
 
 /* statistics */
 static uint32_t ctl_written, ctl_late, ctl_last_seq, radio_tx, radio_dropped_readers;
@@ -240,6 +241,10 @@ static void *net_thread(void *arg) {
         switch (h.type) {
         case RL_WELCOME:
             memcpy(&welcome, body, sizeof welcome);
+            if (welcome.lanes > RL_MAX_LANES) welcome.lanes = RL_MAX_LANES;
+            memset(lane_y_cm, 0, sizeof lane_y_cm);
+            if (h.len >= sizeof welcome + welcome.lanes * sizeof(int16_t))
+                memcpy(lane_y_cm, body + sizeof welcome, welcome.lanes * sizeof(int16_t));
             have_welcome = 1;
             break;
         case RL_SENSE: {
@@ -258,8 +263,10 @@ static void *net_thread(void *arg) {
                 .speed = s.speed, .accel = s.accel, .lane = s.lane,
                 .crashed = (s.flags & RL_SENSE_CRASHED) != 0, .lanes = welcome.lanes,
                 .car_length_cm = welcome.car_length_cm, .car_width_cm = welcome.car_width_cm,
-                .lidar_max_cm = s.max_range_cm,
+                .lidar_max_cm = s.max_range_cm, .westbound = (s.flags & RL_SENSE_WESTBOUND) != 0,
+                .shoulder_lane = welcome.shoulder_lane,
             };
+            memcpy(sense.lane_y_cm, lane_y_cm, sizeof lane_y_cm);
             break;
         }
         case RL_RADIO_RX: {

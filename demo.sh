@@ -6,6 +6,8 @@
 #   ./demo.sh busy         Maker A's app hogging every car: QNX as designed vs inheritance off
 #   ./demo.sh replay       just serve the bundled recordings (no QNX needed)
 #   ./demo.sh replay-busy  bundled busy-car recordings: inheritance off vs QNX as designed
+#   ./demo.sh crash        crash site on a two-way road: tailgater, shoulder escape, oncoming cars
+#   ./demo.sh replay-crash bundled crash-site recordings
 #
 # Needs the one-time setup in README.md (SDP, image, patched QEMU). Without Apple Silicon:
 #   FLEET_ACCEL=tcg CARS=4 ./demo.sh   (slower, fewer cars; scenarios use 8 cars by default)
@@ -31,6 +33,11 @@ if [ "$WHAT" = replay-busy ]; then
         "Busy car, priority inheritance OFF" "Busy car, QNX as designed"
 fi
 
+if [ "$WHAT" = replay-crash ]; then
+  serve viz/sample/crash-site-without-relay.jsonl viz/sample/crash-site-with-relay.jsonl \
+        "Crash site, without Relay" "Crash site, with Relay + ChainBreak"
+fi
+
 N="$(./fleet/fleet.sh list | wc -l | tr -d ' ')"
 if [ "$N" -lt 8 ]; then
   ./fleet/fleet.sh down >/dev/null 2>&1 || true
@@ -48,6 +55,15 @@ case "$WHAT" in
     echo "== 2/2 with Relay + ChainBreak"
     RELAY_OPTS="$K" ./fleet/run.sh "$SC" "demo-$STAMP-with" human+relay | sed -n '/cars crashed/,/control replies/p'
     serve "runs/demo-$STAMP-without/world.jsonl" "runs/demo-$STAMP-with/world.jsonl"
+    ;;
+  crash)
+    CS=sim/scenarios/crash_site.json
+    echo "== 1/2 crash site without Relay"
+    ./fleet/run.sh "$CS" "demo-$STAMP-crash-without" human | sed -n '/cars crashed/,/control replies/p'
+    echo "== 2/2 crash site with Relay + ChainBreak"
+    RELAY_OPTS="$K" ./fleet/run.sh "$CS" "demo-$STAMP-crash-with" human+relay | sed -n '/cars crashed/,/car-side/p'
+    serve "runs/demo-$STAMP-crash-without/world.jsonl" "runs/demo-$STAMP-crash-with/world.jsonl" \
+          "Crash site, without Relay" "Crash site, with Relay + ChainBreak"
     ;;
   busy)
     BUSY="-b 400:500 -t 5"

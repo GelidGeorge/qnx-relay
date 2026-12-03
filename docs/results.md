@@ -13,6 +13,12 @@ everything with `fleet/experiments.sh` (about 40 minutes); this table is its out
   in the lane. Radio reaches 300 m.
 - **Multi-hop** (`fog_pileup_multihop.json`): the same, but the radio reaches only 50 m
   (about two cars), so warnings must be relayed car to car.
+- **Crash site** (`crash_site.json`): a two-way road in fog, one lane each way plus a hard
+  shoulder on the eastbound side. At 4 s a car hidden in the fog crashes 18 m in front of
+  car 1: the wreck blocks the eastbound lane and debris lies in the oncoming lane. Car 2
+  is tailgating car 1 (8 m gap), so even warned at once it cannot stop behind car 1.
+  Cars 7 and 8 come the other way towards the debris. Three versions: no Relay; Relay
+  with the shoulder escape switched off (`driver -E`); full ChainBreak.
 - **Busy car**: fog pile-up, with Maker A's app on every car keeping the CPU busy 400 ms of
   every 500 ms at priority 20 and sending 50 map tiles (900 bytes) a second.
   - **A**: Relay as designed.
@@ -31,74 +37,89 @@ Drivers are humans (1.2 s reaction) in every run; "Relay" runs add ChainBreak.
 
 ## Table
 
-| Experiment | Runs | Cars crashed (of 8), each run | Cars braking hard | Safety send worst (µs, app → radio) | Control deadlines missed | Forged or replayed messages dropped | relayd restarts |
-|---|---|---|---|---|---|---|---|
-| no-relay | 3 | 8, 8, 8 | 1, 1, 0 | - | 0.0% | 0 | 0 |
-| relay | 3 | 1, 1, 1 | 8, 8, 8 | 264 | 0.0% | 0 | 0 |
-| no-relay-multihop | 3 | 8, 8, 8 | 1, 1, 0 | - | 0.0% | 0 | 0 |
-| relay-multihop | 3 | 1, 1, 1 | 8, 8, 8 | 1788 | 0.0% | 0 | 0 |
-| A-qnx-as-designed | 3 | 1, 1, 1 | 8, 8, 8 | 254 | 0.7% | 0 | 0 |
-| B-no-inheritance | 3 | 2, 2, 2 | 7, 6, 7 | 155 | 77.9% | 0 | 0 |
-| C-one-queue | 3 | 5, 4, 5 | 8, 8, 8 | 3994042 | 1.1% | 66 | 0 |
-| restart | 3 | 1, 1, 1 | 8, 8, 8 | 129 | 0.0% | 0 | 3 |
-| attack-unsigned | 3 | 0, 0, 0 | 6, 5, 5 | 68 | 0.0% | 0 | 0 |
-| attack-signed | 3 | 0, 0, 0 | 0, 0, 0 | 0 | 0.0% | 394 | 0 |
-| replay-unsigned | 3 | 0, 0, 0 | 4, 6, 4 | 24 | 0.0% | 0 | 0 |
-| replay-signed | 3 | 0, 0, 0 | 0, 0, 0 | 0 | 0.0% | 396 | 0 |
+| Experiment | Runs | Cars crashed (of 8), each run | Cars braking hard | Safety send worst (µs, app → radio) | Control deadlines missed | Forged or replayed messages dropped | relayd restarts | Took the shoulder |
+|---|---|---|---|---|---|---|---|---|
+| no-relay | 3 | 8, 8, 8 | 1, 1, 0 | - | 0.0% | 0 | 0 | 0, 0, 0 |
+| relay | 3 | 1, 1, 1 | 8, 8, 8 | 269 | 0.0% | 0 | 0 | 0, 0, 0 |
+| no-relay-multihop | 3 | 8, 8, 8 | 1, 1, 0 | - | 0.0% | 0 | 0 | 0, 0, 0 |
+| relay-multihop | 3 | 1, 1, 1 | 8, 8, 8 | 529 | 0.0% | 0 | 0 | 0, 0, 0 |
+| crash-no-relay | 3 | 8, 8, 8 | 0, 1, 1 | - | 0.0% | 0 | 0 | 0, 0, 0 |
+| crash-relay-no-escape | 3 | 3, 3, 3 | 6, 6, 6 | 129 | 0.0% | 0 | 0 | 0, 0, 0 |
+| crash-relay | 3 | 1, 1, 1 | 7, 7, 7 | 174 | 0.0% | 0 | 0 | 2, 2, 2 |
+| A-qnx-as-designed | 3 | 1, 1, 1 | 7, 8, 8 | 566 | 0.5% | 0 | 0 | 0, 0, 0 |
+| B-no-inheritance | 3 | 2, 2, 1 | 6, 7, 6 | 161 | 77.9% | 0 | 0 | 0, 0, 0 |
+| C-one-queue | 3 | 5, 5, 5 | 7, 7, 8 | 4242865 | 0.1% | 50 | 0 | 0, 0, 0 |
+| A-escape-on | 3 | 1, 1, 1 | 8, 8, 8 | 270 | 0.1% | 0 | 0 | 0, 2, 0 |
+| B-escape-on | 3 | 1, 1, 1 | 6, 7, 7 | 334 | 77.9% | 0 | 0 | 1, 2, 3 |
+| C-escape-on | 3 | 1, 1, 2 | 8, 8, 8 | 3987331 | 0.6% | 59 | 0 | 2, 2, 2 |
+| restart | 3 | 1, 1, 1 | 8, 8, 8 | 200 | 0.0% | 0 | 3 | 1, 0, 0 |
+| attack-unsigned | 3 | 0, 0, 0 | 6, 7, 7 | 75 | 0.0% | 0 | 0 | 3, 3, 3 |
+| attack-signed | 3 | 0, 0, 0 | 0, 0, 0 | 0 | 0.0% | 401 | 0 | 0, 0, 0 |
+| replay-unsigned | 3 | 0, 0, 0 | 4, 4, 4 | 0 | 0.0% | 0 | 0 | 1, 1, 1 |
+| replay-signed | 3 | 0, 0, 0 | 0, 0, 0 | 0 | 0.0% | 394 | 0 | 0, 0, 0 |
 
 Columns: *Cars braking hard*: cars that commanded more than 3 m/s² of braking without
 having crashed. *Safety send worst*: longest time any car took from an app's write of a
 safety message to the radio. In C that is the time spent waiting in the shared queue.
 *Control deadlines missed*: 100 Hz control updates where the car's command did not
-arrive before the next update. *Forged or replayed messages dropped*: signed messages
+arrive before the next update. *Took the shoulder*: cars that could not stop in time
+and steered onto the hard shoulder, each run. *Forged or replayed messages dropped*: signed messages
 that failed the signature check, plus genuinely signed ones more than 1 s old.
 
 Notes on the numbers:
-- *relay-multihop*'s worst send (1788 µs) is one message on one car in one run; the other
-  two runs peaked at 76 and 83 µs. Eight virtual machines share one Mac, so a car can be
-  paused by the host now and then. The kernel traces below separate host pauses from QNX.
+- **Shoulder escape and the busy-car experiments.** A, B and C run with the escape to the
+  hard shoulder switched off (`driver -E`), so the only difference between them is one
+  QNX setting. With escape on (the *-escape-on* rows), cars that get the warning too late
+  swerve onto the shoulder instead of crashing: B drops to 1 crash and C to 1–2. The
+  control loops still freeze in B (78% of deadlines missed); the swerve hides the cost,
+  it does not remove the fault.
+- **Forged warnings are worse than before.** Without signing, 3 cars in every run now
+  swerve onto the shoulder for a hazard that does not exist. With signing, none.
+- *relay-multihop*'s and *A*'s worst sends (529 and 566 µs) are single messages; typical
+  sends are under 0.1 ms. Eight virtual machines share one Mac, so a car is sometimes
+  paused by the host. The kernel traces below separate host pauses from QNX.
 - In *C*, safety copies being passed on wait in the same queue as map tiles. A copy that
   has already waited more than 1 s is no longer sent (every other car would drop it as too
   old); about 1,200 per run were held back that way, and a few dozen that left just under
   the limit arrived over it, which is the small number in that column.
-- The table changed from the first published version after three bugs were found by
-  rerunning everything (see *Bugs found by these experiments* below). B now crashes 2 cars
-  in every run (was 4, 2, 2) and C 4–5 (was 8), because old relayed copies no longer jam
-  C's single queue. The conclusions are the same.
+- The table changed from the first published version after bugs found by rerunning
+  everything (see *Bugs found by these experiments* below). The conclusions are the same.
 
-## What the kernel traces show (car 1, busy-car runs, 8 s each)
+## What the kernel traces show (car 1, busy-car runs with escape off, about 8 s each)
 
 `TRACE_CAR=1 fleet/run.sh ...` records a QNX kernel trace (`tracelogger`) on car 1; the
 host decodes it with `traceprinter`; `tools/trace_report.py` reports:
 
 **A: QNX as designed**
 ```
-kernel trace runs/trace-A/car1.trace.txt: 8.01 s on one CPU
-  relayd's request thread ran at: priority 12: 389x, priority 30: 874x, priority 45: 161x
-  longest wait for the CPU by that thread: 0.051 ms (CPU held by relayd/relay-txq); waits over 5 ms: 0
-  driver (100 Hz control loop) longest single block: 49.768 ms; blocks over 20 ms: 5 (held up inside QNX by relayd waiting for the CPU: 0; waiting for sensor data from outside: 5)
-  CPU share: maker_a/maker_a-busy 78.9%, procnto-smp-instr/idle_cpu_0 19.1%, io-sock/virtio_mmio0 irq 78 0.5%, carlink/tid1 0.2%, relayd/relay-rx 0.2%, io-sock/resmgr chan 1 0.2%
+kernel trace runs/trace-A/car1.trace.txt: 7.6 s on one CPU
+  relayd's request thread ran at: priority 12: 354x, priority 30: 822x, priority 45: 230x
+  longest wait for the CPU by that thread: 2.784 ms (CPU held by procnto-smp-instr/idle_cpu_0); waits over 5 ms: 0
+  driver (100 Hz control loop) longest single block: 24.327 ms; blocks over 20 ms: 1 (held up inside QNX by relayd waiting for the CPU: 0; waiting for sensor data from outside: 1)
+  CPU share: maker_a/maker_a-busy 77.4%, procnto-smp-instr/idle_cpu_0 20.0%, io-sock/virtio_mmio0 irq 78 0.7%, relayd/relay-rx 0.3%, carlink/tid1 0.2%, io-sock/resmgr chan 1 0.2%
 ```
 
 **B: priority inheritance off**
 ```
-kernel trace runs/trace-B/car1.trace.txt: 8.02 s on one CPU
-  relayd's request thread ran at: priority 10: 862x, priority 45: 1x
-  longest wait for the CPU by that thread: 399.639 ms (CPU held by maker_a/maker_a-busy); waits over 5 ms: 16
-  driver (100 Hz control loop) longest single block: 399.642 ms; blocks over 20 ms: 15 (held up inside QNX by relayd waiting for the CPU: 15; waiting for sensor data from outside: 0)
-  CPU share: maker_a/maker_a-busy 79.2%, procnto-smp-instr/idle_cpu_0 19.3%, io-sock/virtio_mmio0 irq 78 0.4%, relayd/relay-rx 0.2%, carlink/tid1 0.2%, io-sock/resmgr chan 1 0.1%
+kernel trace runs/trace-B/car1.trace.txt: 7.6 s on one CPU
+  relayd's request thread ran at: priority 10: 825x, priority 25: 1x, priority 45: 2x
+  longest wait for the CPU by that thread: 400.022 ms (CPU held by maker_a/maker_a-busy); waits over 5 ms: 15
+  driver (100 Hz control loop) longest single block: 400.026 ms; blocks over 20 ms: 15 (held up inside QNX by relayd waiting for the CPU: 15; waiting for sensor data from outside: 0)
+  CPU share: maker_a/maker_a-busy 77.9%, procnto-smp-instr/idle_cpu_0 19.7%, io-sock/virtio_mmio0 irq 78 0.7%, relayd/relay-rx 0.3%, carlink/tid1 0.2%, carlink/carlink-net 0.2%
 ```
 
 How to read it:
 - With inheritance, relayd's request thread runs at the priority of whoever is asking:
   30 for the driver/ChainBreak, 12 for Maker A, 45 for its own radio thread's pulses.
-  Maker A's busy thread (priority 20) took 79% of the CPU, yet the driver was never held
-  up by relayd: the longest the request thread ever waited for the CPU was 0.05 ms.
+  Maker A's busy thread (priority 20) took 77% of the CPU, yet the driver was never held
+  up by relayd. The request thread's longest wait (2.8 ms) happened while the CPU was
+  *idle* inside QNX: the Mac had paused the virtual machine. That is a host delay, not a
+  QNX one.
 - Without inheritance, the same thread stays at its own priority 10. Every time the
   driver asks Relay something (each 100 Hz tick), the request waits until Maker A's
   400 ms burst ends. 15 times the driver's control loop froze for up to 400 ms. That's a
   classic priority inversion, shown directly by the kernel.
-- In A, the driver's 5 blocks over 20 ms were waits for sensor data from the simulator,
+- In A, the driver's one block over 20 ms was a wait for sensor data from the simulator,
   which was itself slowed by 8 virtual machines spinning their CPUs on one Mac.
 
 ## Bugs found by these experiments
@@ -121,12 +142,15 @@ Rerunning the whole suite after the security changes found three bugs, all fixed
 
 1. A car-to-car warning turns an 8-car pile-up into a single crash, including when the
    warning has to hop car to car.
-2. Relay keeps that true when the car is busy: an app hogging the CPU and flooding the
-   radio changed nothing (1 crash, safety send under 0.3 ms).
-3. Both protections matter, and each is visible in the numbers: without priority
-   inheritance the control loops freeze (78% of deadlines missed, 2 crashes); without
-   urgency levels the warning waits up to 4 seconds behind map tiles (4–5 crashes).
-4. Relay recovers from its own crash without the cars noticing (1 crash, as normal).
-5. Signing turns a forged-warning attack that made 5–6 cars brake hard into nothing, and
-   the signed send time does the same for a replayed genuine warning (4–6 cars braking
-   without it, none with it).
+2. At a crash site on a two-way road, Relay turns 8 crashes into 1: the cars behind stop
+   in their slots, a tailgating car that cannot stop takes the hard shoulder (3 crashes
+   without that), and oncoming cars slow down for debris in their lane before they can
+   see it.
+3. Relay keeps that true when the car is busy: an app hogging the CPU and flooding the
+   radio changed nothing (1 crash, safety send under 0.6 ms).
+4. Both QNX protections matter, and each is visible in the numbers: without priority
+   inheritance the control loops freeze (78% of deadlines missed, 1–2 crashes); without
+   urgency levels the warning waits up to 4 seconds behind map tiles (5 crashes).
+5. Relay recovers from its own crash without the cars noticing (1 crash, as normal).
+6. Signing turns a forged-warning attack that made 6–7 cars brake hard (and 3 swerve)
+   into nothing, and the signed send time does the same for a replayed genuine warning.

@@ -38,10 +38,18 @@ shown with QNX kernel traces. No object detection or overtaking: they would not 
       loop (now backs off); relayed copies that already waited over 1 s are no longer sent
 - [x] All experiments rerun on the final code (36 runs, fleet still reachable after)
 
-## Next (Dec 5–8)
+## Done (Dec 3, ahead of plan): crash site
 
-- Steering into the shoulder when a car can't stop in its slot (ChainBreak's other half)
-- "Don't overtake / oncoming lane blocked" warnings; hazard severity levels; crash-site scenario
+- [x] Hazard severity (caution / danger / critical) and blocked lanes from the lidar
+- [x] Escape to the hard shoulder when a warned car cannot stop in time
+- [x] Oncoming traffic: slows for a hazard in its lane whose position is unknown
+- [x] "Don't overtake" when a warning blocks another lane
+- [x] Simulator: two-way roads, westbound cars, head-on collisions, emergency steering
+- [x] Crash-site scenario, replay page for two-way roads, `./demo.sh crash`
+- [x] All experiments rerun (busy-car ablations with escape off and on)
+
+## Next
+
 - 3D replay page (fog, chase camera)
 
 ## Remaining

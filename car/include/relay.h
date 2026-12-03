@@ -110,12 +110,21 @@ struct __attribute__((packed)) relay_beacon {
 
 /* payload of RELAY_T_HAZARD */
 enum { HAZARD_STOPPED_OBJECT = 1, HAZARD_HARD_BRAKING = 2, HAZARD_COLLISION = 3 };
+/* How serious, so receivers can decide how far to react (see the developer guide):
+ *   CAUTION   traffic ahead braking hard; the road is still moving
+ *   DANGER    something stopped in a lane
+ *   CRITICAL  a crash, or more than one lane blocked: the road is closed here */
+enum { SEVERITY_CAUTION = 1, SEVERITY_DANGER = 2, SEVERITY_CRITICAL = 3 };
 struct __attribute__((packed)) relay_hazard {
-    uint8_t  kind;
-    uint8_t  reserved;
+    uint8_t  kind;            /* HAZARD_* */
+    uint8_t  severity;        /* SEVERITY_* */
     uint16_t gap_dm;          /* origin's lidar gap to the hazard */
     uint16_t closing_cms;     /* how fast the origin is closing on it */
     uint16_t origin_speed_cms;
+    uint8_t  lanes_blocked;   /* bit n: lane n blocked at the hazard (road lane numbers) */
+    uint8_t  origin_lane;     /* lane the origin is in */
+    uint8_t  origin_westbound;/* origin's direction of travel (compass) */
+    uint8_t  reserved;
 };
 
 /* devctl */

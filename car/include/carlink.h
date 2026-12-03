@@ -28,6 +28,8 @@
 #define CAR_MAX_BEAMS   720
 #define CAR_RADIO_MAX   1024
 #define CAR_RADIO_RING  256
+#define CAR_MAX_LANES   8
+#define CAR_NO_SHOULDER 0xFFu
 
 struct car_sense {
     uint32_t seq;             /* vehicle update number (100 Hz) */
@@ -36,14 +38,21 @@ struct car_sense {
     uint64_t rx_mono_ns;      /* CLOCK_MONOTONIC when carlink received this update */
     float    speed;           /* m/s, wheel speed */
     float    accel;           /* m/s^2, measured */
-    uint8_t  lane;
+    uint8_t  lane;            /* lane number across the road (the same for every car) */
     uint8_t  crashed;
     uint8_t  lanes;           /* lanes on this road section */
-    uint8_t  reserved;
+    uint8_t  westbound;       /* compass: 1 = driving towards -x, so left and right swap */
     uint16_t car_length_cm, car_width_cm;
     uint16_t lidar_max_cm;
-    uint16_t reserved2;
+    uint8_t  shoulder_lane;   /* lane number of the hard shoulder, CAR_NO_SHOULDER if none */
+    uint8_t  reserved;
+    int16_t  lane_y_cm[CAR_MAX_LANES];   /* each lane's sideways position on the road */
 };
+/* Sideways offset (m, positive = to this car's left) from this car's lane to lane `to`. */
+static inline float car_lane_offset(const struct car_sense *s, int to) {
+    float d = (s->lane_y_cm[to] - s->lane_y_cm[s->lane]) / 100.0f;
+    return s->westbound ? -d : d;
+}
 
 struct car_lidar {
     uint32_t scan_seq;
@@ -55,6 +64,9 @@ struct car_lidar {
 };
 
 #define CAR_HAZARD_LIGHTS 0x01u
+#define CAR_SWERVE        0x02u     /* emergency steer: the car changes lane quickly */
+#define CAR_CAUTION       0x04u     /* shown to the driver: slowed for a hazard reported nearby */
+#define CAR_NO_OVERTAKE   0x08u     /* shown to the driver: don't overtake, other lane blocked */
 struct car_control {
     float    accel_cmd;       /* m/s^2, negative = brake */
     int8_t   target_lane;

@@ -3,6 +3,7 @@
 #   /tmp/relay/run_car.sh CAR_ID MODEL [SIM_IP]
 # MODEL: human | aeb (no Relay), human+relay | aeb+relay (Relay + ChainBreak)
 # Environment: RELAY_OPTS  extra relayd options (e.g. -k /tmp/relay/fleet.key, -I, -n)
+#              DRIVER_OPTS extra driver options (e.g. -E: never escape to the shoulder)
 #              MAKER_OPTS  if set, also run Maker A's app with these options ("-" = defaults)
 #              ATTACK_S    if set, this car is hacked: relay_spoof forges warnings after ATTACK_S s
 #              RECORD      if set, relay_spoof records a genuine signed warning to /tmp/relay/recorded.bin
@@ -35,7 +36,7 @@ case "$MODEL" in
     [ -n "${RECORD:-}" ] && ./relay_spoof -w /tmp/relay/recorded.bin &
     [ -n "${REPLAY_S:-}" ] && ./relay_spoof -p /tmp/relay/recorded.bin "$REPLAY_S" &
     [ -n "${KILL_RELAYD_S:-}" ] && (sleep "$KILL_RELAYD_S"; slay -s KILL -f relayd) &
-    ./driver -m "${MODEL%+relay}" -r
+    ./driver -m "${MODEL%+relay}" -r ${DRIVER_OPTS:-}
     sleep 1; slay -f maker_a >/dev/null 2>&1 ;;
   *)
     ./driver -m "$MODEL" ;;

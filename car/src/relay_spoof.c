@@ -92,7 +92,8 @@ int main(int argc, char **argv) {
                 e.msg_id = 0x7f000000u + sent; e.sender = lead; e.hops = 0; e.hop_limit = 8;
                 e.len = sizeof(struct relay_hazard); e.age_us = 0; e.chain_dm = 0; e.chain_cars = 0;
                 e.flags = RELAY_ENV_SIGNED;                          /* claims to be signed ... */
-                struct relay_hazard hz = { HAZARD_STOPPED_OBJECT, 0, 150, 2200, 2200 };
+                struct relay_hazard hz = { .kind = HAZARD_STOPPED_OBJECT, .severity = SEVERITY_DANGER, .gap_dm = 150,
+                                           .closing_cms = 2200, .origin_speed_cms = 2200, .lanes_blocked = 1 };
                 memcpy(frame, &e, sizeof e);
                 memcpy(frame + sizeof e, &hz, sizeof hz);
                 memset(frame + sizeof e + sizeof hz, 0xA5, RELAY_TAG_LEN);   /* ... with a guessed tag */

@@ -33,7 +33,7 @@ python3 sim/world.py "$SC" --out "$OUT" --seed "${SEED:-1}" > "$OUT/sim.log" 2>&
 SIM=$!
 sleep 0.5
 for i in $(seq 1 "$N"); do
-  $FLEET ssh "$i" "RELAY_OPTS='${RELAY_OPTS:-}' MAKER_OPTS='${MAKER_OPTS:-}' TRACE_SECS='$( [ "$i" = "${TRACE_CAR:-0}" ] && echo "${TRACE_SECS:-8}" )' ATTACK_S='$( [ "$i" = "${ATTACK_CAR:-0}" ] && echo "${ATTACK_S:-3}" )' RECORD='$( [ "$i" = "${RECORD_CAR:-0}" ] && echo 1 )' REPLAY_S='$( [ "$i" = "${REPLAY_CAR:-0}" ] && echo "${REPLAY_S:-8}" )' KILL_RELAYD_S='$( [ "$i" = "${KILL_CAR:-0}" ] && echo "${KILL_S:-3}" )' /tmp/relay/run_car.sh $i $MODEL" > "$OUT/car$i.log" 2>&1 &
+  $FLEET ssh "$i" "RELAY_OPTS='${RELAY_OPTS:-}' DRIVER_OPTS='${DRIVER_OPTS:-}' MAKER_OPTS='${MAKER_OPTS:-}' TRACE_SECS='$( [ "$i" = "${TRACE_CAR:-0}" ] && echo "${TRACE_SECS:-8}" )' ATTACK_S='$( [ "$i" = "${ATTACK_CAR:-0}" ] && echo "${ATTACK_S:-3}" )' RECORD='$( [ "$i" = "${RECORD_CAR:-0}" ] && echo 1 )' REPLAY_S='$( [ "$i" = "${REPLAY_CAR:-0}" ] && echo "${REPLAY_S:-8}" )' KILL_RELAYD_S='$( [ "$i" = "${KILL_CAR:-0}" ] && echo "${KILL_S:-3}" )' /tmp/relay/run_car.sh $i $MODEL" > "$OUT/car$i.log" 2>&1 &
 done
 wait $SIM
 wait

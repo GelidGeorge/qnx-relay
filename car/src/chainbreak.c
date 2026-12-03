@@ -7,6 +7,26 @@
 
 #define HAZARD_RESEND_S 0.2
 
+struct relay_hazard chainbreak_hazard(const struct driving *d, const struct car_sense *s) {
+    struct relay_hazard hz = { .origin_lane = s->lane, .origin_westbound = s->westbound };
+    hz.kind = s->crashed ? HAZARD_COLLISION
+            : (d->closing > 0.8f * s->speed ? HAZARD_STOPPED_OBJECT : HAZARD_HARD_BRAKING);
+    float gap = s->crashed || isnan(d->gap) ? 0 : d->gap;
+    hz.gap_dm = (uint16_t)(gap * 10);
+    hz.closing_cms = (uint16_t)(d->closing > 0 ? d->closing * 100 : 0);
+    hz.origin_speed_cms = (uint16_t)(s->speed * 100);
+    /* lanes blocked: this car's own lane unless traffic is only braking, plus every other
+     * lane where the lidar sees something standing still ahead (not the shoulder: a car
+     * parked there blocks nobody) */
+    hz.lanes_blocked = d->lanes_stopped;
+    if (d->shoulder >= 0) hz.lanes_blocked &= (uint8_t)~(1u << d->shoulder);
+    if (hz.kind != HAZARD_HARD_BRAKING) hz.lanes_blocked |= (uint8_t)(1u << s->lane);
+    int lanes = __builtin_popcount(hz.lanes_blocked);
+    hz.severity = hz.kind == HAZARD_COLLISION || lanes > 1 ? SEVERITY_CRITICAL
+                : hz.kind == HAZARD_STOPPED_OBJECT ? SEVERITY_DANGER : SEVERITY_CAUTION;
+    return hz;
+}
+
 void chainbreak_stop_dist(const struct relay_msg *m, float car_len, float *dist_m, int *between) {
     struct relay_hazard hz;
     memcpy(&hz, m->payload, sizeof hz);
@@ -17,7 +37,8 @@ void chainbreak_stop_dist(const struct relay_msg *m, float car_len, float *dist_
 }
 
 int chainbreak_open(struct chainbreak *cb) {
-    *cb = (struct chainbreak){ .last_tx = -1, .first_hazard_t = -1, .first_t = -1, .first_dist = NAN };
+    *cb = (struct chainbreak){ .last_tx = -1, .first_hazard_t = -1, .first_t = -1, .first_dist = NAN,
+                               .first_caution_t = -1 };
     cb->rl = relay_open();
     if (!cb->rl) return -1;
     return relay_subscribe(cb->rl, RELAY_T_HAZARD, RELAY_T_HAZARD);
@@ -25,12 +46,25 @@ int chainbreak_open(struct chainbreak *cb) {
 
 void chainbreak_update(struct chainbreak *cb, struct driving *d, const struct car_sense *s) {
     double t = s->t_ns / 1e9;
-    d->car_len = s->car_length_cm / 100.0f;
 
     /* warnings from other cars */
     struct relay_msg m;
     while (relay_recv(cb->rl, &m, 0) >= (ssize_t)sizeof(struct relay_hazard)) {
-        if (m.in.where != RELAY_WHERE_AHEAD) { cb->heard_unknown++; continue; }
+        struct relay_hazard hz;
+        memcpy(&hz, m.payload, sizeof hz);
+        if (m.in.where != RELAY_WHERE_AHEAD) {
+            /* not known to be in this car's queue: oncoming traffic, or a car not yet
+             * located. If it says this car's lane is blocked, slow down to a speed this car
+             * can stop from within what it sees; a car behind (BEHIND) is no concern. */
+            cb->heard_unknown++;
+            if (m.in.where == RELAY_WHERE_UNKNOWN && hz.severity >= SEVERITY_DANGER &&
+                (hz.lanes_blocked & (1u << s->lane)) && !s->crashed) {
+                if (cb->first_caution_t < 0) cb->first_caution_t = t;
+                cb->cautioned++;
+                driving_caution(d, t, hz.lanes_blocked);
+            }
+            continue;
+        }
         cb->heard++;
         float dist; int between;
         chainbreak_stop_dist(&m, d->car_len, &dist, &between);
@@ -39,16 +73,23 @@ void chainbreak_update(struct chainbreak *cb, struct driving *d, const struct ca
             cb->first_between = (unsigned)between; cb->first_age_us = m.in.env.age_us;
             cb->first_rx_latency_us = (car_now_ns() - m.in.rx_mono_ns) / 1e3f;
         }
-        if (!s->crashed) driving_warn(d, t, dist, between);
+        if (!s->crashed) driving_warn(d, t, dist, between, hz.lanes_blocked);
     }
 
     /* this car's own hazard: warn the cars behind */
+    if (d->hazard_since < 0 && !s->crashed) cb->lanes_seen = 0;      /* hazard over */
     if ((d->hazard_since >= 0 || s->crashed) && t - cb->last_tx >= HAZARD_RESEND_S) {
-        int kind = s->crashed ? HAZARD_COLLISION
-                 : (d->closing > 0.8f * s->speed ? HAZARD_STOPPED_OBJECT : HAZARD_HARD_BRAKING);
-        if (cb->first_hazard_t < 0) cb->first_hazard_t = t;
+        struct relay_hazard hz = chainbreak_hazard(d, s);
+        /* a lane once seen blocked stays reported while the hazard lasts: debris does not
+         * move away, but a wreck this car has hit can hide it from its own lidar */
+        cb->lanes_seen |= hz.lanes_blocked;
+        if (hz.lanes_blocked != cb->lanes_seen) {
+            hz.lanes_blocked = cb->lanes_seen;
+            if (__builtin_popcount(hz.lanes_blocked) > 1) hz.severity = SEVERITY_CRITICAL;
+        }
+        if (cb->first_hazard_t < 0) { cb->first_hazard_t = t; cb->first_hazard = hz; }
         uint64_t t0 = car_now_ns();
-        if (relay_send_hazard(cb->rl, kind, s->crashed || isnan(d->gap) ? 0 : d->gap, d->closing, s->speed) == 0)
+        if (relay_send_hazard(cb->rl, &hz) == 0)
             cb->sent++;
         uint64_t took = car_now_ns() - t0;            /* how long the send call blocked */
         if (took > cb->send_worst_ns) cb->send_worst_ns = took;
@@ -60,9 +101,15 @@ void chainbreak_update(struct chainbreak *cb, struct driving *d, const struct ca
 void chainbreak_report(struct chainbreak *cb) {
     struct relay_stats rs;
     if (relay_get_stats(cb->rl, &rs) != 0) memset(&rs, 0, sizeof rs);
+    static const char *sev[] = { "?", "caution", "danger", "critical" };
     if (cb->first_hazard_t >= 0)
-        printf("chainbreak: own lidar saw danger at t=%.3f s; sending the warning took %.0f us "
-               "(worst send %.0f us)\n", cb->first_hazard_t, cb->first_send_ns / 1e3, cb->send_worst_ns / 1e3);
+        printf("chainbreak: own lidar saw danger at t=%.3f s (%s, lanes blocked 0x%x); sending the warning "
+               "took %.0f us (worst send %.0f us)\n", cb->first_hazard_t,
+               sev[cb->first_hazard.severity <= 3 ? cb->first_hazard.severity : 0], cb->first_hazard.lanes_blocked,
+               cb->first_send_ns / 1e3, cb->send_worst_ns / 1e3);
+    if (cb->first_caution_t >= 0)
+        printf("chainbreak: hazard in this car's lane, position unknown: caution from t=%.3f s "
+               "(%u warnings)\n", cb->first_caution_t, cb->cautioned);
     if (cb->first_t >= 0)
         printf("chainbreak: first warning at t=%.3f s, %u hops, hazard %.1f m ahead, %u cars between, "
                "%.0f us inside cars on the way, picked up %.0f us after radio arrival\n",

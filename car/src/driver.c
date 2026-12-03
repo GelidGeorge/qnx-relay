@@ -7,9 +7,10 @@
  *          range, the same as a person's view)
  *   aeb    lidar automatic emergency braking, reacts after 0.25 s
  * With -r, ChainBreak runs on top (include/chainbreak.h): warnings to and from other
- * cars through Relay.
+ * cars through Relay, stopping in the queue, escape to the shoulder, caution.
  *
- * Usage: driver [-m human|aeb] [-r] [-p PRIORITY] [-v]
+ * Usage: driver [-m human|aeb] [-r] [-E] [-p PRIORITY] [-v]
+ *   -E  experiment: never escape to the shoulder
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -25,13 +26,14 @@
 
 int main(int argc, char **argv) {
     const char *model = "human";
-    int prio = 30, verbose = 0, use_relay = 0, opt;
-    while ((opt = getopt(argc, argv, "m:rp:v")) != -1) {
+    int prio = 30, verbose = 0, use_relay = 0, no_escape = 0, opt;
+    while ((opt = getopt(argc, argv, "m:rEp:v")) != -1) {
         if (opt == 'm') model = optarg;
         else if (opt == 'r') use_relay = 1;
+        else if (opt == 'E') no_escape = 1;
         else if (opt == 'p') prio = atoi(optarg);
         else if (opt == 'v') verbose = 1;
-        else { fprintf(stderr, "usage: driver [-m human|aeb] [-r] [-p PRIORITY] [-v]\n"); return 1; }
+        else { fprintf(stderr, "usage: driver [-m human|aeb] [-r] [-E] [-p PRIORITY] [-v]\n"); return 1; }
     }
     struct sched_param sp = { .sched_priority = prio };
     if (sched_setscheduler(0, SCHED_FIFO, &sp) == -1) perror("sched_setscheduler");
@@ -43,28 +45,34 @@ int main(int argc, char **argv) {
 
     struct driving d;
     driving_init(&d, strcmp(model, "aeb") == 0 ? REACTION_AEB_S : REACTION_HUMAN_S);
+    d.no_escape = no_escape;
     struct chainbreak cb;
     if (use_relay && chainbreak_open(&cb) != 0) { perror("chainbreak: relay"); return 1; }
 
     struct car_sense s = { 0 };
     static struct car_lidar l;
     uint32_t ticks = 0, last_scan = 0;
+    double escaped_at = 0;
     uint64_t worst_ns = 0, sum_ns = 0;
     for (;;) {
         ssize_t n = read(fs, &s, sizeof s);
         if (n == 0) break;                                   /* run over */
         if (n != sizeof s) { if (errno == EINTR) continue; perror("read sense"); break; }
+        driving_road(&d, &s);
         if (s.scan_seq != last_scan && read(fl, &l, sizeof l) > 0) {
             driving_on_scan(&d, &l, s.car_length_cm / 100.0f);
             last_scan = l.scan_seq;
         }
         if (use_relay) chainbreak_update(&cb, &d, &s);
+        double t = s.t_ns / 1e9;
         struct car_control c = {
-            .accel_cmd = driving_decide(&d, s.t_ns / 1e9, s.speed, s.crashed),
-            .target_lane = (int8_t)s.lane,
-            .flags = d.braking ? CAR_HAZARD_LIGHTS : 0,
+            .accel_cmd = driving_decide(&d, t, s.speed, s.crashed, s.lidar_max_cm / 100.0f),
+            .target_lane = (int8_t)(d.escape ? d.shoulder : s.lane),
+            .flags = (uint8_t)((d.braking ? CAR_HAZARD_LIGHTS : 0) | (d.escape ? CAR_SWERVE : 0) |
+                               (t < d.caution_until && !d.braking ? CAR_CAUTION : 0) | (driving_no_overtake(&d) ? CAR_NO_OVERTAKE : 0)),
             .sense_seq = s.seq,
         };
+        if (d.escape && !escaped_at) escaped_at = t;
         if (write(fc, &c, sizeof c) != sizeof c) break;
         uint64_t took = car_now_ns() - s.rx_mono_ns;        /* update in -> decision out */
         if (took > worst_ns) worst_ns = took;
@@ -75,6 +83,7 @@ int main(int argc, char **argv) {
                    s.t_ns / 1e9, s.speed, d.gap, d.closing, c.accel_cmd);
     }
     if (use_relay) chainbreak_report(&cb);
+    if (escaped_at) printf("driver: could not stop in time: steered onto the hard shoulder at t=%.2f s\n", escaped_at);
     printf("driver (%s%s): %u decisions, update-to-decision mean %.1f us, worst %.1f us, %s\n",
            model, use_relay ? " + chainbreak" : "", ticks, ticks ? sum_ns / 1e3 / ticks : 0.0, worst_ns / 1e3,
            s.crashed ? "CRASHED" : "no crash");

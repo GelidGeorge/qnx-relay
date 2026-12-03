@@ -52,9 +52,11 @@ else. That is exactly what QNX promises: not just that code runs, but when.
 ### Results
 8 of 8 cars crash without Relay; 1 of 8 with it, also when the radio reaches only two
 cars, and also when a car maker's app hogs every CPU. Turning off priority inheritance
-froze control loops for up to 400 ms and caused 2 crashes (kernel-trace proven); removing urgency levels
-brought back 4–5 crashes (warnings stuck up to 4 s behind map tiles). Relay restarts after a crash with apps reconnecting in
-~11 ms. Forged warnings: 5–6 cars brake hard without signing, 0 with it. Replayed genuine
+froze control loops for up to 400 ms and caused 1–2 crashes (kernel-trace proven); removing urgency levels
+brought back 5 crashes (warnings stuck up to 4 s behind map tiles). Relay restarts after a crash with apps reconnecting in
+~11 ms. Crash site on a two-way road: 8 crashes without Relay, 1 with it (a tailgater takes
+the hard shoulder; oncoming cars slow for debris in their lane). Forged warnings: 6–7
+cars brake hard without signing, 0 with it. Replayed genuine
 warnings: 4–6 cars brake hard without signing, 0 with it.
 
 ### How I built it
