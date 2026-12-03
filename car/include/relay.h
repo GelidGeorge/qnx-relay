@@ -21,7 +21,7 @@
 
 #define RELAY_DEV        "/dev/relay"
 #define RELAY_MAGIC      0x5952u      /* bytes 'R','Y' */
-#define RELAY_VERSION    2u
+#define RELAY_VERSION    3u
 
 /* urgency */
 enum { RELAY_SAFETY = 0, RELAY_NORMAL = 1, RELAY_BULK = 2, RELAY_NURGENCY };
@@ -62,11 +62,15 @@ struct __attribute__((packed)) relay_env {
     uint32_t time_ms;         /* originator's clock when sent (shared vehicle time, ms);
                                  signed, so an old message cannot be replayed later */
 };
-#define RELAY_ENV_SIGNED  0x01u   /* an 8-byte tag follows the payload (see relayd -k) */
+#define RELAY_ENV_SIGNED  0x01u   /* the originator's 8-byte tag follows the payload (relayd -k):
+                                     it covers what no relay changes, including time_ms */
+#define RELAY_ENV_HOPSIG  0x02u   /* then the transmitting car's 8-byte tag over the whole
+                                     frame: the fields each car fills in on the way (sender,
+                                     gaps, speed, chain, hops, age) cannot be changed either */
 #define RELAY_TAG_LEN     8
 
 #define RELAY_FRAME_MAX   1024
-#define RELAY_MAX_PAYLOAD (RELAY_FRAME_MAX - (int)sizeof(struct relay_env) - RELAY_TAG_LEN)
+#define RELAY_MAX_PAYLOAD (RELAY_FRAME_MAX - (int)sizeof(struct relay_env) - 2 * RELAY_TAG_LEN)
 #define RELAY_GAP_NONE    (-1)
 #define RELAY_CHAIN_NONE  0xFFFFu
 
@@ -140,10 +144,12 @@ struct relay_stats {
     uint32_t stale;                              /* dropped: signed but too old (replayed) */
     uint32_t denied;                             /* refused: app lacks the safety ability */
     uint32_t expired;                            /* relayed copies not sent: already too old */
+    uint32_t tampered;                           /* dropped: changed on the way (hop tag wrong) */
 };
 #define RELAY_MODE_NO_INHERIT  0x1u   /* -I: priority inheritance off (experiment) */
 #define RELAY_MODE_ONE_QUEUE   0x2u   /* -n: no urgency levels, one queue (experiment) */
 #define RELAY_MODE_SIGNED      0x4u   /* -k: messages signed and checked */
+#define RELAY_MODE_ORIGIN_ONLY 0x8u   /* -O: no hop tag, originator's tag only (experiment) */
 #define RELAY_DCMD_SUBSCRIBE  __DIOT(_DCMD_MISC, 0x51, struct relay_sub)
 #define RELAY_DCMD_CLEAR_SUBS __DION(_DCMD_MISC, 0x52)
 #define RELAY_DCMD_STATS      __DIOF(_DCMD_MISC, 0x53, struct relay_stats)

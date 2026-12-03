@@ -29,11 +29,11 @@ SC="$1"; LABEL="$2"; MODEL="${3:-human}"
 $FLEET ssh 1 'test -x /tmp/relay/run_car.sh' 2>/dev/null || deploy
 N=$(python3 -c "import json; print(len(json.load(open('$SC'))['cars']))")
 OUT="runs/$LABEL"; mkdir -p "$OUT"
-python3 sim/world.py "$SC" --out "$OUT" --seed "${SEED:-1}" > "$OUT/sim.log" 2>&1 &
+python3 sim/world.py "$SC" --out "$OUT" --seed "${SEED:-1}" ${SIM_OPTS:-} > "$OUT/sim.log" 2>&1 &
 SIM=$!
 sleep 0.5
 for i in $(seq 1 "$N"); do
-  $FLEET ssh "$i" "RELAY_OPTS='${RELAY_OPTS:-}' DRIVER_OPTS='${DRIVER_OPTS:-}' MAKER_OPTS='${MAKER_OPTS:-}' TRACE_SECS='$( [ "$i" = "${TRACE_CAR:-0}" ] && echo "${TRACE_SECS:-8}" )' ATTACK_S='$( [ "$i" = "${ATTACK_CAR:-0}" ] && echo "${ATTACK_S:-3}" )' RECORD='$( [ "$i" = "${RECORD_CAR:-0}" ] && echo 1 )' REPLAY_S='$( [ "$i" = "${REPLAY_CAR:-0}" ] && echo "${REPLAY_S:-8}" )' KILL_RELAYD_S='$( [ "$i" = "${KILL_CAR:-0}" ] && echo "${KILL_S:-3}" )' /tmp/relay/run_car.sh $i $MODEL" > "$OUT/car$i.log" 2>&1 &
+  $FLEET ssh "$i" "RELAY_OPTS='${RELAY_OPTS:-}' DRIVER_OPTS='${DRIVER_OPTS:-}' MAKER_OPTS='${MAKER_OPTS:-}' TRACE_SECS='$( [ "$i" = "${TRACE_CAR:-0}" ] && echo "${TRACE_SECS:-8}" )' ATTACK_S='$( [ "$i" = "${ATTACK_CAR:-0}" ] && echo "${ATTACK_S:-3}" )' RECORD='$( [ "$i" = "${RECORD_CAR:-0}" ] && echo 1 )' REPLAY_S='$( [ "$i" = "${REPLAY_CAR:-0}" ] && echo "${REPLAY_S:-8}" )' TAMPER_S='$( [ "$i" = "${TAMPER_CAR:-0}" ] && echo "${TAMPER_S:-3}" )' LIE_S='$( [ "$i" = "${LIE_CAR:-0}" ] && echo "${LIE_S:-3}" )' KILL_RELAYD_S='$( [ "$i" = "${KILL_CAR:-0}" ] && echo "${KILL_S:-3}" )' /tmp/relay/run_car.sh $i $MODEL" > "$OUT/car$i.log" 2>&1 &
 done
 wait $SIM
 wait

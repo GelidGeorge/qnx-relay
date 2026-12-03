@@ -87,6 +87,8 @@ class World:
         self.radio_jitter = radio.get("jitter_ms", 1.0) / 1e3
         self.radio_loss = radio.get("loss", 0.0)
         self.rssi_noise = radio.get("rssi_noise_db", 1.5)
+        # jamming: from_s..to_s, this extra share of frames is lost (1.0 = nothing gets through)
+        self.jam = radio.get("jam")
         # one shared radio channel: frames take airtime, and a busy channel makes the next
         # frame wait (worst case: no priority between frames on the air)
         self.bitrate = radio.get("bitrate_mbps", 6.0) * 1e6
@@ -224,7 +226,10 @@ class World:
             if c is sender:
                 continue
             d = math.hypot(c.x - sender.x, c.y - sender.y)
-            if d <= self.radio_range and self.rng.random() >= self.radio_loss:
+            loss = self.radio_loss
+            if self.jam and self.jam["from_s"] <= self.t < self.jam["to_s"]:
+                loss = 1 - (1 - loss) * (1 - self.jam["loss"])
+            if d <= self.radio_range and self.rng.random() >= loss:
                 rssi = int(round(-40 - 20 * math.log10(max(d, 1.0)) + self.rng.gauss(0, self.rssi_noise)))
                 delay = self.radio_delay + self.rng.uniform(0, self.radio_jitter)
                 yield c, rssi, delay
@@ -260,8 +265,13 @@ def main():
     ap.add_argument("--out")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--join-timeout", type=float, default=120)
+    ap.add_argument("--jam", metavar="LOSS,FROM_S,TO_S",
+                    help="jam the radio: lose this share of frames between these times")
     args = ap.parse_args()
     sc = json.load(open(args.scenario))
+    if args.jam:
+        loss, a, b = (float(x) for x in args.jam.split(","))
+        sc.setdefault("radio", {})["jam"] = {"loss": loss, "from_s": a, "to_s": b}
     name = sc.get("name", os.path.splitext(os.path.basename(args.scenario))[0])
     out = args.out or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "runs",
                                    f"{name}-{time.strftime('%Y%m%d-%H%M%S')}")

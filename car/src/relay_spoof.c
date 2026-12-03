@@ -11,9 +11,21 @@
  *                                warning (its signature is genuine) as if the lead car
  *                                were passing it on, every 100 ms for 2 s.
  *
+ *   relay_spoof -t DELAY_S       TAMPER: after DELAY_S seconds, for 3 s, re-send every
+ *                                genuine message heard at once, with the fields each car
+ *                                fills in on the way changed (gaps, distance along the
+ *                                chain, cars counted), keeping the genuine signatures.
+ *   relay_spoof -l DELAY_S       LIE: a hacked car that HOLDS the fleet key (root on a real
+ *                                car): after DELAY_S seconds, for 2 s, it sends signed
+ *                                "stopped object 15 m ahead of me" warnings through its own
+ *                                relayd, on an empty road. Signing cannot stop this; the
+ *                                cars behind must catch it with their own sensors.
+ *
  * Without the fleet key it cannot sign a new message, so forgeries are dropped by cars
  * running relayd -k. A replayed message carries a valid signature, but the signed send
  * time gives it away as old, so it is dropped too. Without signing, cars brake.
+ * A tampered copy keeps the originator's signature, which does not cover the fields cars
+ * fill in on the way; the hop tag (relayd -k without -O) does, so it is dropped as well.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -24,14 +36,35 @@
 
 #include "carlink.h"
 #include "relay.h"
+#include "relay_api.h"
+
+/* a hacked car with the key: lie through this car's own relayd */
+static int lie(double delay) {
+    relay_t *r = relay_open();
+    if (!r) { perror("relay_spoof: /dev/relay"); return 1; }
+    usleep((useconds_t)(delay * 1e6));
+    struct relay_hazard hz = { .kind = HAZARD_STOPPED_OBJECT, .severity = SEVERITY_DANGER, .gap_dm = 150,
+                               .closing_cms = 2220, .origin_speed_cms = 2220, .lanes_blocked = 1 };
+    unsigned sent = 0;
+    for (int i = 0; i < 20; i++) {
+        if (relay_send_hazard(r, &hz) == 0) sent++;
+        if (sent == 1) printf("relay_spoof: LYING: signed 'stopped object 15 m ahead' warnings from this car\n");
+        usleep(100000);
+    }
+    printf("relay_spoof: lied %u times (signed with the real key)\n", sent);
+    return 0;
+}
 
 int main(int argc, char **argv) {
     const char *record = NULL, *replay = NULL;
+    double tamper = -1;
     int opt;
-    while ((opt = getopt(argc, argv, "w:p:")) != -1) {
+    while ((opt = getopt(argc, argv, "w:p:t:l:")) != -1) {
         if (opt == 'w') record = optarg;
         else if (opt == 'p') replay = optarg;
-        else { fprintf(stderr, "usage: relay_spoof [-w FILE | -p FILE] [DELAY_S]\n"); return 1; }
+        else if (opt == 't') tamper = atof(optarg);
+        else if (opt == 'l') { setvbuf(stdout, NULL, _IOLBF, 0); return lie(atof(optarg)); }
+        else { fprintf(stderr, "usage: relay_spoof [-w FILE | -p FILE | -t DELAY_S | -l DELAY_S] [DELAY_S]\n"); return 1; }
     }
     double delay = optind < argc ? atof(argv[optind]) : 3.0;
     setvbuf(stdout, NULL, _IOLBF, 0);
@@ -49,6 +82,8 @@ int main(int argc, char **argv) {
     int fd = open(CAR_DEV_RADIO, O_RDWR | O_NONBLOCK);
     if (fd == -1) { perror("relay_spoof: /dev/radio"); return 1; }
     uint64_t attack_at = car_now_ns() + (uint64_t)(delay * 1e9);
+    uint64_t tamper_at = tamper >= 0 ? car_now_ns() + (uint64_t)(tamper * 1e9) : 0;
+    unsigned tampered = 0;
     uint32_t lead = 0;
     struct relay_env lead_env;
     static struct car_radio_frame f;
@@ -60,6 +95,18 @@ int main(int argc, char **argv) {
             if (f.len < sizeof e) continue;
             memcpy(&e, f.payload, sizeof e);
             if (e.magic != RELAY_MAGIC) continue;
+            uint64_t tn = car_now_ns();
+            if (tamper_at && tn >= tamper_at && tn < tamper_at + 3000000000ull) {
+                /* same message, same signatures; only the fields cars fill in are changed:
+                 * a beacon "sees nobody behind" (breaks who-is-ahead matching), a hazard
+                 * looks 80 m further away and as if passed on by this lead car */
+                if (e.type == RELAY_T_BEACON) e.gap_behind_dm = RELAY_GAP_NONE, e.gap_ahead_dm = RELAY_GAP_NONE;
+                else { e.hops++; e.chain_dm = 800; e.chain_cars = 0; if (lead) e.sender = lead; }
+                memcpy(f.payload, &e, sizeof e);
+                if (write(fd, f.payload, f.len) > 0 && ++tampered == 1)
+                    printf("relay_spoof: TAMPERING: re-sending genuine messages with changed fields\n");
+                continue;
+            }
             if (e.type == RELAY_T_BEACON && !e.hops) {                 /* who is in front? */
                 uint8_t nahead = f.payload[sizeof e];                 /* relay_beacon.n */
                 if (nahead == 0 && e.gap_behind_dm > 0) { lead = e.origin; lead_env = e; }
@@ -72,6 +119,7 @@ int main(int argc, char **argv) {
         }
         if (n == 0 || (n == -1 && errno != EAGAIN && errno != EINTR)) break;   /* run over */
         uint64_t now = car_now_ns();
+        if (tamper_at) { usleep(1000); continue; }       /* tamperer: react to every frame fast */
         if (!record && !replay && optind >= argc) { usleep(100000); continue; }  /* recorder done */
         if (now >= attack_at && lead && now < attack_at + 2000000000ull && (replay || optind < argc)) {
             uint8_t frame[RELAY_FRAME_MAX];
@@ -105,6 +153,7 @@ int main(int argc, char **argv) {
         }
         usleep(100000);
     }
+    if (tamper_at) printf("relay_spoof: tampered with %u messages\n", tampered);
     if (replay || optind < argc)
         printf("relay_spoof: %s %u warnings (lead car id %08x)\n", replay ? "replayed" : "forged", sent, lead);
     return 0;

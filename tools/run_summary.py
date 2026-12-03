@@ -9,11 +9,13 @@ import glob, json, os, re, statistics, sys
 def row(folder, name):
     s = json.load(open(os.path.join(folder, "summary.json")))
     frames = [json.loads(l) for l in open(os.path.join(folder, "world.jsonl"))][1:]
-    hard = set()
+    hard, stopped = set(), set()
     for f in frames:
         for c in f["cars"]:
             if c["cmd"] < -3 and not c["crashed"]:
                 hard.add(c["id"])
+            if c["v"] < 1.0 and not c["crashed"]:
+                stopped.add(c["id"])
     logs = "".join(open(p).read() for p in glob.glob(os.path.join(folder, "car*.log")))
     num = lambda pat: [int(x) for x in re.findall(pat, logs)]
     send = num(r"safety send worst (\d+) us")
@@ -21,10 +23,11 @@ def row(folder, name):
     ticks = sum(v["ticks"] for v in s["control"].values())
     restarts = len(re.findall(r"relay_guard: relayd died", logs))
     shoulder = len(re.findall(r"steered onto the hard shoulder", logs))
+    caught = len(re.findall(r"SENSE CHECK", logs))
     return [name, os.path.basename(folder), str(len(s["cars_crashed"])), str(len(hard)),
             str(max(send) if send else ""), f"{100 * late / max(ticks, 1):.1f}",
-            str(sum(num(r"bad signatures dropped (\d+)")) + sum(num(r"replays dropped (\d+)"))), str(restarts),
-            str(shoulder)]
+            str(sum(num(r"bad signatures dropped (\d+)")) + sum(num(r"changed on the way dropped (\d+)")) + sum(num(r"replays dropped (\d+)"))), str(restarts),
+            str(shoulder), str(len(stopped)), str(caught)]
 
 
 def table(path):
@@ -35,8 +38,8 @@ def table(path):
             order.append(r[0]); by[r[0]] = []
         by[r[0]].append(r)
     out = ["| Experiment | Runs | Cars crashed (of 8), each run | Cars braking hard | "
-           "Safety send worst (µs, app → radio) | Control deadlines missed | Forged or replayed messages dropped | relayd restarts | Took the shoulder |",
-           "|---|---|---|---|---|---|---|---|---|"]
+           "Safety send worst (µs, app → radio) | Control deadlines missed | Forged, tampered or replayed messages dropped | relayd restarts | Took the shoulder | Cars that stopped | Cars that caught a lie |",
+           "|---|---|---|---|---|---|---|---|---|---|---|"]
     for n in order:
         rs = by[n]
         med = lambda i: statistics.median(float(r[i]) for r in rs if r[i] != "")
@@ -44,7 +47,8 @@ def table(path):
         out.append(f"| {n} | {len(rs)} | {', '.join(r[2] for r in rs)} | {', '.join(r[3] for r in rs)} | "
                    f"{max(int(x) for x in safe) if safe else '-'} | {med(5):.1f}% | "
                    f"{sum(int(r[6]) for r in rs)} | {sum(int(r[7]) for r in rs)} | "
-                   f"{', '.join(r[8] if len(r) > 8 else '0' for r in rs)} |")
+                   f"{', '.join(r[8] if len(r) > 8 else '0' for r in rs)} | "
+                   f"{', '.join(r[9] if len(r) > 9 else '-' for r in rs)} | {', '.join(r[10] if len(r) > 10 else '-' for r in rs)} |")
     return "\n".join(out)
 
 

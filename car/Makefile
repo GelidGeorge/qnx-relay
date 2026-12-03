@@ -27,6 +27,9 @@ $(OUT)/driver: src/driver.c src/chainbreak.c $(HDRS) $(OUT)/librelay.a | $(OUT)
 $(OUT)/relay_selftest: src/relay_selftest.c $(HDRS) $(OUT)/librelay.a | $(OUT)
 	$(CC) $(CFLAGS) -o $@ $< $(OUT)/librelay.a
 
+$(OUT)/relay_spoof: src/relay_spoof.c $(HDRS) $(OUT)/librelay.a | $(OUT)
+	$(CC) $(CFLAGS) -o $@ $< $(OUT)/librelay.a -lm
+
 $(OUT)/maker_a: src/maker_a.c $(HDRS) $(OUT)/librelay.a | $(OUT)
 	$(CC) $(CFLAGS) -o $@ $< $(OUT)/librelay.a -lm
 

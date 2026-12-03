@@ -6,6 +6,7 @@
 #include "chainbreak.h"
 
 #define HAZARD_RESEND_S 0.2
+#define DISTRUST_S      10.0
 
 struct relay_hazard chainbreak_hazard(const struct driving *d, const struct car_sense *s) {
     struct relay_hazard hz = { .origin_lane = s->lane, .origin_westbound = s->westbound };
@@ -47,11 +48,22 @@ int chainbreak_open(struct chainbreak *cb) {
 void chainbreak_update(struct chainbreak *cb, struct driving *d, const struct car_sense *s) {
     double t = s->t_ns / 1e9;
 
+    /* the sense check found the nearest warning false: ignore its sender for a while */
+    if (d->withdrawn) {
+        d->withdrawn = 0;
+        cb->distrusted = cb->warn_origin; cb->distrust_until = t + DISTRUST_S;
+        if (!cb->caught++) { cb->caught_t = t; }
+    }
+
     /* warnings from other cars */
     struct relay_msg m;
     while (relay_recv(cb->rl, &m, 0) >= (ssize_t)sizeof(struct relay_hazard)) {
         struct relay_hazard hz;
         memcpy(&hz, m.payload, sizeof hz);
+        if (cb->distrusted && m.in.env.origin == cb->distrusted && t < cb->distrust_until) {
+            cb->ignored++;
+            continue;
+        }
         if (m.in.where != RELAY_WHERE_AHEAD) {
             /* not known to be in this car's queue: oncoming traffic, or a car not yet
              * located. If it says this car's lane is blocked, slow down to a speed this car
@@ -73,7 +85,11 @@ void chainbreak_update(struct chainbreak *cb, struct driving *d, const struct ca
             cb->first_between = (unsigned)between; cb->first_age_us = m.in.env.age_us;
             cb->first_rx_latency_us = (car_now_ns() - m.in.rx_mono_ns) / 1e3f;
         }
-        if (!s->crashed) driving_warn(d, t, dist, between, hz.lanes_blocked);
+        if (!s->crashed) {
+            double before = d->hazard_odo;
+            driving_warn(d, t, dist, between, hz.lanes_blocked);
+            if (d->hazard_odo != before) cb->warn_origin = m.in.env.origin;
+        }
     }
 
     /* this car's own hazard: warn the cars behind */
@@ -110,6 +126,10 @@ void chainbreak_report(struct chainbreak *cb) {
     if (cb->first_caution_t >= 0)
         printf("chainbreak: hazard in this car's lane, position unknown: caution from t=%.3f s "
                "(%u warnings)\n", cb->first_caution_t, cb->cautioned);
+    if (cb->caught)
+        printf("chainbreak: SENSE CHECK: own lidar saw the warned spot clear at t=%.3f s: warning "
+               "dropped, sender ignored (%u false warnings caught, %u more ignored)\n",
+               cb->caught_t, cb->caught, cb->ignored);
     if (cb->first_t >= 0)
         printf("chainbreak: first warning at t=%.3f s, %u hops, hazard %.1f m ahead, %u cars between, "
                "%.0f us inside cars on the way, picked up %.0f us after radio arrival\n",
@@ -119,7 +139,7 @@ void chainbreak_report(struct chainbreak *cb) {
            "relayd: rx %u dup %u relayed %u, safety send worst %u us, relay worst %u us, beacons %u\n",
            cb->sent, cb->heard, cb->heard_unknown, rs.rx, rs.dup, rs.relayed, rs.safety_tx_worst_us,
            rs.relay_worst_us, rs.tx[RELAY_NORMAL]);
-    printf("chainbreak: relayd mode 0x%x, bad signatures dropped %u, replays dropped %u, "
+    printf("chainbreak: relayd mode 0x%x, bad signatures dropped %u, changed on the way dropped %u, replays dropped %u, "
            "relayed copies too old to send %u, safety sends refused %u, library reconnects %u\n",
-           rs.mode, rs.bad_sig, rs.stale, rs.expired, rs.denied, relay_reconnects(cb->rl));
+           rs.mode, rs.bad_sig, rs.tampered, rs.stale, rs.expired, rs.denied, relay_reconnects(cb->rl));
 }

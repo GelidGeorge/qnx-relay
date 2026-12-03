@@ -10,6 +10,9 @@
  *     (oncoming traffic), makes the car slow to a speed it can stop from within what
  *     its lidar sees.
  *   - Warnings say which lanes are blocked, so the driver is told not to overtake.
+ *   - Sense check (driving.h): a warning the car's own lidar shows to be false is dropped,
+ *     and the car that sent it is ignored for a while (production: reported, so its
+ *     certificate can be revoked).
  *
  * Every car computes its slot the same way (chainbreak_stop_dist), so the cars agree on
  * the queue without talking it over.
@@ -36,6 +39,12 @@ struct chainbreak {
     uint8_t lanes_seen;               /* lanes this car has seen blocked during its hazard */
     double first_caution_t;
     uint32_t cautioned;
+    /* sense check: the car whose warning this car's own lidar proved false is ignored */
+    uint32_t warn_origin;             /* origin of the warning that set the nearest hazard */
+    uint32_t distrusted;              /* 0 = none */
+    double distrust_until, caught_t;
+    float caught_dist;
+    uint32_t caught, ignored;
 };
 
 /* This car's warning: kind, severity and lanes blocked from its own lidar. */

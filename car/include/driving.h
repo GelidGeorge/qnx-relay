@@ -8,6 +8,11 @@
  *   - caution: a hazard blocking this car's lane whose position is unknown (for example
  *     reported by oncoming traffic) slows the car to a speed it can stop from within
  *     what its lidar sees (driving_caution)
+ *   - sense check: a warning is a claim about the road. When this car's own lidar can see
+ *     the claimed spot and sees its lane empty there and well past it for half a second
+ *     (in thick fog it never can, and the warning stands), the claim was
+ *     false (a hacked car lying): the car drops it and drives on (driving_sense_check).
+ *     Only the car's own sensors can withdraw a warning, never another message.
  */
 #ifndef DRIVING_H
 #define DRIVING_H
@@ -26,6 +31,10 @@
 #define CAUTION_HOLD_S     3.0f      /* caution lasts this long after the last warning */
 #define CAUTION_DECEL      3.0f      /* slowing down for caution: firm, not an emergency */
 #define CAUTION_BRAKE      6.0f      /* braking assumed when working out the safe speed */
+#define CHECK_VIEW         0.8f      /* sense check: only trust the lidar within 80% of its range */
+#define CHECK_CLEAR_M      25.0f     /* ... and seeing the lane empty this far past the claimed spot
+                                        (more than any error in where the spot is worked out) */
+#define CHECK_SCANS        10        /* ... for this many scans in a row (0.5 s at 20 Hz) */
 
 struct driving {
     float reaction_s;
@@ -54,6 +63,12 @@ struct driving {
     int no_escape;                    /* experiment: never take the shoulder */
     double caution_until;             /* sim time; caution on while t < this */
     float speed;
+    /* sense check */
+    double hazard_odo;                /* where warnings say the hazard is (odometer m), NAN = none */
+    int clear_scans;                  /* scans in a row that saw that spot clear */
+    double checked_scan_t;
+    int withdrawn;                    /* set when a warning was found false (chainbreak clears it) */
+    int no_check;                     /* experiment: sense check off */
 };
 
 #define SLOT_SPACING_M   3.0f   /* gap to leave to each stopped car ahead */
@@ -64,7 +79,7 @@ static inline void driving_init(struct driving *d, float reaction_s) {
     *d = (struct driving){ .reaction_s = reaction_s, .v0 = -1, .gap = NAN, .prev_gap = NAN,
                            .prev_t = -1, .hazard_since = -1, .warned_at = -1,
                            .last_t = -1, .stop_at = NAN, .car_len = 4.5f, .shoulder = -1,
-                           .caution_until = -1 };
+                           .caution_until = -1, .hazard_odo = NAN };
     for (int i = 0; i < CAR_MAX_LANES; i++) d->lane_near[i] = NAN;
 }
 
@@ -146,6 +161,7 @@ static inline int driving_hazard(const struct driving *d, float v) {
 static inline void driving_warn(struct driving *d, double t, float dist_m, int between, uint8_t lanes_blocked) {
     double stop = d->odo + dist_m - between * (d->car_len + SLOT_SPACING_M) - STOP_MARGIN_M;
     if (isnan(d->stop_at) || stop < d->stop_at) d->stop_at = stop;
+    if (isnan(d->hazard_odo) || d->odo + dist_m < d->hazard_odo) d->hazard_odo = d->odo + dist_m;
     if (d->warned_at < 0) d->warned_at = t;
     d->lanes_blocked |= lanes_blocked;
 }
@@ -161,6 +177,22 @@ static inline float driving_safe_speed(const struct driving *d, float lidar_rang
 static inline void driving_caution(struct driving *d, double t, uint8_t lanes_blocked) {
     d->caution_until = t + CAUTION_HOLD_S;
     d->lanes_blocked |= lanes_blocked;
+}
+
+/* Sense check, once per lidar scan: can this car see the spot a warning says is blocked,
+ * and is its lane clear there? Ten clear scans in a row: the warning was false. Only
+ * while this car's own lidar sees no danger (then it brakes on its own anyway). */
+static inline void driving_sense_check(struct driving *d, float lidar_range_m) {
+    if (d->no_check || isnan(d->hazard_odo) || d->scan_t == d->checked_scan_t) return;
+    d->checked_scan_t = d->scan_t;
+    float ahead = (float)(d->hazard_odo - d->odo);
+    if (ahead < 0) ahead = 0;
+    int visible = ahead + CHECK_CLEAR_M < CHECK_VIEW * lidar_range_m;
+    int clear = isnan(d->gap) || d->gap > ahead + CHECK_CLEAR_M;
+    if (!visible || !clear || d->hazard_since >= 0) { d->clear_scans = 0; return; }
+    if (++d->clear_scans < CHECK_SCANS) return;
+    d->stop_at = NAN; d->hazard_odo = NAN; d->warned_at = -1; d->braking = 0;
+    d->lanes_blocked = 0; d->clear_scans = 0; d->withdrawn = 1;
 }
 
 /* Lanes another lane's traffic must not move into: blocked by a warning, or this car's
@@ -179,6 +211,7 @@ static inline float driving_decide(struct driving *d, double t, float v, int cra
     d->last_t = t;
     if (crashed) return 0;
     if (d->v0 < 0) d->v0 = v;
+    driving_sense_check(d, lidar_range_m);
     int hazard = driving_hazard(d, v);
     if (hazard && d->hazard_since < 0) d->hazard_since = t;
     if (!hazard && !d->braking) d->hazard_since = -1;

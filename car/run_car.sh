@@ -8,6 +8,8 @@
 #              ATTACK_S    if set, this car is hacked: relay_spoof forges warnings after ATTACK_S s
 #              RECORD      if set, relay_spoof records a genuine signed warning to /tmp/relay/recorded.bin
 #              REPLAY_S    if set, relay_spoof replays that recording after REPLAY_S s
+#              TAMPER_S    if set, relay_spoof re-sends genuine messages with changed fields after TAMPER_S s
+#              LIE_S       if set, this car is hacked AND holds the key: signed false warnings after LIE_S s
 #              KILL_RELAYD_S  if set, kill relayd (SIGKILL) after that many seconds (restart test)
 #              TRACE_SECS  if set, record a QNX kernel trace for that many seconds to
 #                          /dev/shmem/relay.kev (tracelogger)
@@ -35,6 +37,8 @@ case "$MODEL" in
     [ -n "${ATTACK_S:-}" ] && ./relay_spoof "$ATTACK_S" &
     [ -n "${RECORD:-}" ] && ./relay_spoof -w /tmp/relay/recorded.bin &
     [ -n "${REPLAY_S:-}" ] && ./relay_spoof -p /tmp/relay/recorded.bin "$REPLAY_S" &
+    [ -n "${TAMPER_S:-}" ] && ./relay_spoof -t "$TAMPER_S" &
+    [ -n "${LIE_S:-}" ] && ./relay_spoof -l "$LIE_S" &
     [ -n "${KILL_RELAYD_S:-}" ] && (sleep "$KILL_RELAYD_S"; slay -s KILL -f relayd) &
     ./driver -m "${MODEL%+relay}" -r ${DRIVER_OPTS:-}
     sleep 1; slay -f maker_a >/dev/null 2>&1 ;;

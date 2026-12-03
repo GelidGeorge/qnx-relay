@@ -12,12 +12,16 @@
  *                   call, so it runs at the writing app's priority (QNX message passing
  *                   gives the server thread the client's priority).
  *
- * Usage: relayd [-r ROTATE_S] [-b BULK_PER_S] [-k KEYFILE] [-I] [-n] [-v]
+ * Usage: relayd [-r ROTATE_S] [-b BULK_PER_S] [-k KEYFILE] [-O] [-I] [-n] [-v]
  *   -k KEYFILE  sign every message (HMAC-SHA256, 8-byte tag) and drop unsigned or wrongly
  *               signed ones. The originator signs the parts relays never change, including
  *               its send time, and relays forward the tag. Signed messages older than
  *               FRESH_MS are dropped, so a recorded warning cannot be replayed later.
+ *               Each car that transmits a copy also adds a hop tag over the whole frame,
+ *               so the fields it fills in on the way (its id, lidar gaps, speed, the
+ *               distance along the chain) cannot be changed by anyone without the key.
  *               (Production would use per-vehicle certificates, IEEE 1609.2.)
+ *   -O          EXPERIMENT: originator's tag only, no hop tag (how Relay signed before).
  *
  * Who may send what (checked on every write to /dev/relay):
  *   - safety types (0x0000-0x00FF) only with RELAY_SAFETY, and RELAY_SAFETY only for them;
@@ -165,6 +169,17 @@ static void make_tag(const struct relay_env *e, const void *payload, uint8_t tag
     memcpy(tag, md, RELAY_TAG_LEN);
 }
 
+/* Hop tag: the transmitting car's signature over everything before it in the frame. */
+static void make_hop_tag(const uint8_t *frame, size_t n, uint8_t tag[RELAY_TAG_LEN]) {
+    uint8_t buf[3 + RELAY_FRAME_MAX], md[EVP_MAX_MD_SIZE];
+    unsigned mdlen = 0;
+    memcpy(buf, "hop", 3);                              /* never equal to an origin tag */
+    memcpy(buf + 3, frame, n);
+    HMAC(EVP_sha256(), key, (int)keylen, buf, 3 + n, md, &mdlen);
+    memcpy(tag, md, RELAY_TAG_LEN);
+}
+static int hop_tags(void) { return keylen && !(mode & RELAY_MODE_ORIGIN_ONLY); }
+
 /* Stamp this car's live data into the envelope and write it to the radio. Caller holds mu.
  * `tag`: the originator's signature to forward (relayed copies), or NULL to sign now. */
 static void transmit_tagged(struct relay_env *e, const void *payload, const uint8_t *tag) {
@@ -175,6 +190,7 @@ static void transmit_tagged(struct relay_env *e, const void *payload, const uint
     e->speed_cms = (uint16_t)fminf(my_speed * 100.0f, 65535);
     size_t n = sizeof *e + e->len;
     if (keylen) e->flags |= RELAY_ENV_SIGNED;
+    if (hop_tags()) e->flags |= RELAY_ENV_HOPSIG; else e->flags &= (uint8_t)~RELAY_ENV_HOPSIG;
     memcpy(frame, e, sizeof *e);
     memcpy(frame + sizeof *e, payload, e->len);
     if (!tag) {                       /* first time on air: stamp the send time now, not when */
@@ -185,6 +201,7 @@ static void transmit_tagged(struct relay_env *e, const void *payload, const uint
         if (tag) memcpy(frame + n, tag, RELAY_TAG_LEN);
         else make_tag(e, payload, frame + n);
         n += RELAY_TAG_LEN;
+        if (hop_tags()) { make_hop_tag(frame, n, frame + n); n += RELAY_TAG_LEN; }
     }
     if (write(radio_fd, frame, n) > 0 && e->urgency < RELAY_NURGENCY)
         st.tx[e->urgency]++;
@@ -400,6 +417,16 @@ static void *rx_thread(void *arg) {
                 st.bad_sig++; pthread_mutex_unlock(&mu); continue;
             }
             tag = payload + e.len;
+            if (hop_tags()) {                            /* changed on the way? */
+                size_t at = sizeof e + e.len + RELAY_TAG_LEN;
+                if (!(e.flags & RELAY_ENV_HOPSIG) || at + RELAY_TAG_LEN > f.len) {
+                    st.tampered++; pthread_mutex_unlock(&mu); continue;
+                }
+                make_hop_tag(f.payload, at, want);
+                if (memcmp(want, f.payload + at, RELAY_TAG_LEN) != 0) {
+                    st.tampered++; pthread_mutex_unlock(&mu); continue;
+                }
+            }
             make_tag(&e, payload, want);
             if (memcmp(want, tag, RELAY_TAG_LEN) != 0) { st.bad_sig++; pthread_mutex_unlock(&mu); continue; }
             uint32_t t_now = net_now_ms();               /* genuine but old: a replay */
@@ -409,7 +436,13 @@ static void *rx_thread(void *arg) {
         }
         if (e.sender == my_id || e.origin == my_id) { pthread_mutex_unlock(&mu); continue; }
 
+        struct dup *d = dup_slot(e.origin, e.msg_id);
+        int fresh_dup = d->origin == e.origin && d->msg_id == e.msg_id && (int64_t)(now - d->t) < (int64_t)DUP_KEEP_NS;
         if (e.type == RELAY_T_BEACON) {
+            /* beacons are never relayed: a second copy, or one claiming to be relayed, was
+             * re-sent by someone else (from elsewhere, with a different signal strength) */
+            if (fresh_dup || e.hops || e.sender != e.origin) { st.dup++; pthread_mutex_unlock(&mu); continue; }
+            *d = (struct dup){ e.origin, e.msg_id, now, RELAY_WHERE_UNKNOWN };
             struct neigh *nb = neigh_find(e.sender, 1);
             nb->seen_ns = now;
             nb->gap_ahead = from_dm(e.gap_ahead_dm);
@@ -425,8 +458,6 @@ static void *rx_thread(void *arg) {
         struct relay_in in = { .env = e, .rssi_dbm = f.rssi_dbm, .rx_mono_ns = f.rx_mono_ns };
         locate(&e, &in);
         int wake = 0;
-        struct dup *d = dup_slot(e.origin, e.msg_id);
-        int fresh_dup = d->origin == e.origin && d->msg_id == e.msg_id && (int64_t)(now - d->t) < (int64_t)DUP_KEEP_NS;
         if (e.type == RELAY_T_BEACON) {
             wake = deliver(&in, payload);                 /* only to apps that asked for beacons */
         } else if (fresh_dup) {
@@ -485,9 +516,9 @@ static void *sense_thread(void *arg) {
             pthread_mutex_lock(&mu);
             printf("relayd: run over. rx %u (bad %u), duplicates dropped %u, delivered %u, relayed %u, "
                    "sent safety %u normal %u bulk %u, safety send worst %u us, relay worst %u us, "
-                   "id rotations %u, bad signatures %u, replays %u, expired before relaying %u, safety refused %u, mode 0x%x\n", st.rx, st.rx_bad, st.dup,
+                   "id rotations %u, bad signatures %u, changed on the way %u, replays %u, expired before relaying %u, safety refused %u, mode 0x%x\n", st.rx, st.rx_bad, st.dup,
                    st.delivered, st.relayed, st.tx[0], st.tx[1], st.tx[2], st.safety_tx_worst_us, st.relay_worst_us,
-                   st.id_rotations, st.bad_sig, st.stale, st.expired, st.denied, mode);
+                   st.id_rotations, st.bad_sig, st.tampered, st.stale, st.expired, st.denied, mode);
             fflush(stdout);
             pthread_mutex_unlock(&mu);
             sleep(1);                                    /* let apps read final stats */
@@ -687,12 +718,13 @@ static void start_thread(void *(*fn)(void *), int prio, const char *name) {
 
 int main(int argc, char **argv) {
     int opt;
-    while ((opt = getopt(argc, argv, "r:b:k:Inv")) != -1) {
+    while ((opt = getopt(argc, argv, "r:b:k:IOnv")) != -1) {
         if (opt == 'r') rotate_s = atoi(optarg);
         else if (opt == 'b') { bulk_per_s = atoi(optarg); if (bulk_per_s < 1) bulk_per_s = 1; }
         else if (opt == 'v') verbose = 1;
         else if (opt == 'I') mode |= RELAY_MODE_NO_INHERIT;
         else if (opt == 'n') mode |= RELAY_MODE_ONE_QUEUE;
+        else if (opt == 'O') mode |= RELAY_MODE_ORIGIN_ONLY;
         else if (opt == 'k') {
             FILE *kf = fopen(optarg, "rb");
             if (!kf || (keylen = (unsigned)fread(key, 1, sizeof key, kf)) < 16) {
@@ -701,7 +733,7 @@ int main(int argc, char **argv) {
             fclose(kf);
             mode |= RELAY_MODE_SIGNED;
         }
-        else { fprintf(stderr, "usage: relayd [-r ROTATE_S] [-b BULK_PER_S] [-k KEYFILE] [-I] [-n] [-v]\n"); return 1; }
+        else { fprintf(stderr, "usage: relayd [-r ROTATE_S] [-b BULK_PER_S] [-k KEYFILE] [-O] [-I] [-n] [-v]\n"); return 1; }
     }
     /* the dispatch thread's own (base) priority: low, so it only runs high when a
      * high-priority app is waiting on it (priority inheritance) */
@@ -745,7 +777,7 @@ int main(int argc, char **argv) {
     start_thread(sense_thread, 25, "relay-sense");
     start_thread(tx_thread, 15, "relay-txq");
     printf("relayd: %s up, id %08x (rotates every %d s)%s%s%s\n", RELAY_DEV, my_id, rotate_s,
-           keylen ? ", signing on" : "", mode & RELAY_MODE_NO_INHERIT ? ", EXPERIMENT: priority inheritance OFF" : "",
+           keylen ? (mode & RELAY_MODE_ORIGIN_ONLY ? ", signing on (EXPERIMENT: originator tag only)" : ", signing on (originator + hop tags)") : "", mode & RELAY_MODE_NO_INHERIT ? ", EXPERIMENT: priority inheritance OFF" : "",
            mode & RELAY_MODE_ONE_QUEUE ? ", EXPERIMENT: one queue" : "");
     fflush(stdout);
 
