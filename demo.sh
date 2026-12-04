@@ -25,6 +25,7 @@ serve() {   # $1 $2: world.jsonl paths relative to the repo; $3 $4: optional lab
   [ -n "${3:-}" ] && extra="&la=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "$3")&lb=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "$4")"
   echo
   echo "Replay: http://127.0.0.1:$PORT/viz/index.html?a=../$1&b=../$2$extra"
+  echo "In 3D:  http://127.0.0.1:$PORT/viz/3d.html?a=../$1&b=../$2$extra"
   echo "(Ctrl-C to stop the web server)"
   exec python3 -m http.server "$PORT" --bind 127.0.0.1
 }

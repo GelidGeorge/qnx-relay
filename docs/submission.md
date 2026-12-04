@@ -13,7 +13,7 @@ page; no music or royalty-free music you have rights to; voice-over in your own 
 
 | Time | On screen | Voice-over |
 |---|---|---|
-| 0:00–0:12 | Replay page, top panel only ("Without Relay"), fog on, press Play: cars pile into the truck one after another | "Dense fog. Eight cars at 80 kilometres an hour. One stalled truck. Every winter, this is how pile-ups happen on north Indian expressways." |
+| 0:00–0:12 | 3D replay (`viz/3d.html`, `./demo.sh replay` prints the link), "Without Relay" view only, chase camera behind car 5, fog on, press Play: the truck appears out of the fog too late and the cars pile in | "Dense fog. Eight cars at 80 kilometres an hour. One stalled truck. Every winter, this is how pile-ups happen on north Indian expressways." |
 | 0:12–0:30 | Same panel, pause on 8 of 8 crashed; then a title card: "A warning that arrives late saves nobody." | "India has proposed making car-to-car radios mandatory in new vehicles. But a radio is only half the answer. In a real car, the software that sends a warning shares the computer with maps, music and every car maker's own apps. If the warning is late, it is useless. That is a real-time problem." |
 | 0:30–0:55 | Editor: `car/include/relay_api.h` snippet (relay_open / relay_send / relay_recv), then `docs/relay-developer-guide.md` registry table | "So I built Relay: an open car-to-car communication layer for QNX. Any car maker's app opens /dev/relay, sends and receives messages, and Relay passes them car to car, signs them, and tells each car where the sender is, without GPS." |
 | 0:55–1:10 | Simple diagram: two cars, front lidar of car 2 and rear lidar of car 1 measuring the same gap | "Each car beacons the gap it measures ahead and behind. The car in front sees the same gap with its rear lidar that I see with my front lidar. Matching those numbers tells every car exactly who is ahead, and how far, down the whole line." |
@@ -24,7 +24,9 @@ page; no music or royalty-free music you have rights to; voice-over in your own 
 
 Recording tips: keep the Mac otherwise idle; run `./demo.sh` once beforehand so the
 image and builds are warm; record the replay at 1440 px wide or more; use 0.5× playback
-for the warning ripple.
+for the warning ripple. In the 3D view, keys C / D / O switch chase, driver's seat and
+overview, 1–8 pick the car to follow, F toggles fog; add `&t=SECONDS&car=N&cam=drone`
+to the URL to open on a given moment.
 
 ## Devpost description (paste and adjust)
 

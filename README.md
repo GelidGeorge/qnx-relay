@@ -142,7 +142,11 @@ cars never receive their true positions.
 ./demo.sh replay        # then open the printed URL
 ```
 
-The bundled recordings replay top-down: without Relay above, with Relay below, synced in time.
+The bundled recordings replay top-down (without Relay above, with Relay below, synced in time)
+and in 3D (`viz/3d.html`, the "3D view" link): a chase camera, the driver's seat or an
+overview, with fog limited to what each car's lidar can see and Relay's warnings glowing
+through it. The 3D view says, for the car you follow, whether it is braking for something
+it can see or for danger hidden in the fog that Relay warned it about.
 
 ### Run it on QNX
 
@@ -212,7 +216,8 @@ On a car: `/tmp/relay/relay_selftest -r` tests the library, including restart.
   exchange, what an attacker can and can't do.
 - `sim/`: world simulator and scenarios (standard-library Python).
 - `fleet/`: run N QNX cars (`fleet.sh`), run a scenario (`run.sh`), all experiments (`experiments.sh`).
-- `viz/`: replay page (one HTML file, no libraries) and sample recordings.
+- `viz/`: replay pages, top-down (`index.html`) and 3D (`3d.html`, plain WebGL 2), no
+  libraries, and sample recordings.
 - `tools/`: kernel-trace report, run summaries.
 - `env/`: SDP container, image build, QEMU build.
 - `codelab/safety-bus/`: the code for the second codelab (a 120-line version of relayd).

@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relay · 3D replay</title>
+<style>
+  :root {
+    --bg: #0d1014; --panel: #151a21; --line: #262e39; --text: #e6e9ee; --muted: #8b95a5;
+    --hazard: #ffb020; --crash: #ff453a; --safety: #ff5a4f; --ok: #34c759;
+    --font: ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 var(--font); }
+  header { display: flex; align-items: baseline; gap: 16px; padding: 14px 20px 8px; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0; font-weight: 650; }
+  header .sub { color: var(--muted); flex: 1; min-width: 280px; }
+  header a { color: #9fc3ff; text-decoration: none; white-space: nowrap; }
+  main { padding: 0 20px 20px; display: grid; gap: 12px; }
+  .views { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 12px; }
+  .view { position: relative; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #000; }
+  .view canvas { display: block; width: 100%; height: 100%; }
+  .hud { position: absolute; pointer-events: none; }
+  .hud.top { top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+             background: linear-gradient(rgba(10,13,17,.78), rgba(10,13,17,0)); }
+  .hud.top .title { font-weight: 650; text-shadow: 0 1px 2px #000; }
+  .badge { margin-left: auto; font: 600 13px var(--font); padding: 3px 10px; border-radius: 999px; background: rgba(34,42,52,.9); white-space: nowrap; }
+  .badge.bad { background: rgba(120,25,20,.85); color: #ffc2bc; }
+  .badge.good { background: rgba(20,90,40,.85); color: #b8f5c8; }
+  .hud.follow { left: 10px; bottom: 10px; max-width: 52%; padding: 8px 11px; border-radius: 8px;
+                background: rgba(13,16,20,.8); border: 1px solid rgba(255,255,255,.08); font-size: 13px; }
+  .hud.follow .big { font: 700 20px var(--mono); }
+  .hud.follow .st { margin-top: 2px; }
+  .st.warn { color: var(--hazard); } .st.crash { color: #ff8a80; } .st.ok { color: #7be09a; } .st.dim { color: var(--muted); }
+  .hud.events { right: 10px; bottom: 10px; max-width: 40%; font: 12px/1.55 var(--mono); text-align: right;
+                text-shadow: 0 1px 2px #000, 0 0 6px #000; }
+  .hud.events .crash { color: #ff8a80; } .hud.events .warn { color: #ffc9a8; } .hud.events .ok { color: #7be09a; }
+  .hud.events .t { color: var(--muted); }
+  .labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .lbl { position: absolute; transform: translate(-50%, -100%); font: 600 11px var(--mono); white-space: nowrap;
+         padding: 1px 5px; border-radius: 4px; background: rgba(13,16,20,.72); color: var(--text); }
+  .lbl.me { background: rgba(60,120,200,.85); }
+  .lbl.crash { background: rgba(140,25,20,.9); color: #ffd7d2; }
+  .lbl.obs { background: rgba(120,70,30,.85); }
+  .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--panel);
+              border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+  button, select { font: 600 13px var(--font); color: var(--text); background: #222a34; border: 1px solid var(--line);
+                   border-radius: 7px; padding: 6px 12px; cursor: pointer; }
+  button:hover { background: #2a3440; }
+  button.on { background: #2d3b4d; border-color: #4a6382; }
+  .seg { display: inline-flex; } .seg button { border-radius: 0; margin-left: -1px; }
+  .seg button:first-child { border-radius: 7px 0 0 7px; } .seg button:last-child { border-radius: 0 7px 7px 0; }
+  input[type=range] { flex: 1; min-width: 180px; accent-color: #9fb4cc; }
+  .time { font: 600 15px var(--mono); min-width: 80px; text-align: right; }
+  label.tog { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; user-select: none; }
+  .legend { color: var(--muted); font-size: 12.5px; display: flex; gap: 16px; flex-wrap: wrap; }
+  .drop { border: 1px dashed var(--line); border-radius: 10px; padding: 18px; color: var(--muted); text-align: center; }
+  .drop code { font-family: var(--mono); color: var(--text); }
+  .err { color: #ff8a80; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Relay · ChainBreak in 3D</h1>
+  <span class="sub" id="scenario-desc">Recorded runs: each car is a QNX 8.0 computer; the world is simulated.</span>
+  <a id="to2d" href="index.html">Top-down view →</a>
+</header>
+<main>
+  <div class="views" id="views"></div>
+  <div class="drop" id="drop" hidden>
+    Drop one or two <code>world.jsonl</code> files here (from <code>runs/&lt;name&gt;/</code>), or open
+    <code>viz/3d.html?a=../runs/A/world.jsonl&amp;b=../runs/B/world.jsonl</code> through <code>viz/serve.sh</code>.
+  </div>
+  <div class="controls">
+    <button id="play" title="Space">Play</button>
+    <button id="restart" title="Home">⟲</button>
+    <input id="scrub" type="range" min="0" max="1000" value="0" step="1">
+    <span class="time" id="time">0.00 s</span>
+    <select id="speed" title="Playback speed">
+      <option value="0.25">0.25×</option><option value="0.5">0.5×</option>
+      <option value="1" selected>1×</option><option value="2">2×</option>
+    </select>
+    <span class="seg" id="cams">
+      <button data-cam="chase" title="C">Chase</button><button data-cam="driver" title="D">Driver's seat</button><button data-cam="drone" title="O">Overview</button>
+    </span>
+    <label class="tog">follow <select id="car" title="Keys 1–9"></select></label>
+    <label class="tog"><input type="checkbox" id="fog" checked> fog</label>
+  </div>
+  <div class="legend">
+    <span><b style="color:var(--safety)">◯</b> Relay safety message (glows through the fog)</span>
+    <span><b style="color:#ff3b30">▮</b> brake lights</span>
+    <span><b style="color:var(--hazard)">▮</b> hazard lights: braking for a hazard</span>
+    <span><b style="color:var(--crash)">●</b> crashed</span>
+    <span>Fog: in the chase and driver views you see what the car's lidar sees (about 35 m); in the overview, clear patches are each car's lidar range.</span>
+  </div>
+</main>
+<script src="replay.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+
+/* ---------- small matrix library (column-major, like WebGL) ---------- */
+const M4 = {
+  persp(fovy, aspect, n, f) {
+    const t = 1 / Math.tan(fovy / 2);
+    return new Float32Array([t / aspect, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0]);
+  },
+  lookAt(e, a, up) {
+    let z = norm([e[0] - a[0], e[1] - a[1], e[2] - a[2]]), x = norm(cross(up, z)), y = cross(z, x);
+    return new Float32Array([x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0,
+      -dot(x, e), -dot(y, e), -dot(z, e), 1]);
+  },
+  mul(a, b) {
+    const o = new Float32Array(16);
+    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+      let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s;
+    }
+    return o;
+  },
+  // translate · rotate about the vertical axis · scale
+  model(x, y, z, yaw, sx, sy, sz, o) {
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    o[0] = c * sx; o[1] = 0; o[2] = -s * sx; o[3] = 0;
+    o[4] = 0; o[5] = sy; o[6] = 0; o[7] = 0;
+    o[8] = s * sz; o[9] = 0; o[10] = c * sz; o[11] = 0;
+    o[12] = x; o[13] = y; o[14] = z; o[15] = 1;
+    return o;
+  },
+};
+function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+function norm(a) { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+
+/* ---------- shaders ----------
+ * World axes: X = along the road (the simulator's x), Y = up, Z = the simulator's -y (to
+ * the right of eastbound traffic). Fog mode 1: fog by distance from the camera (what a
+ * driver sees). Mode 2: clear patches around each car (its lidar range), for the overview.
+ * Lights and radio rings are "emissive": they glow through fog. */
+const VS = `#version 300 es
+in vec3 p; in vec3 n;
+uniform mat4 vp, m;
+out vec3 wp; out vec3 wn; out vec2 lp;
+void main() { vec4 w = m * vec4(p, 1.0); wp = w.xyz; wn = mat3(m) * n; lp = p.xz; gl_Position = vp * w; }`;
+const FS = `#version 300 es
+precision highp float;
+in vec3 wp; in vec3 wn; in vec2 lp;
+uniform vec3 col, eye, fogCol;
+uniform float emis, alpha, fogDen, clearR, inner, fogFloor;
+uniform int fogMode, nCars;
+uniform vec2 cars[16];
+out vec4 o;
+void main() {
+  if (inner >= 0.0) { float r = length(lp); if (r < inner || r > 1.0) discard; }
+  float dif = max(dot(normalize(wn), normalize(vec3(-0.35, 1.0, 0.45))), 0.0);
+  vec3 c = mix(col * (0.4 + 0.6 * dif), col, emis);
+  float f = 1.0;
+  if (fogMode == 1) { float d = distance(wp, eye); f = exp(-pow(d * fogDen, 2.0)); }
+  if (fogMode == 2) {
+    float d = 1e5;
+    for (int i = 0; i < 16; i++) { if (i >= nCars) break; d = min(d, distance(wp.xz, cars[i])); }
+    d = max(d - clearR, 0.0); f = max(exp(-pow(d * fogDen, 2.0)), fogFloor);
+  }
+  f = mix(f, pow(f, 0.3), emis);
+  o = vec4(mix(fogCol, c, f), alpha);
+}`;
+
+/* ---------- colours ---------- */
+const COL = {
+  ground: hex("#1a201c"), road: hex("#30343a"), shoulder: hex("#24272c"), line: hex("#c9ced6"),
+  body: hex("#b9c3ce"), me: hex("#e9eef4"), crashed: hex("#5a1f1c"), glass: hex("#1c242d"),
+  wheel: hex("#0e0f11"), tail: hex("#7a120d"), brake: hex("#ff2a1a"), head: hex("#fff2cc"),
+  hazard: hex("#ffa21a"), truck: hex("#c8783c"), wreck: hex("#6e4a3a"), debris: hex("#8b8f96"),
+  post: hex("#d8dade"), reflector: hex("#ffb347"), safety: hex("#ff4a3d"), crashGlow: hex("#ff2d20"),
+  meMark: hex("#4ea3ff"), sky: hex("#121820"), fog: hex("#8e979f"),
+};
+
+/* ---------- one view: a WebGL canvas showing one run ---------- */
+class View {
+  constructor(run, holder) {
+    this.run = run;
+    const el = document.createElement("section");
+    el.className = "view";
+    el.innerHTML = `<canvas></canvas><div class="labels"></div>
+      <div class="hud top"><span class="title"></span><span class="badge"></span></div>
+      <div class="hud follow"></div><div class="hud events"></div>`;
+    holder.appendChild(el);
+    this.el = el;
+    this.cv = el.querySelector("canvas");
+    this.labelsEl = el.querySelector(".labels");
+    this.badge = el.querySelector(".badge");
+    this.follow = el.querySelector(".follow");
+    this.eventsEl = el.querySelector(".events");
+    el.querySelector(".title").textContent = run.label;
+    this.labels = [];
+    const gl = this.gl = this.cv.getContext("webgl2", { antialias: true });
+    if (!gl) { el.innerHTML = `<p class="err" style="padding:20px">This browser has no WebGL 2.</p>`; this.dead = true; return; }
+    const sh = (type, src) => {
+      const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+      return s;
+    };
+    const pr = this.prog = gl.createProgram();
+    gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS));
+    gl.bindAttribLocation(pr, 0, "p"); gl.bindAttribLocation(pr, 1, "n");
+    gl.linkProgram(pr);
+    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
+    gl.useProgram(pr);
+    this.u = {};
+    for (const k of ["vp", "m", "col", "eye", "fogCol", "emis", "alpha", "fogDen", "clearR", "inner", "fogFloor", "fogMode", "nCars", "cars"])
+      this.u[k] = gl.getUniformLocation(pr, k);
+    this.cube = this.mesh(...cubeMesh());
+    this.disc = this.mesh(...discMesh(48));
+    this.mm = new Float32Array(16);
+    gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    this.buildRoad();
+  }
+  mesh(pos, nrm, idx) {
+    const gl = this.gl, vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    for (const [loc, data] of [[0, pos], [1, nrm]]) {
+      const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0);
+    }
+    const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idx), gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+    return { vao, count: idx.length };
+  }
+  // the static scene: road surface, lane lines, roadside posts (positions only; drawn each frame)
+  buildRoad() {
+    const run = this.run, h = run.head, lanes = h.lanes || [0, 3.5];
+    let lo = Infinity, hi = -Infinity;
+    for (const f of run.frames) for (const c of f.cars) { lo = Math.min(lo, c.x); hi = Math.max(hi, c.x); }
+    lo -= 200; hi += 300;
+    const shoulder = h.shoulder_lane ?? -1, W = 3.5, r = this.road = { lo, hi, boxes: [] };
+    const box = (x, y, z, lx, ly, lz, col, emis = 0) => r.boxes.push([x, y, z, lx, ly, lz, col, emis]);
+    const mid = (lo + hi) / 2, len = hi - lo;
+    box(mid, -0.06, 0, len + 3000, 0.1, 800, COL.ground);
+    lanes.forEach((ly, i) => box(mid, -0.01 + (i === shoulder ? 0 : 0.003), -ly, len, 0.02, W, i === shoulder ? COL.shoulder : COL.road));
+    const order = lanes.map((y, i) => i).sort((a, b) => lanes[a] - lanes[b]);
+    const yLo = Math.min(...lanes) - W / 2, yHi = Math.max(...lanes) + W / 2;
+    box(mid, 0.006, -(yLo + 0.12), len, 0.01, 0.15, COL.line);
+    box(mid, 0.006, -(yHi - 0.12), len, 0.01, 0.15, COL.line);
+    for (let k = 0; k + 1 < order.length; k++) {
+      const a = order[k], b = order[k + 1], yl = (lanes[a] + lanes[b]) / 2;
+      if (a === shoulder || b === shoulder) box(mid, 0.007, -yl, len, 0.01, 0.15, COL.line);
+      else for (let x = Math.ceil(lo / 9) * 9; x < hi; x += 9) box(x, 0.007, -yl, 3, 0.01, 0.13, COL.line);
+    }
+    for (let x = Math.ceil(lo / 25) * 25; x < hi; x += 25) for (const y of [yLo - 1.3, yHi + 1.3]) {
+      box(x, 0.55, -y, 0.12, 1.1, 0.12, COL.post);
+      box(x, 0.95, -y, 0.14, 0.16, 0.14, COL.reflector, 0.8);
+    }
+  }
+  draw(mesh, x, y, z, yaw, sx, sy, sz, col, emis = 0, alpha = 1, inner = -1) {
+    const gl = this.gl, u = this.u;
+    gl.uniformMatrix4fv(u.m, false, M4.model(x, y, z, yaw, sx, sy, sz, this.mm));
+    gl.uniform3fv(u.col, col); gl.uniform1f(u.emis, emis); gl.uniform1f(u.alpha, alpha); gl.uniform1f(u.inner, inner);
+    gl.bindVertexArray(mesh.vao);
+    gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+  }
+  render(t, cam, followId, fogOn) {
+    if (this.dead) return;
+    const gl = this.gl, u = this.u, run = this.run, h = run.head, cv = this.cv;
+    const dpr = window.devicePixelRatio || 1, Wd = cv.clientWidth, Ht = cv.clientHeight;
+    if (cv.width !== Math.round(Wd * dpr) || cv.height !== Math.round(Ht * dpr)) { cv.width = Math.round(Wd * dpr); cv.height = Math.round(Ht * dpr); }
+    gl.viewport(0, 0, cv.width, cv.height);
+    const f = frameAt(run, Math.min(t, run.duration));
+    const L = h.car_length || 4.5, CW = h.car_width || 1.8, lidar = h.lidar_range || 35;
+    const fa = run.frames[f.idx], fb = run.frames[Math.min(f.idx + 1, run.frames.length - 1)];
+    run._yaw = run._yaw || {};
+    for (const [j, c] of f.cars.entries()) {                     // heading from the motion between frames
+      const a = fa.cars[j], b = fb.cars[j], dx = b.x - a.x, dy = b.y - a.y;
+      if (Math.hypot(dx, dy) > 0.02 && !c.crashed) run._yaw[c.id] = Math.atan2(dy, dx);
+      c.yaw = run._yaw[c.id] ?? (c.dir < 0 ? Math.PI : 0);
+      if (c.dir < 0 && Math.abs(c.yaw) < Math.PI / 2) c.yaw = Math.PI;
+    }
+    const me = f.cars.find(c => c.id === followId) || f.cars[0];
+    // camera
+    const hd = me.dir < 0 ? -1 : 1, mx = me.x, mz = -me.y;
+    let eye, at, fov = 55, fogMode = fogOn ? 1 : 0;
+    if (cam === "driver") { eye = [mx + hd * 0.3, 1.25, mz]; at = [mx + hd * 60, 1.0, mz]; fov = 62; }
+    else if (cam === "drone") {
+      const r = this.road, xs = f.cars.map(c => c.x).concat(f.obstacles.map(o => o.x));
+      const v = h.scenario.view_m, a0 = v ? v[0] : Math.min(...xs) - 20, a1 = v ? v[1] : Math.max(...xs) + 20;
+      const cx = (a0 + a1) / 2, span = Math.max(80, a1 - a0);
+      eye = [cx - span * 0.12, span * 0.26, span * 0.4]; at = [cx + span * 0.02, 0, 0]; fov = 50;
+      fogMode = fogOn ? 2 : 0;
+    } else { eye = [mx - hd * 13, 4.6, mz + 0.0]; at = [mx + hd * 22, 0.6, mz]; }
+    const proj = M4.persp(fov * Math.PI / 180, Wd / Math.max(1, Ht), 0.1, 3000);
+    const vp = M4.mul(proj, M4.lookAt(eye, at, [0, 1, 0]));
+    const sky = fogOn ? COL.fog : COL.sky;
+    gl.clearColor(sky[0], sky[1], sky[2], 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.useProgram(this.prog);
+    gl.uniformMatrix4fv(u.vp, false, vp);
+    gl.uniform3fv(u.eye, eye); gl.uniform3fv(u.fogCol, COL.fog); gl.uniform1i(u.fogMode, fogMode);
+    // chase/driver: about 15% contrast left at the lidar range plus the camera's distance behind the car
+    const seeTo = lidar + (cam === "driver" ? 0 : 13);
+    gl.uniform1f(u.fogDen, fogMode === 1 ? 1.38 / seeTo : 1.6 / (lidar * 0.6));
+    gl.uniform1f(u.clearR, lidar * 0.4); gl.uniform1f(u.fogFloor, 0.28);
+    const cars = new Float32Array(32); f.cars.slice(0, 16).forEach((c, i) => { cars[i * 2] = c.x; cars[i * 2 + 1] = -c.y; });
+    gl.uniform1i(u.nCars, Math.min(16, f.cars.length)); gl.uniform2fv(u.cars, cars);
+
+    // opaque: road, obstacles, cars
+    for (const b of this.road.boxes) this.draw(this.cube, b[0], b[1], b[2], 0, b[3], b[4], b[5], b[6], b[7]);
+    const blink = Math.floor(t * 2.5) % 2 === 0, glows = [];
+    for (const o of f.obstacles) {
+      const id = String(o.id), tall = /truck/.test(id) ? 3.4 : /debris/.test(id) ? 0.4 : 1.4;
+      const col = /truck/.test(id) ? COL.truck : /debris/.test(id) ? COL.debris : COL.wreck;
+      this.draw(this.cube, o.x, tall / 2 + 0.05, -o.y, 0, o.l, tall, o.w, col);
+      if (/truck/.test(id) && blink) for (const s of [-1, 1])     // stalled truck's hazard lights
+        this.draw(this.cube, o.x - o.l / 2 - 0.02, 0.9, -o.y + s * (o.w / 2 - 0.2), 0, 0.06, 0.18, 0.3, COL.hazard, 1);
+    }
+    for (const c of f.cars) {
+      const isMe = c.id === me.id && cam !== "driver";
+      const braking = !c.crashed && c.cmd < -1.5 && c.v > 0.1;
+      const yaw = c.yaw + (c.crashed ? 0.35 * Math.sin(c.id * 2.3) : 0);
+      const cs = Math.cos(yaw), sn = Math.sin(yaw), X = c.x, Z = -c.y;
+      const part = (ox, oy, oz, lx, ly, lz, col, emis = 0) =>
+        this.draw(this.cube, X + cs * ox + sn * oz, oy, Z - sn * ox + cs * oz, yaw, lx, ly, lz, col, emis);
+      if (cam === "driver" && c.id === me.id) {                // own car: only the bonnet in view
+        part(L / 2 - 0.2, 0.72, 0, 1.0, 0.06, CW * 0.9, COL.glass);
+        continue;
+      }
+      part(0, 0.62, 0, L, 0.62, CW, c.crashed ? COL.crashed : isMe ? COL.me : COL.body);
+      part(-0.25, 1.17, 0, 2.3, 0.5, CW * 0.86, COL.glass);
+      for (const sx of [-1.4, 1.4]) for (const sz of [-1, 1]) part(sx, 0.32, sz * (CW / 2 - 0.06), 0.66, 0.64, 0.22, COL.wheel);
+      for (const sz of [-1, 1]) {
+        part(-L / 2 - 0.01, 0.82, sz * 0.62, 0.05, 0.16, 0.4, braking ? COL.brake : COL.tail, braking ? 1 : 0.55);
+        part(L / 2 + 0.01, 0.74, sz * 0.62, 0.05, 0.14, 0.36, COL.head, c.crashed ? 0.2 : 1);
+      }
+      if (c.hazard && blink && !c.crashed)
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) part(sx * (L / 2 - 0.12), 0.97, sz * (CW / 2 + 0.01), 0.24, 0.1, 0.05, COL.hazard, 1);
+      if (braking) glows.push([X - cs * (L / 2 + 2), Z + sn * (L / 2 + 2), 2.6, COL.brake, 0.3]);
+      if (c.crashed) glows.push([X, Z, 3.6, COL.crashGlow, 0.22 + 0.12 * Math.sin(t * 6)]);
+      if (isMe && cam === "drone") glows.push([X, Z, 4.2, COL.meMark, 0.35, 0.82]);
+    }
+    // transparent: glows on the road, then Relay safety-message rings
+    gl.enable(gl.BLEND); gl.depthMask(false); gl.disable(gl.CULL_FACE);
+    for (const [x, z, r, col, a, inner] of glows) this.draw(this.disc, x, 0.03, z, 0, r, 1, r, col, 1, a, inner ?? -1);
+    for (let i = Math.max(0, f.idx - 12); i <= f.idx + 1 && i < run.frames.length; i++) {
+      for (const r of run.frames[i].radio || []) {
+        const age = t - r.t, e = r.env;
+        if (age < 0 || !e || e.urgency !== 0 || age > 0.45) continue;
+        const c = f.cars.find(k => k.id === r.from); if (!c) continue;
+        const rad = 1 + age / 0.45 * 60, strength = [0.18, 0.5, 0.95][r.fresh || 0];
+        this.draw(this.disc, c.x, 1.0, -c.y, 0, rad, 1, rad, COL.safety, 1, (1 - age / 0.45) * strength, 1 - 0.7 / rad);
+      }
+    }
+    gl.disable(gl.BLEND); gl.depthMask(true); gl.enable(gl.CULL_FACE);
+
+    this.hud(t, f, me, vp, eye, cam, fogOn, lidar, Wd, Ht);
+  }
+  hud(t, f, me, vp, eye, cam, fogOn, lidar, Wd, Ht) {
+    const run = this.run;
+    // labels above cars and obstacles (hidden in the fog where the camera can't see)
+    const items = [];
+    for (const c of f.cars) {
+      if (cam === "driver" && c.id === me.id) continue;
+      items.push({ x: c.x, y: 2.1, z: -c.y, text: c.crashed ? `✕ ${c.id}` : `${c.id} · ${Math.round(c.v * 3.6)}`,
+                   cls: c.crashed ? "crash" : c.id === me.id ? "me" : "" });
+    }
+    for (const o of f.obstacles) items.push({ x: o.x, y: /truck/.test(o.id) ? 4.1 : 2, z: -o.y, text: String(o.id).replace(/_/g, " "), cls: "obs" });
+    let n = 0;
+    const seeTo = lidar + (cam === "driver" ? 0 : 13);
+    for (const it of items) {
+      if (fogOn && cam !== "drone" && Math.hypot(it.x - eye[0], it.z - eye[2]) > seeTo) continue;
+      const w = vp[3] * it.x + vp[7] * it.y + vp[11] * it.z + vp[15];
+      if (w <= 0.5) continue;
+      const sx = (vp[0] * it.x + vp[4] * it.y + vp[8] * it.z + vp[12]) / w;
+      const sy = (vp[1] * it.x + vp[5] * it.y + vp[9] * it.z + vp[13]) / w;
+      if (Math.abs(sx) > 1.05 || Math.abs(sy) > 1.05) continue;
+      let el = this.labels[n];
+      if (!el) { el = this.labels[n] = document.createElement("div"); this.labelsEl.appendChild(el); }
+      el.className = "lbl " + it.cls; el.textContent = it.text; el.style.display = "";
+      el.style.left = ((sx + 1) / 2 * Wd).toFixed(1) + "px"; el.style.top = ((1 - sy) / 2 * Ht).toFixed(1) + "px";
+      n++;
+    }
+    for (let i = n; i < this.labels.length; i++) this.labels[i].style.display = "none";
+
+    // badge
+    const crashed = f.cars.filter(c => c.crashed && !run.wrecked.has(c.id)).length, done = t >= run.duration - 0.01;
+    this.badge.textContent = done ? `${run.crashedFinal} of ${run.cars} cars crashed` : `${crashed} of ${run.cars} crashed so far`;
+    this.badge.className = "badge " + (crashed > 1 ? "bad" : done ? "good" : "");
+
+    // the followed car: speed, braking, and why
+    const st = followStatus(run, f, me, lidar);
+    this.follow.innerHTML = `<div><span class="big">${Math.round(me.v * 3.6)}</span> km/h · car ${me.id}` +
+      (me.cmd < -1.5 && !me.crashed ? ` · braking ${(-me.cmd).toFixed(1)} m/s²` : "") +
+      `</div><div class="st ${st.cls}">${st.text}</div>`;
+
+    // the last few events
+    const past = run.events.filter(e => e.t <= t).slice(-4);
+    this.eventsEl.innerHTML = past.map(e => `<div class="${e.cls}"><span class="t">${e.t.toFixed(2)} s</span> ${e.text}</div>`).join("");
+  }
+}
+
+// the nearest thing in the followed car's lane ahead of it, and what that means for the car
+function followStatus(run, f, me, lidar) {
+  const L = run.head.car_length || 4.5, dir = me.dir < 0 ? -1 : 1;
+  let gap = Infinity, what = "", danger = Infinity, dwhat = "";
+  for (const o of f.obstacles) {
+    if (Math.abs(o.y - me.y) > o.w / 2 + 1.2) continue;
+    const g = (o.x - me.x) * dir - o.l / 2 - L / 2;
+    if (g > -1 && g < gap) { gap = g; what = String(o.id).replace(/_/g, " "); }
+    if (g > -1 && g < danger) { danger = g; dwhat = what; }
+  }
+  for (const c of f.cars) {
+    if (c.id === me.id || Math.abs(c.y - me.y) > 1.6) continue;
+    const g = (c.x - me.x) * dir - L;
+    if (g <= -1) continue;
+    if (g < gap) { gap = g; what = `car ${c.id}`; }
+    if ((c.crashed || c.v < 0.5) && g < danger) { danger = g; dwhat = c.crashed ? `crashed car ${c.id}` : `stopped car ${c.id}`; }
+  }
+  const braking = me.cmd < -1.5 && me.v > 0.1;
+  const m = x => `${Math.max(0, Math.round(x))} m`;
+  if (me.crashed) return { cls: "crash", text: "crashed" };
+  if (me.swerve) return { cls: "warn", text: "can't stop in time: taking the hard shoulder" };
+  if (me.v < 0.3) return { cls: "ok", text: "stopped safely" };
+  if (braking && danger <= lidar) return { cls: "warn", text: `braking: sees ${dwhat} ${m(danger)} ahead` };
+  if (braking && run.warned.has(me.id))
+    return { cls: "warn", text: danger < Infinity
+      ? `braking for ${dwhat} ${m(danger)} ahead, hidden in the fog (lidar sees ${lidar} m): warned through Relay`
+      : `braking for a hazard its own lidar can't see: warned through Relay` };
+  if (braking) return { cls: "warn", text: `braking: ${what || "the car ahead"} ${m(gap)} ahead is braking` };
+  if (me.caution) return { cls: "warn", text: "slowing: Relay reports its lane blocked ahead" };
+  if (danger < Infinity && danger > lidar) return { cls: "dim", text: `${dwhat} ${m(danger)} ahead, hidden in the fog` };
+  if (gap <= lidar) return { cls: "dim", text: `sees ${what} ${m(gap)} ahead` };
+  return { cls: "dim", text: "nothing in sight ahead" };
+}
+
+// Cars that started braking before the car in front of them did (or with nothing in front
+// in sight): they braked on a Relay warning, not on what they could see. Runs without
+// radio traffic have none.
+function warnedCars(run) {
+  const out = new Set();
+  if (!run.frames.some(fr => fr.radio && fr.radio.length)) return out;
+  const lidar = run.head.lidar_range || 35, L = run.head.car_length || 4.5, start = {};
+  for (const fr of run.frames) for (const c of fr.cars)
+    if (!(c.id in start) && c.cmd < -1.5 && !c.crashed && !run.wrecked.has(c.id)) start[c.id] = { t: fr.t, fr };
+  for (const [id, { t, fr }] of Object.entries(start)) {
+    const me = fr.cars.find(c => c.id === +id), dir = me.dir < 0 ? -1 : 1;
+    let ahead = null, gap = Infinity, seen = false;
+    for (const c of fr.cars) {
+      const g = (c.x - me.x) * dir - L;
+      if (c.id === me.id || Math.abs(c.y - me.y) > 1.6 || g <= -1) continue;
+      if (g < gap) { gap = g; ahead = c; }
+      if ((c.crashed || c.v < 0.5) && g <= lidar) seen = true;
+    }
+    for (const o of fr.obstacles)
+      if (Math.abs(o.y - me.y) <= o.w / 2 + 1.2 && (o.x - me.x) * dir - o.l / 2 - L / 2 <= lidar) seen = true;
+    const aheadStart = ahead && start[ahead.id] ? start[ahead.id].t : Infinity;
+    if (!seen && (gap > lidar || aheadStart > t - 0.3)) out.add(+id);
+  }
+  return out;
+}
+
+function cubeMesh() {
+  const P = [], N = [], I = [];
+  const faces = [[[1, 0, 0], [0, 1, 0], [0, 0, 1]], [[-1, 0, 0], [0, 0, 1], [0, 1, 0]], [[0, 1, 0], [0, 0, 1], [1, 0, 0]],
+                 [[0, -1, 0], [1, 0, 0], [0, 0, 1]], [[0, 0, 1], [1, 0, 0], [0, 1, 0]], [[0, 0, -1], [0, 1, 0], [1, 0, 0]]];
+  for (const [n, a, b] of faces) {
+    const base = P.length / 3;
+    for (const [s, t] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      for (let k = 0; k < 3; k++) P.push(0.5 * n[k] + 0.5 * s * a[k] + 0.5 * t * b[k]);
+      N.push(...n);
+    }
+    I.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+  return [P, N, I];
+}
+function discMesh(k) {        // flat disc of radius 1 in the ground plane, facing up
+  const P = [0, 0, 0], N = [0, 1, 0], I = [];
+  for (let i = 0; i < k; i++) { const a = i / k * Math.PI * 2; P.push(Math.cos(a), 0, -Math.sin(a)); N.push(0, 1, 0); }
+  for (let i = 0; i < k; i++) I.push(0, 1 + i, 1 + (i + 1) % k);
+  return [P, N, I];
+}
+
+/* ---------- state and playback ---------- */
+const q = new URLSearchParams(location.search);
+let views = [], runs = [], t = 0, playing = false, speed = 1, lastWall = null;
+let cam = ["chase", "driver", "drone"].includes(q.get("cam")) ? q.get("cam") : "chase", followId = null;
+
+function setRuns(list) {
+  runs = list;
+  $("drop").hidden = runs.length > 0;
+  const desc = runs[0] && runs[0].head.scenario.description;
+  if (desc) $("scenario-desc").textContent = desc;
+  for (const r of runs) r.warned = warnedCars(r);
+  const holder = $("views"); holder.innerHTML = "";
+  views = runs.map((r, i) => {
+    const relay = r.frames.some(f => f.radio && f.radio.length);
+    r.label = q.get(i === 0 ? "la" : "lb") || (relay ? "With Relay + ChainBreak" : "Without Relay");
+    return new View(r, holder);
+  });
+  // cars to follow: everyone not already wrecked at the start; default a car in the middle of the queue
+  const cars = runs[0].frames[0].cars.filter(c => !runs[0].wrecked.has(c.id));
+  const east = cars.filter(c => c.dir >= 0).sort((a, b) => b.x - a.x);
+  $("car").innerHTML = cars.map(c => `<option value="${c.id}">car ${c.id}${c.dir < 0 ? " (oncoming)" : ""}</option>`).join("");
+  followId = +(q.get("car") || (east[Math.floor(east.length / 2)] || cars[0]).id);
+  $("car").value = followId;
+  sizeViews(); setCam(cam);
+  t = +(q.get("t") || 0); draw();
+}
+function sizeViews() {
+  for (const v of views) v.el.style.height = Math.round(Math.min(window.innerHeight * 0.66, v.el.clientWidth * 0.64)) + "px";
+}
+function draw() {
+  const fogOn = $("fog").checked;
+  for (const v of views) v.render(t, cam, followId, fogOn);
+  const dur = Math.max(...runs.map(r => r.duration), 0.001);
+  $("time").textContent = t.toFixed(2) + " s";
+  $("scrub").value = Math.round(t / dur * 1000);
+  const p = new URLSearchParams(location.search);
+  $("to2d").href = "index.html?" + ["a", "b", "la", "lb"].filter(k => p.get(k)).map(k => k + "=" + encodeURIComponent(p.get(k))).join("&");
+}
+function setCam(c) {
+  cam = c;
+  for (const b of document.querySelectorAll("#cams button")) b.classList.toggle("on", b.dataset.cam === c);
+  if (runs.length) draw();
+}
+function tick(now) {
+  if (playing) {
+    if (lastWall !== null) t += (now - lastWall) / 1000 * speed;
+    const dur = Math.max(...runs.map(r => r.duration));
+    if (t >= dur) { t = dur; setPlaying(false); }
+    draw();
+  }
+  lastWall = now;
+  requestAnimationFrame(tick);
+}
+function setPlaying(p) { playing = p; $("play").textContent = p ? "Pause" : "Play"; $("play").classList.toggle("on", p); }
+$("play").onclick = () => { if (!runs.length) return; const dur = Math.max(...runs.map(r => r.duration)); if (t >= dur) t = 0; setPlaying(!playing); };
+$("restart").onclick = () => { t = 0; draw(); };
+$("scrub").oninput = e => { const dur = Math.max(...runs.map(r => r.duration)); t = e.target.value / 1000 * dur; draw(); };
+$("speed").onchange = e => speed = +e.target.value;
+$("fog").onchange = draw;
+$("car").onchange = e => { followId = +e.target.value; draw(); };
+for (const b of document.querySelectorAll("#cams button")) b.onclick = () => setCam(b.dataset.cam);
+window.addEventListener("resize", () => { sizeViews(); if (runs.length) draw(); });
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "SELECT") return;
+  if (e.code === "Space") { e.preventDefault(); $("play").click(); }
+  if (e.code === "Home") $("restart").click();
+  if (e.code === "ArrowRight") { t += 0.05; draw(); }
+  if (e.code === "ArrowLeft") { t = Math.max(0, t - 0.05); draw(); }
+  if (e.key === "c") setCam("chase"); if (e.key === "d") setCam("driver"); if (e.key === "o") setCam("drone");
+  if (e.key === "f") { $("fog").checked = !$("fog").checked; draw(); }
+  if (/^[1-9]$/.test(e.key) && [...$("car").options].some(o => o.value === e.key)) { followId = +e.key; $("car").value = e.key; draw(); }
+});
+document.addEventListener("dragover", e => e.preventDefault());
+document.addEventListener("drop", async e => {
+  e.preventDefault();
+  const files = [...e.dataTransfer.files].slice(0, 2);
+  const list = await Promise.all(files.map(async f => parseRun(await f.text(), f.name)));
+  list.sort((a, b) => b.crashedFinal - a.crashedFinal);    // "without" first
+  setRuns(list);
+});
+(async () => {
+  const urls = ["a", "b"].map(k => q.get(k)).filter(Boolean);
+  if (!urls.length) { $("drop").hidden = false; requestAnimationFrame(tick); return; }
+  const list = await Promise.all(urls.map(async u => parseRun(await (await fetch(u)).text(), u.replace(/^\.\.\//, ""))));
+  setRuns(list);
+  if (q.get("play") === "1") setPlaying(true);
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

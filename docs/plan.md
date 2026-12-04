@@ -80,17 +80,18 @@ shown with QNX kernel traces. No object detection or overtaking: they would not 
       receive rules and rate limits exactly
 - [x] Second codelab: a safety service on QNX (`codelab/safety-bus/`, every step run on QNX)
 - [x] All experiments rerun on the fixed system
+- [x] 3D replay (`viz/3d.html`): same recordings, chase / driver's seat / overview cameras, lidar-range fog
 
 ## Next
 
-- 3D replay page (fog, chase camera)
+- Video (Dec 9–11)
 
 ## Remaining
 
 | Date | Work | Who |
 |---|---|---|
 | Dec 5–6 | ~~Protocol conformance test, crash-everything fault-isolation demo~~ done Dec 4 | Claude |
-| Dec 7–8 | 3D replay page | Claude |
+| Dec 7–8 | ~~3D replay page~~ done Dec 4 (`viz/3d.html`: chase, driver's seat, overview; fog; Relay rings) | Claude |
 | Dec 9–11 | Record and edit the video (your voice-over), upload to YouTube (public) | You (Claude prepares every screen) |
 | Dec 12–13 | Devpost page; GitHub repo (noreply email first), made public; clean-clone rerun | You + Claude |
 | Dec 14 | Submit | You |
