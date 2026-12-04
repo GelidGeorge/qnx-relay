@@ -3,7 +3,7 @@
 CC      = qcc -Vgcc_ntoaarch64le
 CFLAGS  = -O2 -g -Wall -Wextra -Wno-unused-parameter -std=gnu11 -Iinclude
 OUT     = build/aarch64le
-PROGS   = carlink relayd relay_guard driver maker_a relay_selftest relay_spoof
+PROGS   = carlink relayd relay_guard driver maker_a relay_selftest relay_spoof relay_chaos relay_conformance
 HDRS    = $(wildcard include/*.h)
 
 all: $(addprefix $(OUT)/,$(PROGS)) $(OUT)/librelay.a
@@ -28,6 +28,12 @@ $(OUT)/relay_selftest: src/relay_selftest.c $(HDRS) $(OUT)/librelay.a | $(OUT)
 	$(CC) $(CFLAGS) -o $@ $< $(OUT)/librelay.a
 
 $(OUT)/relay_spoof: src/relay_spoof.c $(HDRS) $(OUT)/librelay.a | $(OUT)
+	$(CC) $(CFLAGS) -o $@ $< $(OUT)/librelay.a -lm
+
+$(OUT)/relay_conformance: src/relay_conformance.c $(HDRS) $(OUT)/librelay.a | $(OUT)
+	$(CC) $(CFLAGS) -o $@ $< $(OUT)/librelay.a -lcrypto
+
+$(OUT)/relay_chaos: src/relay_chaos.c $(HDRS) $(OUT)/librelay.a | $(OUT)
 	$(CC) $(CFLAGS) -o $@ $< $(OUT)/librelay.a -lm
 
 $(OUT)/maker_a: src/maker_a.c $(HDRS) $(OUT)/librelay.a | $(OUT)

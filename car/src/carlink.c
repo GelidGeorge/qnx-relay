@@ -335,7 +335,9 @@ int main(int argc, char **argv) {
     static struct car_attr attr[NDEV];
     resmgr_attr_t rattr = { .nparts_max = 2, .msg_max_size = 2048 };
     for (int d = 0; d < NDEV; d++) {
-        mode_t mode = (d == DEV_CONTROL) ? 0222 : (d == DEV_RADIO) ? 0666 : 0444;
+        /* sensors: anyone may read. The car's controls and the raw radio: root only, so a
+         * car maker's app (an ordinary user) can neither drive the car nor talk past relayd */
+        mode_t mode = (d == DEV_CONTROL) ? 0200 : (d == DEV_RADIO) ? 0600 : 0444;
         iofunc_attr_init(&attr[d].a, S_IFCHR | mode, NULL, NULL);
         attr[d].a.mount = &mount;
         attr[d].dev = d;

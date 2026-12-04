@@ -10,6 +10,8 @@
 #   ./demo.sh replay-crash bundled crash-site recordings
 #   ./demo.sh merge        blocked lane: no manoeuvres vs the manoeuvre protocol (lane changes)
 #   ./demo.sh replay-merge bundled merge recordings
+#   ./demo.sh chaos        crash everything on every car just before the danger (relay_chaos)
+#   ./demo.sh replay-chaos bundled: an app at priority 63 on stock QNX vs everything crashed, locked down
 #
 # Needs the one-time setup in README.md (SDP, image, patched QEMU). Without Apple Silicon:
 #   FLEET_ACCEL=tcg CARS=4 ./demo.sh   (slower, fewer cars; scenarios use 8 cars by default)
@@ -40,6 +42,10 @@ if [ "$WHAT" = replay-crash ]; then
         "Crash site, without Relay" "Crash site, with Relay + ChainBreak"
 fi
 
+if [ "$WHAT" = replay-chaos ]; then
+  serve viz/sample/chaos-stock-qnx.jsonl viz/sample/chaos-locked-down.jsonl \
+        "Car maker's app at priority 63 (QNX defaults)" "Crash everything (procnto -P 21, rate limits, devices locked)"
+fi
 if [ "$WHAT" = replay-merge ]; then
   serve viz/sample/merge-without-manoeuvres.jsonl viz/sample/merge-with-manoeuvres.jsonl \
         "Blocked lane, no manoeuvres" "Blocked lane, manoeuvre protocol"
@@ -81,6 +87,16 @@ case "$WHAT" in
     serve "runs/demo-$STAMP-merge-without/world.jsonl" "runs/demo-$STAMP-merge-with/world.jsonl" \
           "Blocked lane, no manoeuvres" "Blocked lane, manoeuvre protocol"
     ;;
+  chaos)
+    FOG=sim/scenarios/fog_pileup.json
+    echo "== 1/2 fog pile-up with Relay, nothing wrong"
+    RELAY_OPTS="$K" ./fleet/run.sh "$FOG" "demo-$STAMP-calm" human+relay | grep -E 'cars crashed'
+    echo "== 2/2 the same, and on every car 0.6 s before the danger: a car maker's app goes wrong six ways,"
+    echo "       relayd is killed and then crashes"
+    RELAY_OPTS="$K" CHAOS_CARS=all CHAOS_S=3.0 ./fleet/run.sh "$FOG" "demo-$STAMP-chaos" human+relay | grep -E 'cars crashed|\[car 1\].*(chaos|driver)'
+    serve "runs/demo-$STAMP-calm/world.jsonl" "runs/demo-$STAMP-chaos/world.jsonl" \
+          "Nothing wrong" "Crash everything on every car"
+    ;;
   busy)
     BUSY="-b 400:500 -t 5"
     echo "== 1/2 Maker A's app busy 400 ms of every 500 ms on every car; QNX as designed (car 1 traced)"
@@ -92,5 +108,5 @@ case "$WHAT" in
     serve "runs/demo-$STAMP-busy-noinherit/world.jsonl" "runs/demo-$STAMP-busy-qnx/world.jsonl" \
           "Busy car, priority inheritance OFF" "Busy car, QNX as designed"
     ;;
-  *) sed -n '2,12p' "$0"; exit 1 ;;
+  *) sed -n '2,14p' "$0"; exit 1 ;;
 esac

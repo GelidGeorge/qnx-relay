@@ -31,6 +31,15 @@ static int reopen(relay_t *r) {
     return 0;
 }
 
+/* If relayd can't even take a request within this long, it is stuck or dying: give up
+ * (ETIMEDOUT) rather than wait. A QNX kernel timeout on the SEND phase of the message pass,
+ * so a request relayd has taken is always answered. */
+#define SEND_TIMEOUT_MS 20
+static void send_timeout(void) {
+    uint64_t ns = (uint64_t)SEND_TIMEOUT_MS * 1000000u;
+    TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_SEND, NULL, &ns, NULL);
+}
+
 /* relayd went away (crashed or restarted): these are the errors a dead server gives. */
 static int server_gone(int e) { return e == EBADF || e == ESRCH || e == ENOENT || e == ENOTCONN || e == EIO; }
 
@@ -67,7 +76,9 @@ int relay_send(relay_t *r, uint16_t type, uint16_t maker, int urgency, int hop_l
     memcpy(w.p, payload, len);
     for (int attempt = 0; attempt < 2; attempt++) {
         if (r->fd == -1 && reopen(r) == -1) return -1;
+        send_timeout();
         if (write(r->fd, &w, sizeof w.h + len) == (ssize_t)(sizeof w.h + len)) return 0;
+        if (errno == ETIMEDOUT) return -1;                 /* stuck or dying: don't wait */
         if (!server_gone(errno) || reopen(r) == -1) return -1;
     }
     return -1;
@@ -88,6 +99,8 @@ ssize_t relay_recv(relay_t *r, struct relay_msg *m, int timeout_ms) {
         if (timeout_ms > 0) {
             uint64_t ns = (uint64_t)timeout_ms * 1000000u;
             TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_SEND | _NTO_TIMEOUT_REPLY, NULL, &ns, NULL);
+        } else if (timeout_ms == 0) {
+            send_timeout();
         }
         ssize_t n = read(r->fd, m, sizeof *m);
         if (n >= (ssize_t)sizeof m->in) return n - (ssize_t)sizeof m->in;

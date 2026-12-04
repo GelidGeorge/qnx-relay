@@ -20,6 +20,12 @@
 /* ---- registered car makers (example registry) ---- */
 #define RELAY_MAKER_NONE    0x0000u
 #define RELAY_MAKER_A       0x0A01u     /* "Maker A": the example app in car/src/maker_a.c */
+#define RELAY_MAKER_TEST    0x7E57u     /* the conformance test (car/src/relay_conformance.c) */
+
+/* ---- conformance test's own types (maker RELAY_MAKER_TEST) ---- */
+#define RELAY_TEST_T_STATS_REQ 0x8F00u  /* tester -> device under test: report relayd's counters */
+#define RELAY_TEST_T_STATS     0x8F01u  /* the counters */
+#define RELAY_TEST_T_ACK       0x8F02u  /* device under test: "relayd delivered this message to me" */
 
 /* ---- Maker A's own message types ---- */
 #define MAKERA_T_ROAD_SURFACE  0x8001u  /* road grip measured by this car: struct makera_road */

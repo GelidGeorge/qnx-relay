@@ -1,0 +1,16 @@
+{
+ "name": "lab",
+ "description": "Conformance test bench: two parked cars 30 m apart, nothing else on the air, a perfect radio (no loss, no jitter). Car 1 is the tester (raw radio), car 2 the device under test (relayd).",
+ "tick_hz": 100,
+ "lidar_hz": 20,
+ "lidar_beams": 72,
+ "duration_s": 45,
+ "lanes": [0.0],
+ "fog": {"lidar_range_m": 120.0, "dropout_at_max_range": 0.0, "noise_m": 0.0},
+ "radio": {"range_m": 300.0, "delay_ms": 2.0, "jitter_ms": 0.0, "loss": 0.0, "rssi_noise_db": 0.0},
+ "cars": [
+  {"id": 1, "x": 30.0, "v": 0.0, "lane": 0, "model": "lab-tester"},
+  {"id": 2, "x": 0.0, "v": 0.0, "lane": 0, "model": "lab-dut"}
+ ],
+ "obstacles": []
+}

@@ -1,7 +1,9 @@
 # Submission kit: video script and Devpost text
 
 Category: **Automotive & Mobility**. Bonus entries: **Best Codelab / Tutorial**
-(docs/codelab-qnx-fleet-on-apple-silicon.md) and **Best use of QNX-specific Technologies**.
+(main: docs/codelab-safety-service-on-qnx.md, a safety service a busy or broken app can't
+delay; part one: docs/codelab-qnx-fleet-on-apple-silicon.md) and **Best use of
+QNX-specific Technologies**.
 
 Video rules: under 3 minutes, public on YouTube, no copyrighted music, no third-party
 logos or trademarks on screen. Use plain screen recordings of our own terminal and replay
@@ -16,7 +18,7 @@ page; no music or royalty-free music you have rights to; voice-over in your own 
 | 0:30–0:55 | Editor: `car/include/relay_api.h` snippet (relay_open / relay_send / relay_recv), then `docs/relay-developer-guide.md` registry table | "So I built Relay: an open car-to-car communication layer for QNX. Any car maker's app opens /dev/relay, sends and receives messages, and Relay passes them car to car, signs them, and tells each car where the sender is, without GPS." |
 | 0:55–1:10 | Simple diagram: two cars, front lidar of car 2 and rear lidar of car 1 measuring the same gap | "Each car beacons the gap it measures ahead and behind. The car in front sees the same gap with its rear lidar that I see with my front lidar. Matching those numbers tells every car exactly who is ahead, and how far, down the whole line." |
 | 1:10–1:35 | Terminal: `./demo.sh` — 8 QEMU consoles/`fleet up in 12 s`, a `pidin` on a car showing relayd, carlink, driver, then the replay page with both panels: 8 crashed vs 1 | "Every car here is a real QNX 8.0 computer, eight of them on one laptop. The car that sees the truck warns the cars behind. The message reaches the back in milliseconds, hop by hop, and each car brakes to its own slot in the queue. Eight crashes become one." |
-| 1:35–2:15 | Terminal: `./demo.sh busy` output: trace reports side by side, highlight "priority 30" vs "priority 10", "never held up" vs "400 ms" | "Now make the cars busy. A car maker's app takes 80 percent of every CPU and floods the radio. With QNX, Relay serves the safety app at the safety app's priority — priority inheritance through message passing. The kernel trace shows the safety app was never held up. Change one channel flag to turn inheritance off, and the same trace shows 400 milliseconds of waiting, with the car's control loop frozen. Without urgency levels, the warning waits six and a half seconds behind map data, and all eight cars crash again." |
+| 1:35–2:15 | Terminal: `./demo.sh busy` output: trace reports side by side, highlight "priority 30" vs "priority 10", "never held up" vs "400 ms" | "Now make the cars busy. A car maker's app takes 80 percent of every CPU and floods the radio. With QNX, Relay serves the safety app at the safety app's priority — priority inheritance through message passing. The kernel trace shows the safety app was never held up. Change one channel flag to turn inheritance off, and the same trace shows 400 milliseconds of waiting, with the car's control loop frozen. Then I crash everything at once on every car: Relay is killed and crashes, and a car maker's app hogs the CPU, grabs memory, tries the car's controls and floods the radio. Still one crash. That test found four holes in a stock setup, each closed with a QNX tool: a kernel priority cap, device permissions, thread priorities and a message-send timeout." |
 | 2:15–2:35 | Terminal: `relay_selftest -r` output "send works again 11 ms after relayd was killed"; then security run: "bad signatures dropped 20" | "If Relay crashes, it restarts and every app reconnects in about 11 milliseconds. And a hacked car forging warnings makes five to seven cars brake for nothing — unless Relay's signing is on, which drops every forgery." |
 | 2:35–2:45 | README results table, repo URL, codelab title | "Relay, ChainBreak, and a codelab for running a QNX fleet at full speed on a laptop. All open source. Thank you." |
 
@@ -52,8 +54,10 @@ else. That is exactly what QNX promises: not just that code runs, but when.
 ### Results
 8 of 8 cars crash without Relay; 1 of 8 with it, also when the radio reaches only two
 cars, and also when a car maker's app hogs every CPU. Turning off priority inheritance
-froze control loops for up to 400 ms and caused 1–2 crashes (kernel-trace proven); removing urgency levels
-brought back 5 crashes (warnings stuck up to 4 s behind map tiles). Relay restarts after a crash with apps reconnecting in
+froze control loops for up to 400 ms and caused 2 crashes (kernel-trace proven). Crashing everything at
+once on every car (relayd killed and crashed, a car maker's app hogging the CPU, crashing, grabbing memory,
+trying the controls and flooding the radio) still gives 1 crash; that test found four holes, all fixed. A
+35-check protocol conformance test passes 35 of 35. Relay restarts after a crash with apps reconnecting in
 ~11 ms. Crash site on a two-way road: 8 crashes without Relay, 1 with it (a tailgater takes
 the hard shoulder; oncoming cars slow for debris in their lane). Forged warnings: 6–7
 cars brake hard without signing, 0 with it. Replayed genuine

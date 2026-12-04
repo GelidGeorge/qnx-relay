@@ -68,6 +68,11 @@ run merge-no-manoeuvres    "$MERGE" human+relay RELAY_OPTS="$K" DRIVER_OPTS=-M
 run merge                  "$MERGE" human+relay RELAY_OPTS="$K"
 run merge-fake-accept-naive "$MERGE" human+relay RELAY_OPTS="$K" FAKE_CAR=7 FAKE_S=0 DRIVER_OPTS=-N
 run merge-fake-accept      "$MERGE" human+relay RELAY_OPTS="$K" FAKE_CAR=7 FAKE_S=0
+echo "== crash everything: on every car, 0.6 s before the danger, a car maker's app goes wrong"
+echo "   (CPU hog, steering hijack, crash, memory grab, peeking, message flood) and relayd is killed, then crashes"
+run chaos-all              "$FOG" human+relay   RELAY_OPTS="$K" CHAOS_CARS=all CHAOS_S=3.0
 
 python3 tools/run_summary.py --table runs/results.tsv > "$OUT"
+echo "== protocol conformance (two cars)"
+./fleet/conformance.sh > runs/conformance.txt 2>&1; tail -1 runs/conformance.txt | tee -a "$OUT"
 cat "$OUT"

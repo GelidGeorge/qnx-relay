@@ -72,6 +72,7 @@ struct __attribute__((packed)) relay_env {
 
 #define RELAY_FRAME_MAX   1024
 #define RELAY_MAX_PAYLOAD (RELAY_FRAME_MAX - (int)sizeof(struct relay_env) - 2 * RELAY_TAG_LEN)
+#define RELAY_HOP_LIMIT_MAX 16       /* no message may ask to be relayed further */
 #define RELAY_GAP_NONE    (-1)
 #define RELAY_CHAIN_NONE  0xFFFFu
 

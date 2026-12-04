@@ -3,7 +3,7 @@
 decides whether a safety message is on time:
 
   - the priority relayd's request thread runs at when it serves apps (with priority
-    inheritance it borrows the calling app's priority; without, it stays at 10)
+    inheritance it borrows the calling app's priority; without (experiment B), it stays at 10)
   - how long that thread sat READY (wanting the CPU) and who had the CPU meanwhile
   - how long the driver (the 100 Hz control loop) was blocked in one go
 

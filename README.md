@@ -45,16 +45,17 @@ Every row ran 3 times (3 simulator seeds). Full table, method and kernel traces:
 | Same with Relay + ChainBreak, but no escape to the hard shoulder | 3 |
 | Same with full ChainBreak: queue stops, tailgater takes the shoulder, oncoming cars slow for the debris | **1** |
 | Relay + ChainBreak, **Maker A's app hogging every car's CPU and flooding the radio** | **1**, safety warning sent in under 0.5 ms |
-| Same busy cars, but one QNX setting changed: priority inheritance off | 2, control loops frozen up to 400 ms, 78% of control deadlines missed |
-| Same busy cars, but no urgency levels: safety waits behind bulk data | **4–5**: warnings stuck up to 4 s behind map tiles |
+| Same busy cars, but one QNX setting changed: priority inheritance off | 2: control loops frozen up to 400 ms, 78% of control deadlines missed |
+| Same busy cars, but no urgency levels: safety waits behind bulk data | 1, but warnings wait up to 0.83 s behind map tiles instead of under 0.5 ms |
+| **Crash everything**, on every car at once: relayd killed and crashed, a car maker's app hogging the CPU, crashing, grabbing memory, trying the controls, flooding the radio | **1**, as with nothing wrong (8 before the fixes this test led to) |
 | Relay killed on a car just before the danger | 1: restarted at once, apps reconnect in ~11 ms |
-| A hacked car forges warnings on a clear road, no signing | 0 crashes, but 5–7 cars brake hard and 1–3 swerve onto the shoulder for nothing |
-| Same, with Relay's message signing | 0 cars react; all 399 forgeries dropped |
+| A hacked car forges warnings on a clear road, no signing | 0 crashes, but 6–7 cars brake hard and 3 swerve onto the shoulder for nothing |
+| Same, with Relay's message signing | 0 cars react; all 402 forgeries dropped |
 | A hacked car replays a genuine recorded warning, no signing | 0 crashes, but 4 cars brake hard for nothing |
-| Same, with signing (signed send time) | 0 cars react; all 397 replayed copies dropped as too old |
-| A hacked car changes messages on the way, keeping genuine signatures | 1 (no effect); hop tags drop all 764 changed copies |
+| Same, with signing (signed send time) | 0 cars react; all 393 replayed copies dropped as too old |
+| A hacked car changes messages on the way, keeping genuine signatures | 1 (no effect); hop tags drop all 743 changed copies |
 | A hacked car **that holds the key** lies about a stopped object | 0 crashes; cars that can see the spot drop the lie (4 cars stop for nothing instead of 5) |
-| Radio jammed: half / 90% / all messages lost | 1 / 2–5 / 8: never worse than no Relay |
+| Radio jammed: half / 90% / all messages lost | 1 / 4–5 / 8: never worse than no Relay |
 | **Lane 0 blocked ahead, lane 1 busy, an old car without Relay behind**, no manoeuvres | 2: the old car hits the cars queued in lane 0 |
 | Same, with the **manoeuvre protocol** (request, accept, reject; move only when the own lidar sees the gap) | **1**: both cars merge out; only the old car crashes, into the wreck |
 | Same, a hacked car sends fake "I'm making room" answers, cars that trust them | 3: a side collision |
@@ -65,11 +66,12 @@ Every row ran 3 times (3 simulator seeds). Full table, method and kernel traces:
 - **Priority inheritance through message passing.** Apps reach Relay through ordinary
   `open`/`read`/`write` on `/dev/relay`. QNX turns each call into a message, and relayd's
   thread serving it runs at the *caller's* priority. A QNX kernel trace of car 1, with
-  Maker A's busy thread taking 77% of the CPU, shows relayd serving the safety app at
-  priority 30 (its own priority is 10) and never holding the driver up. Switch
-  inheritance off with one channel flag (`_NTO_CHF_FIXED_PRIORITY`, `relayd -I`) and the
-  same trace shows the request thread stuck at priority 10, waiting up to **400 ms**
-  behind Maker A, with the driver's 100 Hz control loop frozen 15 times. That's a priority inversion, and the kernel trace proves it
+  Maker A's busy thread taking 79% of the CPU, shows relayd serving the safety app at
+  priority 30 and Maker A at 12, and never holding the driver up. Switch inheritance off
+  with one channel flag (`_NTO_CHF_FIXED_PRIORITY`, `relayd -I`, which also gives relayd a
+  low fixed priority of 10) and the same trace shows the request thread stuck at 10,
+  waiting up to **400 ms** behind Maker A, with the driver's 100 Hz control loop frozen
+  16 times. That's a priority inversion, and the kernel trace proves it
   (`tools/trace_report.py`).
 - **Resource managers.** The car's hardware (`/dev/vehicle/*`, `/dev/radio`) and Relay
   (`/dev/relay`) are QNX resource managers. Readers block in the kernel until data
@@ -80,11 +82,32 @@ Every row ran 3 times (3 simulator seeds). Full table, method and kernel traces:
   ability `relay/safety` (`procmgr_ability_create`) and checks it in the kernel
   (`iofunc_client_info_able`). Car-maker apps run as an ordinary user and are refused,
   so no maker's app can jump the safety queue or fake a crash warning from inside a car.
-- **Microkernel fault isolation.** Every component is its own process. Kill relayd and
-  `relay_guard` restarts it immediately; apps using `librelay` reconnect on their next
-  call. The car keeps driving throughout. If relayd keeps dying right after starting, the
-  guard backs off (10 ms doubling to 1 s) rather than restart-looping at high priority and
-  starving the car.
+- **Microkernel fault isolation, tested by crashing everything.** On every car, 0.6 s
+  before the danger, `relay_chaos` makes a car maker's app go wrong in six ways at once:
+  - it spins at the highest priority it can get
+  - it grabs the steering
+  - it crashes
+  - it eats memory
+  - it pokes at relayd's memory
+  - it floods the radio
+
+  relayd is then killed, and crashed with SIGSEGV. This test found four holes, each of which
+  crashed cars:
+  - QNX lets ordinary users run at priority 63, above the driver.
+  - The car's controls were writable by any user.
+  - The radio had no rate limit for ordinary messages.
+  - A crashed relayd stayed half-dead for 7.7 s. One of its threads sat below the app's
+    priority and couldn't run to its end, and the driver waited on it the whole time.
+
+  The fixes are a kernel boot option (`procnto -P 21`), device permissions, a per-car rate
+  limit, every relayd thread above the apps, and a kernel timeout in `librelay`. Now the
+  same test gives 1 crash, the same as no faults. The faulty app gets
+  priority 20, is refused the controls, relayd's memory and the raw radio, and is capped at
+  64 MB. relayd is back within milliseconds and apps reconnect by themselves.
+- **A protocol with a conformance test.** [`docs/relay-protocol.md`](docs/relay-protocol.md)
+  defines Relay precisely enough for an independent implementation. `fleet/conformance.sh`
+  checks it on two QNX cars with 35 checks, including 3,000 garbage frames. The test found
+  7 places where relayd broke its own spec, all now fixed.
 - **Determinism you can measure.** Mean decision time about 35 µs per 100 Hz tick,
   no control deadlines missed in normal runs; safety message from app to radio usually
   under 0.1 ms and at most 0.6 ms, also with a busy app on every car.
@@ -160,8 +183,13 @@ On a car: `/tmp/relay/relay_selftest -r` tests the library, including restart.
 | `car/src/relayd.c`: `main` (`ChannelCreate`, `dispatch_create_channel`) | Channel flags; `_NTO_CHF_FIXED_PRIORITY` only for the inversion experiment |
 | `car/src/relayd.c`: `rx_thread`, `sense_thread`, `tx_thread`, `start_thread` | `SCHED_FIFO` priorities chosen per job; pulses (`pulse_attach`, `MsgSendPulse`) to wake the request thread |
 | `car/src/carlink.c` | Four resource managers (`/dev/vehicle/sense`, `lidar`, `control`, `/dev/radio`), blocked reads answered on new data |
-| `car/src/librelay.c`: `relay_recv` | `TimerTimeout` kernel timeouts on message passing (no polling) |
-| `car/src/relay_guard.c` | Process supervision and restart (`posix_spawn`, `waitpid`) |
+| `car/src/librelay.c`: `relay_recv`, `relay_send` | `TimerTimeout` kernel timeouts on message passing (no polling); send phase capped at 20 ms so an app never waits on a stuck or dying relayd |
+| `car/src/relayd.c`: `main` (`pthread_sigmask`, thread priorities) | Every relayd thread above the apps' band; signals taken only by its high-priority threads |
+| `car/src/relay_guard.c` | Process supervision and restart (`posix_spawn`, `waitpid`); `RLIMIT_CORE` 0 so a crashed relayd is gone at once instead of frozen while `dumper` writes 8 MB |
+| `env/set-app-priority-ceiling.sh` | Boot image rebuilt with `procnto -P 21` (`mkifs`): ordinary users capped at priority 20, below every safety program |
+| `car/src/carlink.c` (`iofunc_attr_init` modes) | Car controls and raw radio root only (`0200`, `0600`) |
+| `car/src/relay_chaos.c` | Fault-isolation test: `/proc/PID/as`, signals, `setrlimit`, priorities, all as an ordinary user |
+| `car/src/relay_conformance.c`, `fleet/conformance.sh` | Protocol conformance test on two cars (raw `/dev/radio` tester) |
 | `car/src/relayd.c`: `make_tag`, `rx_thread` | Message signing with the SDP's OpenSSL 3 `libcrypto`; signed send time, replays dropped |
 | `car/src/relayd.c`: `main`, `may_send_safety` | QNX custom ability `relay/safety` (`procmgr_ability_create`, `iofunc_client_info_able`) |
 | `car/run_car.sh` (`on -u qnxuser ./maker_a`) | Car-maker app run as an ordinary user, without the safety ability |
@@ -176,7 +204,8 @@ On a car: `/tmp/relay/relay_selftest -r` tests the library, including restart.
   (the library apps use), `carlink.c` (hardware as devices), `driver.c` (driving),
   `chainbreak.c` (the safety app), `manoeuvre.c` (lane changes with help from other cars),
   `maker_a.c` (example car-maker app), `relay_guard.c` (restart), `relay_selftest.c`,
-  `relay_spoof.c` (security tests: forge, record, replay, tamper, lie, fake accept).
+  `relay_spoof.c` (security tests: forge, record, replay, tamper, lie, fake accept),
+  `relay_chaos.c` (crash everything), `relay_conformance.c` (protocol conformance).
   Headers in `include/`: `relay_api.h` (app API), `relay.h` (envelope), `relay_types.h`
   (registry), `chainbreak.h`, `driving.h`, `carlink.h` (devices, shared lidar helper).
 - `docs/relay-protocol.md`: the protocol: frame, checks, message types, the manoeuvre
@@ -186,8 +215,10 @@ On a car: `/tmp/relay/relay_selftest -r` tests the library, including restart.
 - `viz/`: replay page (one HTML file, no libraries) and sample recordings.
 - `tools/`: kernel-trace report, run summaries.
 - `env/`: SDP container, image build, QEMU build.
+- `codelab/safety-bus/`: the code for the second codelab (a 120-line version of relayd).
 - `docs/`: [developer guide for car makers](docs/relay-developer-guide.md),
-  [results](docs/results.md), [codelab](docs/codelab-qnx-fleet-on-apple-silicon.md),
+  [results](docs/results.md), codelabs ([a safety service on QNX](docs/codelab-safety-service-on-qnx.md),
+  [a QNX fleet on Apple Silicon](docs/codelab-qnx-fleet-on-apple-silicon.md)),
   day-by-day build notes.
 
 ## Limits, plainly

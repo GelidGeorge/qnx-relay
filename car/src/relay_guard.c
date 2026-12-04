@@ -5,6 +5,7 @@
  * If relayd keeps dying straight after starting (for example its devices are gone), the
  * guard waits longer between attempts (10 ms doubling to 1 s) instead of restarting in a
  * tight loop: at its high priority, a tight loop would starve everything else on the car.
+ * relayd runs without core dumps, so a crash ends it at once (see main).
  * SIGTERM stops relayd and the guard.
  *
  * Usage: relay_guard RELAYD_PATH [relayd options...]
@@ -16,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -41,6 +43,12 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0);
     struct sigaction sa = { .sa_handler = on_term };
     sigaction(SIGTERM, &sa, NULL);
+    /* No core dump for relayd: while QNX's dumper writes one (8 MB, ~300 ms), the crashed
+     * relayd is frozen but not gone, so an app's next call waits for it instead of failing at
+     * once and reconnecting to the restarted one. For a safety service, a fast restart beats
+     * a post-mortem (production: dumper -b to log just a backtrace). */
+    struct rlimit nocore = { 0, 0 };
+    setrlimit(RLIMIT_CORE, &nocore);
     unsigned restarts = 0, quick = 0;
     while (!stop) {
         pid_t pid;

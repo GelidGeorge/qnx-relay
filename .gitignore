@@ -10,3 +10,7 @@ id_ed25519*
 .qnx/
 spike/build/
 codelab/jitter
+codelab/safety-bus/busd
+codelab/safety-bus/bus_send
+codelab/safety-bus/noisy
+codelab/safety-bus/guard

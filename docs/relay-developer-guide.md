@@ -56,7 +56,7 @@ list of cars ahead with distances.
 | Urgency | Who may use it | How it is sent |
 |---|---|---|
 | `RELAY_SAFETY` | Safety apps only (QNX ability `relay/safety`), and only for safety types `0x0000-0x00FF` | At once, inside your `write`, at your thread's priority. Relayed by every car immediately (relay thread priority 45). |
-| `RELAY_NORMAL` | Anyone | Queue served by relayd's transmit thread (priority 15). |
+| `RELAY_NORMAL` | Anyone | Queue served by relayd's transmit thread (priority 22, above every app), rate-limited (100 frames/s per car, own and relayed together, `relayd -m`). |
 | `RELAY_BULK` | Anyone | Separate queue, rate-limited (default 50 frames/s per car, `relayd -b`), only when NORMAL is empty. |
 
 The guarantee: **an app cannot delay a safety message**, by flooding the radio or by
@@ -65,14 +65,23 @@ keeping the CPU busy:
 - Bulk traffic waits in its own rate-limited queue, so it never sits in front of safety.
   Measured: with Maker A flooding map tiles and hogging the CPU on every car, the safety
   send took under 0.5 ms. With one shared queue (`relayd -n`, experiment only), warnings
-  waited 6.5 s behind tiles and 8 of 8 cars crashed.
+  waited up to 0.83 s behind tiles (4 s, and 4–5 crashes, while the send queue still ran
+  below the apps).
 - `/dev/relay` requests are served at the requesting app's priority (QNX priority
   inheritance through message passing), so a busy lower-priority app cannot hold up the
   safety app's request. Measured with QNX kernel traces: relayd served the driver at
-  priority 30 while Maker A's busy thread had 77% of the CPU, and the driver was never
+  priority 30 while Maker A's busy thread had 79% of the CPU, and the driver was never
   held up by it. With inheritance switched off (`relayd -I`, experiment only), the request
-  waited up to 400 ms and the control loop froze 17 times.
+  waited up to 400 ms and the control loop froze 16 times.
 - Beacons (where am I) are sent by relayd's own sensing thread, not through any app queue.
+- The radio channel is shared by every car, so NORMAL and BULK are rate-limited per car.
+  Without that limit, one app flooding NORMAL messages on every car filled the air and 8 of
+  8 cars crashed. With it: 1, the same as no flood.
+- Your app can't outrank the safety programs. The cars boot with `procnto -P 21`, so an
+  ordinary user's thread gets priority 20 at most. QNX's default is 63, above the driver
+  (30) and the network stack (21): an app spinning at 63 on every car made all 8 crash.
+  The car's controls and raw radio are root only, and relayd restarts within milliseconds
+  if it dies. See "crash everything" in [results](results.md).
 
 Who may send safety messages is enforced by relayd, not left to good manners:
 
@@ -86,7 +95,7 @@ Who may send safety messages is enforced by relayd, not left to good manners:
   A system integrator can grant the ability to a specific app with a QNX security policy.
 
 Rules for app developers:
-- Run your app's threads below the safety apps (the driver runs at 30; Maker A runs at 12 and 20).
+- Run your app's threads at priority 20 or below (the kernel enforces it; Maker A uses 12 and 20).
 - Use `NORMAL` for small periodic data and `BULK` for anything big. Handle `EAGAIN`.
 - Don't spin when Relay is unavailable: `relay_recv` returns `-1`; back off.
 

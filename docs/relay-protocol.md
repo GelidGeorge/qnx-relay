@@ -32,20 +32,38 @@ The C definitions are in `car/include/relay.h`; how to write an app is in
 |---|---|---|
 | 42 | envelope (`struct relay_env`) | magic `RY`, version 3, urgency, type, maker, origin id, message id, sender id, hops, hop limit, length, age, sender's lidar gaps ahead and behind, sender's speed, distance and cars back to the origin, flags, send time |
 | `len` | payload | depends on `type` |
-| 8 | originator's tag | HMAC-SHA256 (truncated) over the envelope **without** the fields cars fill in on the way, plus the payload. Covers the send time. Flag `SIGNED` |
-| 8 | hop tag | HMAC-SHA256 (truncated) by the transmitting car over everything before it. Flag `HOPSIG` |
+| 8 | originator's tag | first 8 bytes of HMAC-SHA256(key, envelope with the fields cars fill in set to zero, then the payload). Covers the send time. Flag `SIGNED` |
+| 8 | hop tag | first 8 bytes of HMAC-SHA256(key, the 3 bytes `hop`, then the frame up to and including the originator's tag). Flag `HOPSIG` |
+
+All fields are little-endian and packed (no padding). The `hop` prefix means a hop tag can
+never be passed off as an originator's tag.
 
 Fields filled in by each car that transmits a copy: `sender`, `hops`, `age_us`,
 `gap_ahead_dm`, `gap_behind_dm`, `speed_cms`, `chain_dm`, `chain_cars`, `flags`.
 
 Receiving, in this order:
+0. Drop if the frame is malformed or breaks the sending rules (`rx_bad`): wrong magic or
+   version, shorter than the envelope, `len` longer than the frame, no such urgency, a
+   safety type (`0x0000–0x00FF`) at any urgency but SAFETY or SAFETY with any other type,
+   hop limit over 16, or `hops` already past the hop limit. No car sends these.
 1. Drop if the hop tag is missing or wrong (`tampered`).
 2. Drop if the originator's tag is missing or wrong (`bad_sig`).
-3. Drop if it was sent more than 1 s ago (`stale`).
+3. Drop if it was sent more than 1 s ago, or is dated more than 1 s in the future (`stale`).
 4. Drop if this car has seen `(origin, message id)` in the last 10 s (`dup`). A beacon
    must also have `hops == 0` and `sender == origin`.
 5. Work out where the originator is (ahead in this car's queue, behind, or unknown).
 6. Deliver it to subscribed apps, and pass it on if `hops < hop limit`.
+
+A copy of a message already taken in may be dropped before any signature check (step 4
+early), as long as nothing is done with it: it costs no crypto time.
+
+**Sending limits.** Messages are sent at once at SAFETY urgency. NORMAL and BULK wait in
+queues, and each car sends at most 100 NORMAL and 50 BULK frames a second, its own and
+relayed copies together. The radio channel is shared by every car, and without a limit one
+app flooding messages fills the air, so safety frames wait there, where no car's queues
+can help. Our fleet test: an app on every car flooding NORMAL messages, 8 crashes of 8
+before the limit, 1 after. Real V2X does the same: ETSI decentralized congestion control
+limits each station's rate, and 802.11p's EDCA gives safety frames first access.
 
 Ids are random and change every 60 s. The message counter restarts at a random value
 each time, so old and new ids can't be linked.
@@ -139,6 +157,7 @@ The results are medians over 3 runs on 8 QNX cars; see [results.md](results.md).
 | Re-send a genuine beacon from elsewhere, to fake signal strength | a beacon counts once | ignored |
 | A hacked car **with the key** lies: "stopped object ahead" | sense check, then ignore that sender | cars that can see the spot drop it; fewer cars stop |
 | A hacked car **with the key** sends fake ACCEPTs to lane-change requests | own-lidar rule: ACCEPT never moves anyone | no effect; a naive "move on ACCEPT" design caused a side collision |
+| An app floods ordinary messages to fill the shared channel | per-car rate limit on NORMAL and BULK | no effect on safety (before the limit: 8 crashes of 8) |
 | Jam the radio | resend every 200 ms, several paths; each car's own lidar always works | half the messages lost: no change. All lost: the same as having no Relay, never worse |
 | Extract the shared key from one car | none in this demo | production: per-vehicle certificates (IEEE 1609.2) and revocation |
 
@@ -148,8 +167,35 @@ The results are medians over 3 runs on 8 QNX cars; see [results.md](results.md).
 |---|---|
 | Beacons | 10 per second |
 | Hazard resend | every 200 ms while it lasts |
-| Freshness limit | 1 s |
+| Freshness limit | 1 s old, or 1 s in the future |
+| Hop limit | at most 16 (hazards: 8; manoeuvres and beacons: 0) |
+| Sending limits per car | NORMAL 100 frames/s, BULK 50 frames/s (own and relayed together); SAFETY none |
 | Duplicate memory | 10 s |
 | Id change | every 60 s |
 | Sense check | 0.5 s of clear view, within 80% of lidar range; liar ignored for 10 s |
 | Manoeuvre | request every 200 ms, give up after 8 s, help lasts 1 s after the last request, speed change at most 4 m/s at 1 m/s² |
+
+## Conformance test
+
+`fleet/conformance.sh` checks an implementation against this document on two QNX cars:
+- Car 1 is the tester. It runs no relayd and talks straight to the radio. It builds frames
+  by hand, good and bad, and signs them with its own code, written from this document.
+- Car 2 runs the relayd under test, plus an app that reports back over Relay what it was
+  given (an ACK per message) and relayd's counters.
+
+Each case says what must happen: delivered or not, passed on or not, with which fields,
+and which counter goes up. Source: `car/src/relay_conformance.c`.
+
+| Group | Checks |
+|---|---|
+| What the device under test sends | beacons 10 a second, well formed, both tags valid, never relayed; its hazards SAFETY, hops 0, tags valid, send time within 100 ms |
+| Must be taken in | a signed hazard is delivered once and passed on once with hops +1, the hop limit, send time, payload and originator's tag unchanged, its own hop tag, the age added; a copy from another car (hops 2), passed on with hops 3; hops == hop limit is delivered but not passed on; a manoeuvre (hop limit 0) is not passed on; a car-maker message is passed on through the queue with its maker kept |
+| Must be dropped, with the right counter | wrong or missing originator's tag; wrong or missing hop tag; a car-filled field changed; 2 s old; 2 s in the future; wrong magic or version; `len` too long; too short; each urgency rule; hop limit 200; hops past the limit; a beacon claiming to be relayed or sent in another car's name; the same frame again |
+| Garbage | 3,000 random frames, half shaped like Relay frames: nothing delivered or passed on, relayd never restarts |
+
+Results: today's relayd passes 35 of 35. This morning's relayd (Dec 4) passed 28. It
+delivered and passed on a message dated 2 s in the future, messages breaking the urgency
+rules (including a car-maker message at SAFETY urgency, which every car would then pass on
+at safety priority), and hop limit 200. It also counted a beacon claiming to be relayed as a
+duplicate rather than as malformed (it was dropped either way). All 7 are now fixed and
+written into the receive rules above.

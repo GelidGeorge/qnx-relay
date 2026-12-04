@@ -12,7 +12,7 @@
  *                   call, so it runs at the writing app's priority (QNX message passing
  *                   gives the server thread the client's priority).
  *
- * Usage: relayd [-r ROTATE_S] [-b BULK_PER_S] [-k KEYFILE] [-O] [-I] [-n] [-v]
+ * Usage: relayd [-r ROTATE_S] [-m NORMAL_PER_S] [-b BULK_PER_S] [-k KEYFILE] [-O] [-I] [-n] [-v]
  *   -k KEYFILE  sign every message (HMAC-SHA256, 8-byte tag) and drop unsigned or wrongly
  *               signed ones. The originator signs the parts relays never change, including
  *               its send time, and relays forward the tag. Signed messages older than
@@ -38,6 +38,7 @@
 #include <math.h>
 #include <pthread.h>
 #include <sched.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -131,7 +132,12 @@ struct txq_item {
 static struct txq_item txq[2][TXQ_LEN];        /* [0] NORMAL, [1] BULK */
 static uint32_t txq_head[2], txq_tail[2];
 static pthread_cond_t txq_cv = PTHREAD_COND_INITIALIZER;
-static int bulk_per_s = 50;
+/* Rate limits for everything that is not safety, own and relayed copies alike: the radio
+ * channel is shared by every car, and without a limit one app flooding NORMAL messages
+ * (relayed by its neighbours) fills the air and safety frames wait behind it there, where
+ * this car's queues can't help. (Real V2X does the same: ETSI decentralized congestion
+ * control limits each station's rate; 802.11p EDCA gives safety frames first access.) */
+static int normal_per_s = 100, bulk_per_s = 50;
 static unsigned mode;                           /* RELAY_MODE_* */
 static uint8_t key[64];
 static unsigned keylen;
@@ -233,14 +239,15 @@ static int txq_put(int u, const struct relay_env *e, const void *payload, const 
 }
 
 static void *tx_thread(void *arg) {
-    uint64_t next_bulk = 0;
+    uint64_t next_normal = 0, next_bulk = 0;
     pthread_mutex_lock(&mu);
     for (;;) {
         int q = -1;
-        if (txq_head[0] != txq_tail[0]) q = 0;
-        else if (txq_head[1] != txq_tail[1] && now_ns() >= next_bulk) q = 1;
+        uint64_t now = now_ns();
+        if (txq_head[0] != txq_tail[0] && now >= next_normal) q = 0;
+        else if (txq_head[1] != txq_tail[1] && now >= next_bulk) q = 1;
         if (q < 0) {
-            if (txq_head[1] != txq_tail[1]) {            /* bulk waiting on its rate limit */
+            if (txq_head[0] != txq_tail[0] || txq_head[1] != txq_tail[1]) {   /* waiting on a rate limit */
                 pthread_mutex_unlock(&mu);
                 usleep(1000);
                 pthread_mutex_lock(&mu);
@@ -269,6 +276,7 @@ static void *tx_thread(void *arg) {
             uint32_t us = (uint32_t)((now_ns() - cur.queued_ns) / 1000);
             if (us > st.safety_tx_worst_us) st.safety_tx_worst_us = us;
         }
+        if (q == 0) next_normal = now_ns() + 1000000000ull / (uint64_t)normal_per_s;
         if (q == 1) next_bulk = now_ns() + 1000000000ull / (uint64_t)bulk_per_s;
     }
     return NULL;
@@ -424,8 +432,10 @@ static void *rx_thread(void *arg) {
         struct relay_env e;
         if (f.len < sizeof e) { st.rx_bad++; continue; }
         memcpy(&e, f.payload, sizeof e);
-        if (e.magic != RELAY_MAGIC || e.version != RELAY_VERSION || sizeof e + e.len > f.len) {
-            st.rx_bad++; continue;
+        if (e.magic != RELAY_MAGIC || e.version != RELAY_VERSION || sizeof e + e.len > f.len ||
+            e.urgency >= RELAY_NURGENCY || (e.type <= RELAY_T_SAFETY_LAST) != (e.urgency == RELAY_SAFETY) ||
+            e.hop_limit > RELAY_HOP_LIMIT_MAX || e.hops > e.hop_limit) {
+            st.rx_bad++; continue;            /* malformed, or breaks the sending rules: no car sends it */
         }
         const uint8_t *payload = f.payload + sizeof e;
         const uint8_t *tag = NULL;
@@ -460,8 +470,9 @@ static void *rx_thread(void *arg) {
             }
             make_tag(&e, payload, want);
             if (memcmp(want, tag, RELAY_TAG_LEN) != 0) { st.bad_sig++; pthread_mutex_unlock(&mu); continue; }
-            uint32_t t_now = net_now_ms();               /* genuine but old: a replay */
-            if (t_now && e.time_ms && (int32_t)(t_now - e.time_ms) > FRESH_MS) {
+            uint32_t t_now = net_now_ms();               /* genuine but old (a replay), or dated
+                                                            in the future (made ahead to replay later) */
+            if (t_now && e.time_ms && ((int32_t)(t_now - e.time_ms) > FRESH_MS || (int32_t)(e.time_ms - t_now) > FRESH_MS)) {
                 st.stale++; pthread_mutex_unlock(&mu); continue;
             }
         }
@@ -641,7 +652,7 @@ static int io_write(resmgr_context_t *ctp, io_write_t *msg, struct r_ocb *c) {
     struct { struct relay_out h; uint8_t payload[RELAY_MAX_PAYLOAD]; } w;
     if (n < sizeof w.h || n > sizeof w) return EINVAL;
     if (resmgr_msgget(ctp, &w, n, sizeof msg->i) != (ssize_t)n) return EFAULT;
-    if (w.h.len != n - sizeof w.h || w.h.urgency >= RELAY_NURGENCY) return EINVAL;
+    if (w.h.len != n - sizeof w.h || w.h.urgency >= RELAY_NURGENCY || w.h.hop_limit > RELAY_HOP_LIMIT_MAX) return EINVAL;
     if (w.h.type == RELAY_T_BEACON) return EPERM;            /* beacons are relayd's own */
     if ((w.h.type <= RELAY_T_SAFETY_LAST) != (w.h.urgency == RELAY_SAFETY)) return EINVAL;
     if (w.h.urgency == RELAY_SAFETY && !may_send_safety(ctp, c)) {
@@ -749,9 +760,10 @@ static void start_thread(void *(*fn)(void *), int prio, const char *name) {
 
 int main(int argc, char **argv) {
     int opt;
-    while ((opt = getopt(argc, argv, "r:b:k:IOnv")) != -1) {
+    while ((opt = getopt(argc, argv, "r:m:b:k:IOnv")) != -1) {
         if (opt == 'r') rotate_s = atoi(optarg);
         else if (opt == 'b') { bulk_per_s = atoi(optarg); if (bulk_per_s < 1) bulk_per_s = 1; }
+        else if (opt == 'm') { normal_per_s = atoi(optarg); if (normal_per_s < 1) normal_per_s = 1; }
         else if (opt == 'v') verbose = 1;
         else if (opt == 'I') mode |= RELAY_MODE_NO_INHERIT;
         else if (opt == 'n') mode |= RELAY_MODE_ONE_QUEUE;
@@ -764,11 +776,16 @@ int main(int argc, char **argv) {
             fclose(kf);
             mode |= RELAY_MODE_SIGNED;
         }
-        else { fprintf(stderr, "usage: relayd [-r ROTATE_S] [-b BULK_PER_S] [-k KEYFILE] [-O] [-I] [-n] [-v]\n"); return 1; }
+        else { fprintf(stderr, "usage: relayd [-r ROTATE_S] [-m NORMAL_PER_S] [-b BULK_PER_S] [-k KEYFILE] [-O] [-I] [-n] [-v]\n"); return 1; }
     }
-    /* the dispatch thread's own (base) priority: low, so it only runs high when a
-     * high-priority app is waiting on it (priority inheritance) */
-    struct sched_param mp = { .sched_priority = 10 };
+    /* The dispatch thread's own (base) priority: 21, just above every app (the kernel caps
+     * ordinary users at 20, procnto -P 21). Serving a request, it runs at the requester's
+     * priority if that is higher (priority inheritance). No relayd thread sits below the
+     * apps: a thread there can be starved by a busy app, and a process is only gone when
+     * all its threads have run to their end, so a crashed relayd stayed half-dead for 7.7 s
+     * with the driver waiting on it. Experiment -I: inheritance off AND the classic low base
+     * priority 10, the design inheritance exists to rescue. */
+    struct sched_param mp = { .sched_priority = (mode & RELAY_MODE_NO_INHERIT) ? 10 : 21 };
     pthread_setschedparam(pthread_self(), SCHED_RR, &mp);
     srandom((unsigned)(ClockCycles() ^ (uint64_t)getpid() << 16));
     my_id = rand_id();
@@ -806,7 +823,13 @@ int main(int argc, char **argv) {
 
     start_thread(rx_thread, 45, "relay-rx");
     start_thread(sense_thread, 25, "relay-sense");
-    start_thread(tx_thread, 15, "relay-txq");
+    /* A signal sent to relayd (kill, slay, a crash signal from outside) goes to any thread
+     * that doesn't block it, and relayd only finishes dying once that thread has run. So
+     * only the two highest-priority threads (radio 45, sensing 25) take signals. */
+    sigset_t all;
+    sigfillset(&all);
+    pthread_sigmask(SIG_BLOCK, &all, NULL);                    /* this thread and the txq thread */
+    start_thread(tx_thread, 22, "relay-txq");
     printf("relayd: %s up, id %08x (rotates every %d s)%s%s%s\n", RELAY_DEV, my_id, rotate_s,
            keylen ? (mode & RELAY_MODE_ORIGIN_ONLY ? ", signing on (EXPERIMENT: originator tag only)" : ", signing on (originator + hop tags)") : "", mode & RELAY_MODE_NO_INHERIT ? ", EXPERIMENT: priority inheritance OFF" : "",
            mode & RELAY_MODE_ONE_QUEUE ? ", EXPERIMENT: one queue" : "");

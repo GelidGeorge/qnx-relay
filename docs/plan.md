@@ -60,16 +60,36 @@ shown with QNX kernel traces. No object detection or overtaking: they would not 
       after a caught lie, cars braking for another lane's wreck
 - [x] All 29 experiments rerun (3 seeds each)
 
+## Done (Dec 4–5, ahead of plan): crash everything, conformance, second codelab
+
+- [x] `relay_chaos`: a car maker's app goes wrong six ways on every car at once, and relayd
+      is killed and crashes, just before the danger
+- [x] It found three holes, each of which crashed cars, now fixed:
+  - ordinary users may use priority 63 by QNX default: the boot image now has
+    `procnto -P 21`, capping them at 20
+  - the car's controls and raw radio were writable by any user: now root only
+  - no rate limit on NORMAL messages, so a flood filled the shared channel: now 100/s per car
+- [x] relayd's 8 MB core dump froze its clients for ~300 ms: `relay_guard` turns dumps off
+- [x] A crashed relayd stayed half-dead for 7.7 s while an app spun at 20: its queue thread
+      (priority 15) couldn't run to its end. Every relayd thread is now above the apps
+      (base 21, queue 22), only high threads take signals, and librelay times out the send
+      phase after 20 ms. Found on the first full rerun (8 of 8 crashed), traced, fixed
+- [x] Adaptive partitioning: not in QNX 8.0 (no module in the SDP, no docs), so not claimed
+- [x] `relay_conformance` + `fleet/conformance.sh`: 35 checks on two cars, written from the
+      spec. It found 7 receive-side gaps in relayd, now fixed. The spec now states tags,
+      receive rules and rate limits exactly
+- [x] Second codelab: a safety service on QNX (`codelab/safety-bus/`, every step run on QNX)
+- [x] All experiments rerun on the fixed system
+
 ## Next
 
-- Conformance test for the protocol; "crash everything" fault-isolation demo
 - 3D replay page (fog, chase camera)
 
 ## Remaining
 
 | Date | Work | Who |
 |---|---|---|
-| Dec 5–6 | Protocol conformance test, crash-everything fault-isolation demo | Claude |
+| Dec 5–6 | ~~Protocol conformance test, crash-everything fault-isolation demo~~ done Dec 4 | Claude |
 | Dec 7–8 | 3D replay page | Claude |
 | Dec 9–11 | Record and edit the video (your voice-over), upload to YouTube (public) | You (Claude prepares every screen) |
 | Dec 12–13 | Devpost page; GitHub repo (noreply email first), made public; clean-clone rerun | You + Claude |

@@ -13,6 +13,8 @@
  *   - typed send/receive with timeouts (QNX kernel timeouts, TimerTimeout, no polling)
  *   - automatic reconnect: if relayd restarts, the next call reopens /dev/relay and
  *     restores this app's subscriptions; apps never see the restart
+ *   - never stuck behind a stuck or dying relayd: a call relayd can't even take within
+ *     20 ms fails with ETIMEDOUT (kernel timeout on the send phase)
  *   - helpers for the standard safety messages
  * Not thread-safe per handle: use one relay_t per thread.
  */
