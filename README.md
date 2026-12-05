@@ -146,7 +146,11 @@ The bundled recordings replay top-down (without Relay above, with Relay below, s
 and in 3D (`viz/3d.html`, the "3D view" link): a chase camera, the driver's seat or an
 overview, with fog limited to what each car's lidar can see and Relay's warnings glowing
 through it. The 3D view says, for the car you follow, whether it is braking for something
-it can see or for danger hidden in the fog that Relay warned it about.
+it can see or for danger hidden in the fog that Relay warned it about. It also shows the
+moves: turn signals while a car waits for a gap and changes lane, the swerve onto the hard
+shoulder, oncoming traffic with its headlights in the fog, Relay's "please make me a gap"
+messages and the answers (blue rings), and which cars were told to slow down or not to
+overtake.
 
 ### Run it on QNX
 

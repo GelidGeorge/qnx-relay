@@ -65,6 +65,7 @@ function parseRun(text, name) {
       run.events.push({ t: f.t, cls: "warn", text: `car ${c.id}${c.dir < 0 ? " (oncoming)" : ""}: its lane is blocked ahead → slows down` });
     }
   }
+  analyseMoves(run);
   const o = run.events.find(e => e.kind === "origin"), hops = run.events.filter(e => e.kind === "hop");
   if (o && hops.length) {
     const ms = Math.round((hops[hops.length - 1].t - o.t) * 1000);
@@ -77,6 +78,114 @@ function parseRun(text, name) {
   if (stopped.length) run.events.push({ t: last.t, cls: "ok", text: `stopped safely: car ${stopped.join(", ")}` });
   run.events.sort((a, b) => a.t - b.t);
   return run;
+}
+/* Lane changes, Relay manoeuvre messages (type 3: "please make me a gap") and "don't
+ * overtake", worked out from the frames. The log keeps only each message's envelope, so
+ * who asked and who answered is inferred: a car that sends manoeuvre messages while its own
+ * lane is reported blocked (or that then changes lane) is asking; the others are answering.
+ *   run.moves[id]  = [{t0, t1, from, to, swerve}]   lateral moves between lanes
+ *   run.signals[id] = [{t0, t1, side}]               turn signal on (side: +1 towards +y)
+ *   run.mnv = { asker: Set, firstAsk: {id: t}, sends: {id: [t]}, askedFor: {id: lane} } */
+const T_MANOEUVRE = 3, T_BEACON = 0x100;
+function laneOf(run, y) {
+  const lanes = run.head.lanes || [0, 3.5];
+  return lanes.reduce((b, ly, i) => Math.abs(ly - y) < Math.abs(lanes[b] - y) ? i : b, 0);
+}
+function laneName(run, i) {
+  if (i === run.head.shoulder_lane) return "the hard shoulder";
+  const two = run.laneDir && run.laneDir.some(d => d < 0);           // two-way road: say which way
+  return `lane ${i}` + (two ? (run.laneDir[i] < 0 ? " (westbound)" : " (eastbound)") : "");
+}
+function analyseMoves(run) {
+  const lanes = run.head.lanes || [0, 3.5], sc = run.head.scenario || {};
+  // which way each lane runs: from the scenario, else from the cars in it at the start
+  run.laneDir = sc.lane_dirs ? sc.lane_dirs.slice() : lanes.map((_, i) => {
+    const c = run.frames[0].cars.find(c => laneOf(run, c.y) === i);
+    return c ? (c.dir < 0 ? -1 : 1) : (i === run.head.shoulder_lane ? 0 : 1);
+  });
+  run.moves = {}; run.signals = {};
+  const open = {}, lastY = {};
+  for (const f of run.frames) for (const c of f.cars) {
+    const py = lastY[c.id]; lastY[c.id] = c.y;
+    if (py === undefined || c.crashed) continue;
+    const moving = Math.abs(c.y - py) > 0.01;
+    let m = open[c.id];
+    if (moving && !m) m = open[c.id] = { t0: f.t, t1: f.t, y0: py, y1: c.y, swerve: false, still: 0 };
+    if (!m) continue;
+    if (moving) { m.t1 = f.t; m.y1 = c.y; m.still = 0; m.swerve = m.swerve || !!c.swerve; }
+    else if (++m.still >= 3) {
+      const from = laneOf(run, m.y0), to = laneOf(run, m.y1);
+      if (from !== to) (run.moves[c.id] = run.moves[c.id] || []).push({ t0: m.t0, t1: m.t1, from, to, swerve: m.swerve });
+      delete open[c.id];
+    }
+  }
+  // manoeuvre messages
+  const mnv = run.mnv = { asker: new Set(), firstAsk: {}, sends: {}, askedFor: {} };
+  for (const f of run.frames) for (const r of f.radio || []) {
+    if (!r.env || r.env.type !== T_MANOEUVRE) continue;
+    (mnv.sends[r.from] = mnv.sends[r.from] || []).push(r.t);
+  }
+  const at = (id, tt) => { for (const f of run.frames) if (f.t >= tt) return f.cars.find(c => c.id === id); return null; };
+  for (const id of Object.keys(mnv.sends).map(Number)) {
+    const t0 = mnv.sends[id][0], c = at(id, t0), mv = (run.moves[id] || []).find(m => !m.swerve && m.t0 >= t0 - 0.5);
+    if ((c && c.caution) || mv) {
+      mnv.asker.add(id); mnv.firstAsk[id] = t0;
+      const from = c ? laneOf(run, c.y) : 0;
+      mnv.askedFor[id] = mv ? mv.to : lanes.findIndex((_, i) => i !== from && i !== run.head.shoulder_lane &&
+                                                       run.laneDir[i] === run.laneDir[from]);
+      run.events.push({ t: t0, cls: "mnv", text: `car ${id} asks the cars in ${laneName(run, mnv.askedFor[id])} to make a gap (Relay)` });
+    }
+  }
+  for (const id of Object.keys(mnv.sends).map(Number)) if (!mnv.asker.has(id)) {
+    const c = at(id, mnv.sends[id][0]);
+    const who = [...mnv.asker].filter(a => mnv.firstAsk[a] <= mnv.sends[id][0]).sort((x, y) => x - y);
+    const a = c ? c.a : 0;
+    run.events.push({ t: mnv.sends[id][0], cls: "mnv", text: `car ${id} answers` +
+      (who.length > 1 ? ` cars ${who.slice(0, -1).join(", ")} and ${who[who.length - 1]}` : who.length ? ` car ${who[0]}` : "") +
+      (a < -0.3 ? ": slows down to open a gap" : a > 0.3 ? ": speeds up to open a gap" : "") });
+  }
+  // turn signals and lane-change events
+  for (const [id, list] of Object.entries(run.moves)) for (const m of list) {
+    const side = Math.sign(lanes[m.to] - lanes[m.from]);
+    const ask = mnv.firstAsk[id];
+    const from = m.swerve ? m.t0 - 0.15 : ask !== undefined && ask < m.t0 && m.t0 - ask < 10 ? ask : m.t0 - 1.0;
+    (run.signals[id] = run.signals[id] || []).push({ t0: from, t1: m.t1, side });
+    if (!m.swerve) run.events.push({ t: m.t0, cls: ask !== undefined ? "mnv" : "",
+      text: `car ${id} moves into ${laneName(run, m.to)}` + (ask !== undefined ? ": its own lidar sees the gap" : "") });
+  }
+  for (const id of mnv.asker) if (!(run.moves[id] || []).some(m => !m.swerve)) {   // asked, never moved
+    const side = Math.sign(lanes[mnv.askedFor[id]] - lanes[laneOf(run, at(id, mnv.firstAsk[id]).y)]) || 1;
+    const last = mnv.sends[id][mnv.sends[id].length - 1];
+    (run.signals[id] = run.signals[id] || []).push({ t0: mnv.firstAsk[id], t1: last + 0.3, side });
+  }
+  const told = new Set();                     // one line per moment, however many cars are told
+  for (const f of run.frames) {
+    const now = f.cars.filter(c => c.no_overtake && !c.crashed && !told.has(c.id));
+    if (!now.length) continue;
+    now.forEach(c => told.add(c.id));
+    const name = c => c.id + (c.dir < 0 ? " (oncoming)" : "");
+    const ids = now.length > 1 ? `cars ${now.slice(0, -1).map(name).join(", ")} and ${name(now[now.length - 1])}` : `car ${name(now[0])}`;
+    run.events.push({ t: f.t, cls: "", text: `${ids}: told not to overtake, the other lane is blocked ahead` });
+  }
+}
+// what a car is doing about lane changes at time tt, or null
+function moveStatus(run, c, tt) {
+  const lanes = run.head.lanes || [0, 3.5], mnv = run.mnv;
+  for (const m of run.moves[c.id] || [])
+    if (tt >= m.t0 - 0.05 && tt <= m.t1 + 0.05)
+      return { cls: "warn", text: m.swerve ? `can't stop in time: swerving onto ${laneName(run, m.to)}`
+        : `changing into ${laneName(run, m.to)}` + (mnv.asker.has(c.id) ? ": its own lidar sees the gap" : "") };
+  const sends = mnv.sends[c.id] || [], recent = sends.some(s => s <= tt && tt - s < 0.6);
+  if (!recent) return null;
+  if (mnv.asker.has(c.id)) return { cls: "mnv",
+    text: `asking the cars in ${laneName(run, mnv.askedFor[c.id])} through Relay to make a gap; moves only when its own lidar sees one` };
+  const who = [...mnv.asker].filter(a => mnv.firstAsk[a] <= tt).sort((x, y) => x - y);
+  return { cls: "mnv", text: `helping ${who.length > 1 ? "cars " + who.join(" and ") : "car " + (who[0] ?? "?")} change lane: ` +
+    (c.a < -0.3 ? "slowing down to open a gap" : c.a > 0.3 ? "speeding up to open a gap" : "answering through Relay") };
+}
+function signalAt(run, id, tt) {
+  for (const s of run.signals[id] || []) if (tt >= s.t0 && tt <= s.t1) return s.side;
+  return 0;
 }
 function firstHazardOrigin(run) {
   if (run._fho !== undefined) return run._fho;

@@ -45,6 +45,7 @@
   .log .ev .t { color: var(--muted); display: inline-block; width: 64px; }
   .log .crash { color: #ff8a80; }
   .log .warn { color: #ffb4a8; }
+  .log .mnv { color: #8fe3ff; }
   .log .ok { color: #7be09a; }
   .legend { display: flex; gap: 16px; flex-wrap: wrap; color: var(--muted); font-size: 12.5px; padding: 0 2px; }
   .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -2px; }
@@ -86,11 +87,12 @@
     <span><b style="color:var(--crash)">⊘</b> told: don't overtake</span>
     <span><i style="background:transparent;border:2px solid var(--safety);border-radius:50%"></i>Relay safety message</span>
     <span><i style="background:transparent;border:2px solid var(--beacon);border-radius:50%"></i>beacon</span>
+    <span><i style="background:transparent;border:2px solid #3fcfff;border-radius:50%"></i>manoeuvre message: "please make me a gap"</span>
     <span>shaded area: fog; clear circles: what each car's lidar can see</span>
   </div>
   <div class="bottom" id="logs"></div>
 </main>
-<script src="replay.js"></script>
+<script src="replay.js?v=5"></script>
 <script>
 "use strict";
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -222,15 +224,16 @@ function drawRun(run) {
       const age = t - r.t;
       if (age < 0) continue;
       const e = r.env;
-      const safety = e && e.urgency === 0;
-      if (!safety && !showBeacons) continue;
-      const life = safety ? 0.45 : 0.25;
+      const mnv = e && e.type === T_MANOEUVRE;                // "please make me a gap" and answers
+      const safety = e && e.urgency === 0 && !mnv;
+      if (!safety && !mnv && !showBeacons) continue;
+      const life = safety ? 0.45 : mnv ? 0.4 : 0.25;
       if (age > life) continue;
       const car = carById(f, r.from); if (!car) continue;
-      const reach = safety ? Math.min(rr, 60) : 10;
+      const reach = safety ? Math.min(rr, 60) : mnv ? 25 : 10;
       const rad = (age / life) * reach * sx;
-      g.strokeStyle = safety ? C.safety : C.beacon;
-      const strength = safety ? [0.12, 0.45, 0.95][r.fresh || 0] : 0.35;   // repeats fade away
+      g.strokeStyle = safety ? C.safety : mnv ? "#3fcfff" : C.beacon;
+      const strength = safety ? [0.12, 0.45, 0.95][r.fresh || 0] : mnv ? 0.8 : 0.35;   // repeats fade away
       g.globalAlpha = (1 - age / life) * strength;
       g.lineWidth = safety && r.fresh === 2 ? 2.5 : 1;
       g.beginPath(); g.ellipse(X(car.x), Y(car.y), rad, rad * sy / sx * 0.5, 0, 0, Math.PI * 2); g.stroke();

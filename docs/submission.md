@@ -25,7 +25,7 @@ page; no music or royalty-free music you have rights to; voice-over in your own 
 Recording tips: keep the Mac otherwise idle; run `./demo.sh` once beforehand so the
 image and builds are warm; record the replay at 1440 px wide or more; use 0.5× playback
 for the warning ripple. In the 3D view, keys C / D / O switch chase, driver's seat and
-overview, 1–8 pick the car to follow, F toggles fog; add `&t=SECONDS&car=N&cam=drone`
+overview, 1–8 pick the car to follow, F toggles fog, B shows beacons; add `&t=SECONDS&car=N&cam=drone`
 to the URL to open on a given moment.
 
 ## Devpost description (paste and adjust)

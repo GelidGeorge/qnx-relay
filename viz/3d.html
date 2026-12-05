@@ -36,7 +36,9 @@
   .hud.events { right: 10px; bottom: 10px; max-width: 40%; font: 12px/1.55 var(--mono); text-align: right;
                 text-shadow: 0 1px 2px #000, 0 0 6px #000; }
   .hud.events .crash { color: #ff8a80; } .hud.events .warn { color: #ffc9a8; } .hud.events .ok { color: #7be09a; }
-  .hud.events .t { color: var(--muted); }
+  .hud.events .t { color: var(--muted); } .hud.events .mnv { color: #8fe3ff; }
+  .st.mnv { color: #8fe3ff; } .st2 { color: #ff9f97; font-size: 12px; margin-top: 2px; }
+  .lbl .ca { color: var(--hazard); } .lbl .no { color: #ff8a80; } .lbl .sig { color: var(--hazard); }
   .labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
   .lbl { position: absolute; transform: translate(-50%, -100%); font: 600 11px var(--mono); white-space: nowrap;
          padding: 1px 5px; border-radius: 4px; background: rgba(13,16,20,.72); color: var(--text); }
@@ -86,16 +88,22 @@
     </span>
     <label class="tog">follow <select id="car" title="Keys 1–9"></select></label>
     <label class="tog"><input type="checkbox" id="fog" checked> fog</label>
+    <label class="tog"><input type="checkbox" id="beacons"> beacons</label>
   </div>
   <div class="legend">
     <span><b style="color:var(--safety)">◯</b> Relay safety message (glows through the fog)</span>
     <span><b style="color:#ff3b30">▮</b> brake lights</span>
     <span><b style="color:var(--hazard)">▮</b> hazard lights: braking for a hazard</span>
     <span><b style="color:var(--crash)">●</b> crashed</span>
+    <span><b style="color:#5fd4ff">◯</b> Relay manoeuvre message: "please make me a gap"</span>
+    <span><b style="color:var(--hazard)">◀ ▶</b> turn signal: changing lane</span>
+    <span><b style="color:var(--hazard)">▼</b> slowing: its lane is reported blocked ahead</span>
+    <span><b style="color:#ff8a80">⊘</b> told: don't overtake</span>
+    <span>white arrows: which way each lane runs · hatched: hard shoulder</span>
     <span>Fog: in the chase and driver views you see what the car's lidar sees (about 35 m); in the overview, clear patches are each car's lidar range.</span>
   </div>
 </main>
-<script src="replay.js"></script>
+<script src="replay.js?v=5"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -173,7 +181,8 @@ const COL = {
   wheel: hex("#0e0f11"), tail: hex("#7a120d"), brake: hex("#ff2a1a"), head: hex("#fff2cc"),
   hazard: hex("#ffa21a"), truck: hex("#c8783c"), wreck: hex("#6e4a3a"), debris: hex("#8b8f96"),
   post: hex("#d8dade"), reflector: hex("#ffb347"), safety: hex("#ff4a3d"), crashGlow: hex("#ff2d20"),
-  meMark: hex("#4ea3ff"), sky: hex("#121820"), fog: hex("#8e979f"),
+  meMark: hex("#4ea3ff"), sky: hex("#121820"), fog: hex("#8e979f"), mnv: hex("#3fcfff"), beacon: hex("#7fa8ff"),
+  beam: hex("#fff0c0"), hatch: hex("#b8a060"),
 };
 
 /* ---------- one view: a WebGL canvas showing one run ---------- */
@@ -237,7 +246,7 @@ class View {
     for (const f of run.frames) for (const c of f.cars) { lo = Math.min(lo, c.x); hi = Math.max(hi, c.x); }
     lo -= 200; hi += 300;
     const shoulder = h.shoulder_lane ?? -1, W = 3.5, r = this.road = { lo, hi, boxes: [] };
-    const box = (x, y, z, lx, ly, lz, col, emis = 0) => r.boxes.push([x, y, z, lx, ly, lz, col, emis]);
+    const box = (x, y, z, lx, ly, lz, col, emis = 0, yaw = 0) => r.boxes.push([x, y, z, lx, ly, lz, col, emis, yaw]);
     const mid = (lo + hi) / 2, len = hi - lo;
     box(mid, -0.06, 0, len + 3000, 0.1, 800, COL.ground);
     lanes.forEach((ly, i) => box(mid, -0.01 + (i === shoulder ? 0 : 0.003), -ly, len, 0.02, W, i === shoulder ? COL.shoulder : COL.road));
@@ -250,6 +259,18 @@ class View {
       if (a === shoulder || b === shoulder) box(mid, 0.007, -yl, len, 0.01, 0.15, COL.line);
       else for (let x = Math.ceil(lo / 9) * 9; x < hi; x += 9) box(x, 0.007, -yl, 3, 0.01, 0.13, COL.line);
     }
+    // hard shoulder: diagonal hatching; other lanes: an arrow every 50 m showing which way it runs
+    lanes.forEach((ly, i) => {
+      if (i === shoulder) {
+        for (let x = Math.ceil(lo / 8) * 8; x < hi; x += 8) box(x, 0.006, -ly, 3.2, 0.01, 0.22, COL.hatch, 0, 0.75);
+        return;
+      }
+      const d = (run.laneDir && run.laneDir[i]) || 1;
+      for (let x = Math.ceil(lo / 50) * 50 + (d < 0 ? 25 : 0); x < hi; x += 50) {
+        box(x, 0.007, -ly, 3.2, 0.01, 0.22, COL.line);
+        for (const s of [-1, 1]) box(x + d * 1.35, 0.007, -ly + s * 0.38, 1.1, 0.01, 0.2, COL.line, 0, d * s * 0.7);
+      }
+    });
     for (let x = Math.ceil(lo / 25) * 25; x < hi; x += 25) for (const y of [yLo - 1.3, yHi + 1.3]) {
       box(x, 0.55, -y, 0.12, 1.1, 0.12, COL.post);
       box(x, 0.95, -y, 0.14, 0.16, 0.14, COL.reflector, 0.8);
@@ -305,8 +326,8 @@ class View {
     gl.uniform1i(u.nCars, Math.min(16, f.cars.length)); gl.uniform2fv(u.cars, cars);
 
     // opaque: road, obstacles, cars
-    for (const b of this.road.boxes) this.draw(this.cube, b[0], b[1], b[2], 0, b[3], b[4], b[5], b[6], b[7]);
-    const blink = Math.floor(t * 2.5) % 2 === 0, glows = [];
+    for (const b of this.road.boxes) this.draw(this.cube, b[0], b[1], b[2], b[8], b[3], b[4], b[5], b[6], b[7]);
+    const blink = Math.floor(t * 2.5) % 2 === 0, blink3 = Math.floor(t * 3) % 2 === 0, glows = [];
     for (const o of f.obstacles) {
       const id = String(o.id), tall = /truck/.test(id) ? 3.4 : /debris/.test(id) ? 0.4 : 1.4;
       const col = /truck/.test(id) ? COL.truck : /debris/.test(id) ? COL.debris : COL.wreck;
@@ -334,20 +355,43 @@ class View {
       }
       if (c.hazard && blink && !c.crashed)
         for (const sx of [-1, 1]) for (const sz of [-1, 1]) part(sx * (L / 2 - 0.12), 0.97, sz * (CW / 2 + 0.01), 0.24, 0.1, 0.05, COL.hazard, 1);
-      if (braking) glows.push([X - cs * (L / 2 + 2), Z + sn * (L / 2 + 2), 2.6, COL.brake, 0.3]);
-      if (c.crashed) glows.push([X, Z, 3.6, COL.crashGlow, 0.22 + 0.12 * Math.sin(t * 6)]);
-      if (isMe && cam === "drone") glows.push([X, Z, 4.2, COL.meMark, 0.35, 0.82]);
+      // turn signal: front and rear corner on the side it is moving to (side is in the sim's y)
+      const sig = c.crashed ? 0 : signalAt(run, c.id, t);
+      if (sig && blink3) {
+        const sz = -sig * Math.sign(cs || 1);
+        for (const sx of [-1, 1]) part(sx * (L / 2 - 0.05), 0.8, sz * (CW / 2 - 0.1), 0.16, 0.14, 0.24, COL.hazard, 1);
+        part(0.9, 0.62, sz * (CW / 2 + 0.01), 0.18, 0.08, 0.04, COL.hazard, 1);
+        glows.push({ x: X + sn * sz * 1.6, z: Z + cs * sz * 1.6, rx: 1.3, rz: 1.3, col: COL.hazard, a: 0.28 });
+      }
+      if (!c.crashed)                                          // headlight beams on the road ahead
+        glows.push({ x: X + cs * (L / 2 + 7), z: Z - sn * (L / 2 + 7), rx: 7.5, rz: 1.5, yaw, col: COL.beam, a: 0.1 });
+      if (braking) glows.push({ x: X - cs * (L / 2 + 2), z: Z + sn * (L / 2 + 2), rx: 2.6, col: COL.brake, a: 0.3 });
+      if (c.crashed) glows.push({ x: X, z: Z, rx: 3.6, col: COL.crashGlow, a: 0.22 + 0.12 * Math.sin(t * 6) });
+      if (isMe && cam === "drone") glows.push({ x: X, z: Z, rx: 4.2, col: COL.meMark, a: 0.35, inner: 0.82 });
     }
     // transparent: glows on the road, then Relay safety-message rings
     gl.enable(gl.BLEND); gl.depthMask(false); gl.disable(gl.CULL_FACE);
-    for (const [x, z, r, col, a, inner] of glows) this.draw(this.disc, x, 0.03, z, 0, r, 1, r, col, 1, a, inner ?? -1);
+    for (const g of glows) this.draw(this.disc, g.x, 0.03, g.z, g.yaw || 0, g.rx, 1, g.rz ?? g.rx, g.col, 1, g.a, g.inner ?? -1);
+    // radio: safety warnings (red, reach 60 m), manoeuvre requests and answers (blue, direct
+    // range only), beacons if asked for (faint, small)
+    const beacons = $("beacons").checked;
     for (let i = Math.max(0, f.idx - 12); i <= f.idx + 1 && i < run.frames.length; i++) {
       for (const r of run.frames[i].radio || []) {
         const age = t - r.t, e = r.env;
-        if (age < 0 || !e || e.urgency !== 0 || age > 0.45) continue;
+        if (age < 0 || !e) continue;
         const c = f.cars.find(k => k.id === r.from); if (!c) continue;
-        const rad = 1 + age / 0.45 * 60, strength = [0.18, 0.5, 0.95][r.fresh || 0];
-        this.draw(this.disc, c.x, 1.0, -c.y, 0, rad, 1, rad, COL.safety, 1, (1 - age / 0.45) * strength, 1 - 0.7 / rad);
+        if (e.type === T_MANOEUVRE) {
+          if (age > 0.4) continue;
+          const rad = 1 + age / 0.4 * 25;
+          this.draw(this.disc, c.x, 1.05, -c.y, 0, rad, 1, rad, COL.mnv, 1, (1 - age / 0.4) * 0.8, 1 - 0.6 / rad);
+        } else if (e.type === T_BEACON) {
+          if (!beacons || age > 0.25) continue;
+          const rad = 1 + age / 0.25 * 10;
+          this.draw(this.disc, c.x, 0.95, -c.y, 0, rad, 1, rad, COL.beacon, 1, (1 - age / 0.25) * 0.35, 1 - 0.4 / rad);
+        } else if (e.urgency === 0 && age <= 0.45) {
+          const rad = 1 + age / 0.45 * 60, strength = [0.18, 0.5, 0.95][r.fresh || 0];
+          this.draw(this.disc, c.x, 1.0, -c.y, 0, rad, 1, rad, COL.safety, 1, (1 - age / 0.45) * strength, 1 - 0.7 / rad);
+        }
       }
     }
     gl.disable(gl.BLEND); gl.depthMask(true); gl.enable(gl.CULL_FACE);
@@ -360,8 +404,15 @@ class View {
     const items = [];
     for (const c of f.cars) {
       if (cam === "driver" && c.id === me.id) continue;
-      items.push({ x: c.x, y: 2.1, z: -c.y, text: c.crashed ? `✕ ${c.id}` : `${c.id} · ${Math.round(c.v * 3.6)}`,
-                   cls: c.crashed ? "crash" : c.id === me.id ? "me" : "" });
+      const sig = c.crashed ? 0 : signalAt(run, c.id, t);
+      // turn-signal arrow as the camera sees it: towards +y is left when looking east,
+      // right when looking west, and away from the camera (up the screen) in the overview
+      const scr = sig * (cam === "drone" ? 1 : me.dir < 0 ? -1 : 1);
+      const sigTxt = scr > 0 ? (cam === "drone" ? "↑ " : "◀ ") : "";
+      const sigTxtR = scr < 0 ? (cam === "drone" ? " ↓" : " ▶") : "";
+      const marks = c.crashed ? "" : (c.caution ? ` <span class="ca">▼</span>` : "") + (c.no_overtake ? ` <span class="no">⊘</span>` : "");
+      items.push({ x: c.x, y: 2.1, z: -c.y, cls: c.crashed ? "crash" : c.id === me.id ? "me" : "",
+                   html: c.crashed ? `✕ ${c.id}` : `<span class="sig">${sigTxt}</span>${c.id}${c.dir < 0 && me.dir >= 0 ? "↺" : ""} · ${Math.round(c.v * 3.6)}<span class="sig">${sigTxtR}</span>${marks}` });
     }
     for (const o of f.obstacles) items.push({ x: o.x, y: /truck/.test(o.id) ? 4.1 : 2, z: -o.y, text: String(o.id).replace(/_/g, " "), cls: "obs" });
     let n = 0;
@@ -375,7 +426,9 @@ class View {
       if (Math.abs(sx) > 1.05 || Math.abs(sy) > 1.05) continue;
       let el = this.labels[n];
       if (!el) { el = this.labels[n] = document.createElement("div"); this.labelsEl.appendChild(el); }
-      el.className = "lbl " + it.cls; el.textContent = it.text; el.style.display = "";
+      el.className = "lbl " + it.cls; el.style.display = "";
+      if (it.html !== undefined) { if (el._h !== it.html) el.innerHTML = el._h = it.html; }
+      else if (el._h !== it.text) { el.textContent = el._h = it.text; }
       el.style.left = ((sx + 1) / 2 * Wd).toFixed(1) + "px"; el.style.top = ((1 - sy) / 2 * Ht).toFixed(1) + "px";
       n++;
     }
@@ -387,10 +440,13 @@ class View {
     this.badge.className = "badge " + (crashed > 1 ? "bad" : done ? "good" : "");
 
     // the followed car: speed, braking, and why
-    const st = followStatus(run, f, me, lidar);
+    const st = (!me.crashed && moveStatus(run, me, t)) || followStatus(run, f, me, lidar);
+    const lane = laneName(run, laneOf(run, me.y));
     this.follow.innerHTML = `<div><span class="big">${Math.round(me.v * 3.6)}</span> km/h · car ${me.id}` +
+      (me.dir < 0 ? " (oncoming)" : "") + ` · ${lane}` +
       (me.cmd < -1.5 && !me.crashed ? ` · braking ${(-me.cmd).toFixed(1)} m/s²` : "") +
-      `</div><div class="st ${st.cls}">${st.text}</div>`;
+      `</div><div class="st ${st.cls}">${st.text}</div>` +
+      (me.no_overtake && !me.crashed ? `<div class="st2">⊘ told through Relay: don't overtake, the other lane is blocked ahead</div>` : "");
 
     // the last few events
     const past = run.events.filter(e => e.t <= t).slice(-4);
@@ -537,7 +593,7 @@ $("play").onclick = () => { if (!runs.length) return; const dur = Math.max(...ru
 $("restart").onclick = () => { t = 0; draw(); };
 $("scrub").oninput = e => { const dur = Math.max(...runs.map(r => r.duration)); t = e.target.value / 1000 * dur; draw(); };
 $("speed").onchange = e => speed = +e.target.value;
-$("fog").onchange = draw;
+$("fog").onchange = draw; $("beacons").onchange = draw;
 $("car").onchange = e => { followId = +e.target.value; draw(); };
 for (const b of document.querySelectorAll("#cams button")) b.onclick = () => setCam(b.dataset.cam);
 window.addEventListener("resize", () => { sizeViews(); if (runs.length) draw(); });
@@ -549,6 +605,7 @@ document.addEventListener("keydown", e => {
   if (e.code === "ArrowLeft") { t = Math.max(0, t - 0.05); draw(); }
   if (e.key === "c") setCam("chase"); if (e.key === "d") setCam("driver"); if (e.key === "o") setCam("drone");
   if (e.key === "f") { $("fog").checked = !$("fog").checked; draw(); }
+  if (e.key === "b") { $("beacons").checked = !$("beacons").checked; draw(); }
   if (/^[1-9]$/.test(e.key) && [...$("car").options].some(o => o.value === e.key)) { followId = +e.key; $("car").value = e.key; draw(); }
 });
 document.addEventListener("dragover", e => e.preventDefault());
