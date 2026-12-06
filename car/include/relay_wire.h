@@ -62,6 +62,8 @@ struct __attribute__((packed)) rl_sense {
 #define RL_CONTROL_CAUTION       0x04u
 #define RL_CONTROL_NO_OVERTAKE   0x08u
 #define RL_CONTROL_POTHOLE       0x10u
+#define RL_CONTROL_ADVISOR       0x20u
+#define RL_CONTROL_REQUEST       0x40u
 struct __attribute__((packed)) rl_control {
     float    accel_cmd;     /* m/s^2, negative = brake */
     int8_t   target_lane;

@@ -32,10 +32,33 @@ Full example: `car/src/maker_a.c`. Library tests: `car/src/relay_selftest.c`.
 | `relay_recv(r, &m, timeout_ms)` | One message, waiting up to `timeout_ms` (0 = don't wait, -1 = forever). Uses a QNX kernel timeout: no polling. |
 | `relay_send_hazard(r, &hz)` | The standard safety message (`struct relay_hazard`, below). Needs the `relay/safety` ability. |
 | `relay_get_stats(r, &st)` | Counters for this car. |
+| `relay_request_send(r, &q, what, from, to, arg_dm, speed)` | Ask the cars behind you: `MNV_KEEP_GAP`, `MNV_STOP` or `MNV_FOLLOW` (or a lane change). Call again to repeat it; the nonce stays. Passed on up to 8 hops. |
+| `relay_request_take(&q, &m)` | Give it every received message; returns 1 if `m` answers `q` and records it, one row per answering car (`q.r[0..q.n-1]`: ACCEPT/REJECT, what, where, distance, `arg`). |
+| `relay_request_count(&q, &yes, &no)` | How many cars' latest answer is ACCEPT / REJECT. No row means no answer, never a yes. |
+| `relay_request_done(r, &q, speed)` | End the request: the cars go back to their own driving. |
+| `relay_reply_send(r, &a)` | Answer someone else's request (ACCEPT with what you'll do, or REJECT with why). |
 
 If relayd restarts (it is supervised by `relay_guard`), the library reconnects on your
 next call and restores your subscriptions. Tested: sending works again 11 ms after
 relayd was killed. One `relay_t` per thread.
+
+### Asking the cars behind, and reading their answers
+
+```c
+struct relay_request q = { 0 };
+relay_request_send(r, &q, MNV_KEEP_GAP, lane, lane, 200, speed);  /* keep 20 m, please */
+struct relay_msg m;
+while (relay_recv(r, &m, 100) > 0) {     /* until a 100 ms silence */
+    if (relay_request_take(&q, &m)) {
+        int yes, no; relay_request_count(&q, &yes, &no);
+        printf("%d accept, %d reject\n", yes, no);
+    }
+}
+relay_request_done(r, &q, speed);
+```
+
+Each car decides for itself (`car/src/decide.c`) and a request can only make it more
+careful. The full message rules are in [relay-protocol.md](relay-protocol.md).
 
 ## What every received message tells you (`struct relay_in`)
 

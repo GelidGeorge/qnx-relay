@@ -1,0 +1,79 @@
+{
+ "name": "convoy",
+ "description": "Convoy in fog on a two-way road, lidar sees 60 m. Car 1, a slow truck at 50 km/h, leads; cars 2-7 come up behind it at 60 km/h. With Relay the truck asks the cars behind: at 2 s FOLLOW ME at 20 m, at 12 s KEEP DISTANCE 40 m (it is about to brake), at 22 s STOP 90 m ahead (a level crossing). Each car's decision layer answers ACCEPT or REJECT. Without Relay the truck stops at the same place; the cars behind see it with their lidar only.",
+ "tick_hz": 100,
+ "lidar_hz": 20,
+ "lidar_beams": 72,
+ "duration_s": 36,
+ "lanes": [
+  0.0,
+  3.5
+ ],
+ "lane_dirs": [
+  1,
+  -1
+ ],
+ "shoulder_lane": null,
+ "fog": {
+  "lidar_range_m": 60.0,
+  "dropout_at_max_range": 0.3,
+  "noise_m": 0.03
+ },
+ "radio": {
+  "range_m": 300.0,
+  "delay_ms": 2.0,
+  "jitter_ms": 3.0,
+  "loss": 0.05,
+  "rssi_noise_db": 1.5
+ },
+ "cars": [
+  {
+   "id": 1,
+   "x": 300.0,
+   "v": 13.9,
+   "lane": 0,
+   "driver_opts": "-Q 2:follow:20,12:keep:40,22:stop:90"
+  },
+  {
+   "id": 2,
+   "x": 270.0,
+   "v": 16.7,
+   "lane": 0
+  },
+  {
+   "id": 3,
+   "x": 237.0,
+   "v": 16.7,
+   "lane": 0
+  },
+  {
+   "id": 4,
+   "x": 210.0,
+   "v": 16.7,
+   "lane": 0
+  },
+  {
+   "id": 5,
+   "x": 177.0,
+   "v": 16.7,
+   "lane": 0
+  },
+  {
+   "id": 6,
+   "x": 150.0,
+   "v": 16.7,
+   "lane": 0
+  },
+  {
+   "id": 7,
+   "x": 117.0,
+   "v": 16.7,
+   "lane": 0
+  }
+ ],
+ "obstacles": [],
+ "view_m": [
+  60,
+  700
+ ]
+}

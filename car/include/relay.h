@@ -151,7 +151,9 @@ struct __attribute__((packed)) relay_hazard {
  * moves the requester; only its own sensors do. A helper stops helping the moment its own
  * sensors say it is no longer safe. So a lost answer, an old car that cannot answer, or a
  * hacked car sending fake ACCEPTs can delay a manoeuvre but never cause a collision.
- * Sent as SAFETY, direct radio range only (hop limit 0). The nonce is random per request
+ * Sent as SAFETY. Lane changes and passes: direct radio range only (hop limit 0); requests to
+ * the cars behind (KEEP_GAP, STOP, FOLLOW) and their answers: passed on up to 8 hops
+ * (RELAY_REQ_HOPS, relay_api.h). The nonce is random per request
  * (the requester does not know its own rotating id); answers repeat it. */
 enum { MNV_REQUEST = 1, MNV_ACCEPT = 2, MNV_REJECT = 3, MNV_CANCEL = 4, MNV_DONE = 5 };
 /* REQUEST: what for. PASS: "I want to overtake through your lane, the oncoming lane";
@@ -159,21 +161,36 @@ enum { MNV_REQUEST = 1, MNV_ACCEPT = 2, MNV_REJECT = 3, MNV_CANCEL = 4, MNV_DONE
  * answer, with REJECT ONCOMING ("I am in that lane, coming towards you"), until they have
  * gone past the requester. A pass needs no ACCEPT: silence is not permission either, the
  * requester still passes only when its own lidar sees the lane clear. */
-enum { MNV_MAKE_GAP = 1, MNV_PASS = 2, MNV_PASSING = 3 };
+enum { MNV_MAKE_GAP = 1, MNV_PASS = 2, MNV_PASSING = 3,
+/* Requests to the cars BEHIND the requester in its lane (each answers for itself, from its own
+ * sensors, ACCEPT or REJECT; see "Requests to the cars behind" in docs/relay-protocol.md):
+ *   KEEP_GAP  "keep at least arg dm behind the car ahead of you" (a heavy load, a trailer)
+ *   STOP      "I will stop arg dm ahead of my front bumper: stop behind me, in your slot"
+ *   FOLLOW    "follow me as a convoy at arg dm" (each car follows the car ahead of it, at
+ *             the requester's speed at most, and never closer than it can stop from)
+ * Repeated every second while they stand (STOP every 200 ms); DONE ends them. */
+       MNV_KEEP_GAP = 4, MNV_STOP = 5, MNV_FOLLOW = 6 };
 enum { MNV_ACT_SPEED_UP = 1, MNV_ACT_SLOW_DOWN = 2,             /* ACCEPT: what the helper does */
-       MNV_ACT_KEEP_ROOM = 3 };   /* to PASS/PASSING, from the car behind the requester in its
+       MNV_ACT_KEEP_ROOM = 3,     /* to PASS/PASSING, from the car behind the requester in its
                                      lane: "I'm keeping room behind the car you're passing, for
                                      you to drop back into", and it won't overtake meanwhile */
+       MNV_ACT_KEEPING = 4,       /* to KEEP_GAP or FOLLOW: arg = the gap it keeps (dm), which
+                                     may be more than asked: never less than it can stop from */
+       MNV_ACT_STOPPING = 5 };    /* to STOP: arg = distance to its own stop point (dm) */
 enum { MNV_R_NO_ROOM_AHEAD = 1, MNV_R_TRAFFIC_BEHIND = 2,         /* REJECT: why */
-       MNV_R_BRAKING = 3, MNV_R_NOT_SAFE_NOW = 4, MNV_R_ONCOMING = 5 };
+       MNV_R_BRAKING = 3, MNV_R_NOT_SAFE_NOW = 4, MNV_R_ONCOMING = 5,
+       MNV_R_TOO_FAST = 6,        /* FOLLOW: your speed is more than I can stop from within what
+                                     my own sensors see */
+       MNV_R_RISK = 7 };          /* the car's risk advisor (decide.h) judges it unsafe now */
 struct __attribute__((packed)) relay_manoeuvre {
     uint8_t  op;              /* MNV_REQUEST .. MNV_DONE */
-    uint8_t  what;            /* REQUEST: MNV_MAKE_GAP; ACCEPT: MNV_ACT_*; REJECT: MNV_R_* */
+    uint8_t  what;            /* REQUEST: MNV_MAKE_GAP..MNV_FOLLOW; ACCEPT: MNV_ACT_*; REJECT: MNV_R_* */
     uint8_t  from_lane;       /* the requester's lane */
     uint8_t  to_lane;         /* the lane it wants */
     uint32_t nonce;           /* identifies the request */
     uint16_t speed_cms;       /* sender's speed */
-    uint16_t reserved;
+    uint16_t arg;             /* KEEP_GAP, FOLLOW: gap (dm); STOP: stop point ahead of the
+                                 requester (dm); in ACCEPT KEEPING / STOPPING: see above */
 };
 
 /* devctl */

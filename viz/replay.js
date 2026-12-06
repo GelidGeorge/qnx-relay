@@ -57,7 +57,7 @@ function parseRun(text, name) {
     }
   }
   // when each car started braking hard, swerved or slowed, from the frames
-  const braking = new Set(), swerved = new Set(), slowed = new Set(), holed = new Set();
+  const braking = new Set(), swerved = new Set(), slowed = new Set(), holed = new Set(), advised = new Set();
   for (const f of frames) {                    // one line per moment, however many cars slow
     const now = f.cars.filter(c => c.pothole && !holed.has(c.id)).map(c => c.id);
     now.forEach(id => holed.add(id));
@@ -73,6 +73,10 @@ function parseRun(text, name) {
     if (c.swerve && !swerved.has(c.id)) {
       swerved.add(c.id);
       run.events.push({ t: f.t, cls: "warn", text: `car ${c.id} can't stop in time: steers onto the hard shoulder` });
+    }
+    if (c.advisor && !advised.has(c.id)) {
+      advised.add(c.id);
+      run.events.push({ t: f.t, cls: "warn", text: `car ${c.id}: risk advisor (neural network on the car) rates this too risky → holds a slower speed` });
     }
     if (c.caution && !slowed.has(c.id)) {
       slowed.add(c.id);
@@ -104,7 +108,11 @@ function parseRun(text, name) {
  * PASSING asks the oncoming lane; cars that send REJECT ONCOMING answer "I'm in that lane".
  *   run.pass = { asks: {id: [t]}, answers: {id: [t]}, target: {id: car id being passed} } */
 const T_MANOEUVRE = 3, T_BEACON = 0x100;
-const MNV_REQUEST = 1, MNV_REJECT = 3, MNV_PASS = 2, MNV_PASSING = 3, MNV_R_ONCOMING = 5;
+const MNV_REQUEST = 1, MNV_ACCEPT = 2, MNV_REJECT = 3, MNV_PASS = 2, MNV_PASSING = 3, MNV_R_ONCOMING = 5;
+const MNV_KEEP_GAP = 4, MNV_STOP = 5, MNV_FOLLOW = 6, MNV_ACT_KEEP_ROOM = 3, MNV_ACT_STOPPING = 5;
+const REQ_NAME = { 4: "KEEP DISTANCE", 5: "STOP", 6: "FOLLOW ME" };
+const REJ_NAME = { 3: "braking", 4: "not safe now", 6: "too fast for what its lidar sees", 7: "its risk advisor says too risky now" };
+const isReqKind = w => w === MNV_KEEP_GAP || w === MNV_STOP || w === MNV_FOLLOW;
 const isPassMsg = e => e && e.mnv && ((e.mnv.op === MNV_REQUEST && (e.mnv.what === MNV_PASS || e.mnv.what === MNV_PASSING)) ||
                                       (e.mnv.op === MNV_REJECT && e.mnv.what === MNV_R_ONCOMING));
 const ids = l => l.length > 1 ? `cars ${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}` : `car ${l[0]}`;
@@ -149,11 +157,31 @@ function analyseMoves(run) {
   }
   // manoeuvre messages
   const mnv = run.mnv = { asker: new Set(), firstAsk: {}, sends: {}, askedFor: {} };
-  const pass = run.pass = { asks: {}, answers: {}, target: {} }, passNonces = new Set();
-  for (const f of run.frames) for (const r of f.radio || [])
-    if (r.env && r.env.type === T_MANOEUVRE && isPassMsg(r.env)) passNonces.add(r.env.mnv.nonce);
+  const pass = run.pass = { asks: {}, answers: {}, target: {}, room: {} }, passNonces = new Set();
+  // requests to the cars behind (KEEP DISTANCE / STOP / FOLLOW ME) and their answers, by nonce
+  const reqs = run.reqs = {};
+  for (const f of run.frames) for (const r of f.radio || []) {
+    const m = r.env && r.env.type === T_MANOEUVRE && r.env.mnv;
+    if (!m) continue;
+    if (isPassMsg(r.env)) passNonces.add(m.nonce);
+    if (m.op === MNV_REQUEST && isReqKind(m.what) && r.env.hops === 0 && !reqs[m.nonce])
+      reqs[m.nonce] = { from: r.from, what: m.what, arg: m.arg, t0: r.t, sends: [], replies: {} };
+  }
+  for (const f of run.frames) for (const r of f.radio || []) {
+    const m = r.env && r.env.type === T_MANOEUVRE && r.env.mnv, q = m && reqs[m.nonce];
+    if (!q || r.env.hops !== 0) continue;
+    if (m.op === MNV_REQUEST) q.sends.push(r.t);
+    else if (m.op === MNV_ACCEPT || m.op === MNV_REJECT)
+      (q.replies[r.from] = q.replies[r.from] || []).push({ t: r.t, op: m.op, what: m.what, arg: m.arg });
+    else if (m.op === 4 || m.op === 5) q.end = r.t;
+  }
   for (const f of run.frames) for (const r of f.radio || []) {
     if (!r.env || r.env.type !== T_MANOEUVRE) continue;
+    if (r.env.mnv && reqs[r.env.mnv.nonce]) continue;                                    // a request's own traffic
+    if (r.env.mnv && r.env.mnv.op === MNV_ACCEPT && r.env.mnv.what === MNV_ACT_KEEP_ROOM && passNonces.has(r.env.mnv.nonce)) {
+      (pass.room[r.from] = pass.room[r.from] || []).push(r.t);                           // the car behind keeps room
+      continue;
+    }
     if (r.env.mnv && passNonces.has(r.env.mnv.nonce) && !isPassMsg(r.env)) continue;    // a pass's DONE
     if (isPassMsg(r.env)) {
       const k = r.env.mnv.op === MNV_REQUEST ? "asks" : "answers";
@@ -165,6 +193,7 @@ function analyseMoves(run) {
   const frameT = tt => run.frames.find(f => f.t >= tt) || run.frames[run.frames.length - 1];
   const at = (id, tt) => frameT(tt).cars.find(c => c.id === id) || null;
   analysePass(run, frameT);
+  analyseRequests(run);
   for (const id of Object.keys(mnv.sends).map(Number)) {
     const t0 = mnv.sends[id][0], c = at(id, t0), mv = (run.moves[id] || []).find(m => !m.swerve && m.t0 >= t0 - 0.5);
     if ((c && c.caution) || mv) {
@@ -245,6 +274,26 @@ function analysePass(run, frameT) {
   }
   for (const [id, , last] of firsts)
     ev.push({ t: last, cls: "", text: `car ${id} (oncoming) has gone past car ${asker}: stops answering` });
+  for (const [id, ts] of Object.entries(pass.room))
+    ev.push({ t: ts[0], cls: "mnv", text: `car ${id}, behind car ${asker}, answers: "I'll keep room behind the car you're passing and won't overtake"` });
+}
+/* Requests to the cars behind: one line when each is made, one line grouping the first
+ * answers (who accepts, keeping what; who rejects, why), one line for each change of mind. */
+function analyseRequests(run) {
+  const ev = run.events;
+  for (const q of Object.values(run.reqs).sort((a, b) => a.t0 - b.t0)) {
+    const what = REQ_NAME[q.what];
+    ev.push({ t: q.t0, cls: "mnv", text: `car ${q.from} asks the cars behind it through Relay: ${what}` +
+      (q.what === MNV_STOP ? ` (it will stop ${Math.round(q.arg)} m ahead)` : ` at ${Math.round(q.arg)} m`) });
+    const firsts = Object.entries(q.replies).map(([id, l]) => [+id, l[0]]).sort((a, b) => a[1].t - b[1].t);
+    if (!firsts.length) { ev.push({ t: q.t0 + 0.5, cls: "warn", text: `no car answers car ${q.from}'s ${what}: silence is not a yes` }); continue; }
+    const yes = firsts.filter(([, a]) => a.op === MNV_ACCEPT), no = firsts.filter(([, a]) => a.op === MNV_REJECT);
+    const range = l => { const v = l.map(([, a]) => Math.round(a.arg)); const lo = Math.min(...v), hi = Math.max(...v); return lo === hi ? `${lo} m` : `${lo}-${hi} m`; };
+    const t1 = firsts[firsts.length - 1][1].t;
+    if (yes.length) ev.push({ t: t1, cls: "ok", text: `${ids(yes.map(a => a[0]))} accept${yes.length > 1 ? "" : "s"} car ${q.from}'s ${what}: ` +
+      (q.what === MNV_STOP ? `each stops in its own slot behind it` : `keeping ${range(yes)} (never less than it can stop from)`) });
+    for (const [id, a] of no) ev.push({ t: a.t, cls: "warn", text: `car ${id} rejects car ${q.from}'s ${what}: ${REJ_NAME[a.what] || "not safe"}` });
+  }
 }
 // what a car is doing about lane changes at time tt, or null
 function moveStatus(run, c, tt) {
@@ -255,6 +304,21 @@ function moveStatus(run, c, tt) {
       " (no lidar or camera can see it)" };
   }
   const recentIn = (l, w) => (l || []).some(s => s <= tt && tt - s < w);
+  for (const q of Object.values(run.reqs || {})) {        // requests to the cars behind
+    if (tt < q.t0 || (q.end !== undefined && tt > q.end + 0.3)) continue;
+    if (q.from === c.id && recentIn(q.sends, q.what === MNV_STOP ? 0.5 : 1.5)) {
+      const l = Object.values(q.replies).map(r => r.filter(a => a.t <= tt).pop()).filter(Boolean);
+      const y = l.filter(a => a.op === MNV_ACCEPT).length, n = l.length - y;
+      return { cls: "mnv", text: `asking the cars behind: ${REQ_NAME[q.what]}` + (q.what === MNV_STOP ? "" : ` at ${Math.round(q.arg)} m`) +
+        ` · ${y} accept${n ? `, ${n} reject` : ""}` };
+    }
+    const mine = (q.replies[c.id] || []).filter(a => a.t <= tt).pop();
+    if (mine && c.asked) return { cls: "mnv", text: `car ${q.from} asked ${REQ_NAME[q.what]}: accepted, ` +
+      (mine.what === MNV_ACT_STOPPING ? `stopping in its own slot` : `keeping ${Math.round(mine.arg)} m`) };
+    if (mine && mine.op === MNV_REJECT && tt - mine.t < 3) return { cls: "warn", text: `car ${q.from} asked ${REQ_NAME[q.what]}: rejected, ${REJ_NAME[mine.what] || "not safe"}` };
+  }
+  if (c.advisor && !c.crashed) return { cls: "warn", text: "risk advisor (on-board neural network): too fast for what the lidar sees here → slowing" };
+  if (recentIn(pass.room[c.id], 1.2)) return { cls: "mnv", text: `the car ahead is overtaking: keeping room behind car ${pass.target[Object.keys(pass.asks)[0]] ?? "?"}, not overtaking` };
   for (const m of run.moves[c.id] || []) if (m.pass && tt >= m.t0 - 0.05 && tt <= m.t1 + 0.05)
     return m.pass === "out" ? { cls: "warn", text: `pulling out into the oncoming lane to overtake car ${pass.target[c.id] ?? "?"}` }
                             : { cls: "ok", text: `past car ${pass.target[c.id] ?? "?"}: pulling back into ${laneName(run, m.to)}` };
@@ -303,6 +367,7 @@ function decodeEnv(hex) {
   // newer logs keep the start of a manoeuvre message: op, what, from lane, to lane, nonce
   if (e.type === 1 && b.length >= 54) e.hz = { kind: b[42], severity: b[43], gap: v.getUint16(44, true) / 10, lanes: b[50] };
   if (e.type === 3 && b.length >= 50) e.mnv = { op: b[42], what: b[43], from: b[44], to: b[45], nonce: v.getUint32(46, true) };
+  if (e.mnv && b.length >= 54) { e.mnv.speed = v.getUint16(50, true) / 100; e.mnv.arg = v.getUint16(52, true) / 10; }
   return e;
 }
 

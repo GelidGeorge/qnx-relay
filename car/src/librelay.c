@@ -127,3 +127,66 @@ int relay_send_hazard(relay_t *r, const struct relay_hazard *hz) {
 int relay_send_manoeuvre(relay_t *r, const struct relay_manoeuvre *m) {
     return relay_send(r, RELAY_T_MANOEUVRE, RELAY_MAKER_NONE, RELAY_SAFETY, 0, m, sizeof *m);
 }
+
+/* ---- requests and grouped replies (relay_api.h) ---- */
+static uint64_t mono_ns(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
+}
+
+int relay_request_send(relay_t *r, struct relay_request *q, uint8_t what, uint8_t from_lane,
+                       uint8_t to_lane, uint16_t arg, float speed_ms) {
+    if (!q->nonce) {
+        uint32_t n;
+        do n = (uint32_t)(mono_ns() * 2654435761u) ^ (uint32_t)getpid() ^ (uint32_t)random(); while (!n);
+        *q = (struct relay_request){ .nonce = n, .first_ns = mono_ns() };
+    }
+    q->what = what; q->from_lane = from_lane; q->to_lane = to_lane; q->arg = arg;
+    struct relay_manoeuvre m = { .op = MNV_REQUEST, .what = what, .from_lane = from_lane, .to_lane = to_lane,
+                                 .nonce = q->nonce, .speed_cms = (uint16_t)(speed_ms * 100), .arg = arg };
+    /* to every car behind in the lane, not only those in direct radio range: passed on car
+     * to car like a hazard warning (each car decides only for itself) */
+    if (relay_send(r, RELAY_T_MANOEUVRE, RELAY_MAKER_NONE, RELAY_SAFETY, RELAY_REQ_HOPS, &m, sizeof m) != 0) return -1;
+    if (!q->first_arg && q->sends == 0) q->first_arg = arg;
+    q->sent_ns = mono_ns(); q->sends++;
+    return 0;
+}
+
+int relay_request_done(relay_t *r, struct relay_request *q, float speed_ms) {
+    if (!q->nonce) return 0;
+    struct relay_manoeuvre m = { .op = MNV_DONE, .from_lane = q->from_lane, .to_lane = q->to_lane,
+                                 .nonce = q->nonce, .speed_cms = (uint16_t)(speed_ms * 100) };
+    return relay_send(r, RELAY_T_MANOEUVRE, RELAY_MAKER_NONE, RELAY_SAFETY, RELAY_REQ_HOPS, &m, sizeof m);
+}
+
+int relay_reply_send(relay_t *r, const struct relay_manoeuvre *a) {
+    return relay_send(r, RELAY_T_MANOEUVRE, RELAY_MAKER_NONE, RELAY_SAFETY, RELAY_REQ_HOPS, a, sizeof *a);
+}
+
+int relay_request_take(struct relay_request *q, const struct relay_msg *m) {
+    if (!q->nonce || m->in.env.type != RELAY_T_MANOEUVRE || m->in.env.len < sizeof(struct relay_manoeuvre)) return 0;
+    struct relay_manoeuvre a;
+    memcpy(&a, m->payload, sizeof a);
+    if (a.nonce != q->nonce || (a.op != MNV_ACCEPT && a.op != MNV_REJECT)) return 0;
+    int k = 0;
+    while (k < q->n && q->r[k].origin != m->in.env.origin) k++;
+    if (k == q->n) {
+        if (q->n == RELAY_REQ_REPLIES) return 1;          /* table full: counted as heard only */
+        q->n++;
+        q->r[k] = (struct relay_reply){ .origin = m->in.env.origin };
+    }
+    struct relay_reply *y = &q->r[k];
+    y->op = a.op; y->what = a.what; y->arg = a.arg; y->speed_cms = a.speed_cms;
+    y->where = m->in.where; y->cars_between = m->in.cars_between; y->dist_dm = m->in.dist_dm;
+    y->rx_ns = m->in.rx_mono_ns; y->answers++;
+    return 1;
+}
+
+void relay_request_count(const struct relay_request *q, int *accepted, int *rejected) {
+    *accepted = *rejected = 0;
+    for (int k = 0; k < q->n; k++) {
+        if (q->r[k].op == MNV_ACCEPT) (*accepted)++;
+        else (*rejected)++;
+    }
+}

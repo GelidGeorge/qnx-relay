@@ -53,6 +53,8 @@ CONTROL_SWERVE = 0x02                   # emergency steer: change lane quickly
 CONTROL_CAUTION = 0x04                  # slowed down for a hazard reported nearby
 CONTROL_NO_OVERTAKE = 0x08              # "don't overtake": the other lane is blocked ahead
 CONTROL_POTHOLE = 0x10                  # slowing down for a pothole reported ahead
+CONTROL_ADVISOR = 0x20                  # held to the risk advisor's speed
+CONTROL_REQUEST = 0x40                  # keeping a gap / following / stopping as the car ahead asked
 
 # RADIO_TX / RADIO_RX body: signal strength dBm (RX only; 0 on TX), payload length,
 #                           then payload bytes. The simulator never looks inside the

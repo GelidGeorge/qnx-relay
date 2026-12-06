@@ -3,7 +3,7 @@
 CC      = qcc -Vgcc_ntoaarch64le
 CFLAGS  = -O2 -g -Wall -Wextra -Wno-unused-parameter -std=gnu11 -Iinclude
 OUT     = build/aarch64le
-PROGS   = carlink relayd relay_guard driver maker_a relay_selftest relay_spoof relay_chaos relay_conformance
+PROGS   = carlink relayd relay_guard advisor driver maker_a relay_selftest relay_spoof relay_chaos relay_conformance
 HDRS    = $(wildcard include/*.h)
 
 all: $(addprefix $(OUT)/,$(PROGS)) $(OUT)/librelay.a
@@ -21,8 +21,12 @@ $(OUT)/carlink: src/carlink.c $(HDRS) | $(OUT)
 $(OUT)/relayd: src/relayd.c $(HDRS) | $(OUT)
 	$(CC) $(CFLAGS) -o $@ $< -lm -lcrypto
 
-$(OUT)/driver: src/driver.c src/chainbreak.c src/manoeuvre.c $(HDRS) $(OUT)/librelay.a | $(OUT)
-	$(CC) $(CFLAGS) -o $@ src/driver.c src/chainbreak.c src/manoeuvre.c $(OUT)/librelay.a -lm
+$(OUT)/driver: src/driver.c src/chainbreak.c src/manoeuvre.c src/decide.c $(HDRS) $(OUT)/librelay.a | $(OUT)
+	$(CC) $(CFLAGS) -o $@ src/driver.c src/chainbreak.c src/manoeuvre.c src/decide.c $(OUT)/librelay.a -lm
+
+# the risk advisor: a small neural network in its own process (decide.h)
+$(OUT)/advisor: src/advisor.c $(HDRS) | $(OUT)
+	$(CC) $(CFLAGS) -o $@ $< -lm
 
 $(OUT)/relay_selftest: src/relay_selftest.c $(HDRS) $(OUT)/librelay.a | $(OUT)
 	$(CC) $(CFLAGS) -o $@ $< $(OUT)/librelay.a

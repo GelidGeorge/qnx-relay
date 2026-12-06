@@ -66,6 +66,8 @@
 #define PASS_ONCOMING_MS   25.0f     /* oncoming speed assumed when none is known (90 km/h) */
 #define PASS_LC_S          2.3       /* one lane change (3.5 m at 1.5 m/s) */
 #define PASS_MARGIN_S      1.5       /* spare time when the pass is done */
+#define REQ_STOP_DECEL     1.5f      /* a requested (planned) stop: gentle braking */
+#define REQ_STOP_DECEL_MAX 4.0f      /* ... firmer only if the stop point is closer than planned */
 #define PASS_ROOM_M        6.0f      /* a car behind an overtaker keeps this much more room
                                         behind the car being passed, for it to drop back into */
 
@@ -136,6 +138,21 @@ struct driving {
     float onc_dist, onc_speed;        /* nearest oncoming car that answered: estimated
                                          distance (m, from signal strength) and its speed */
     double onc_t;
+    /* requests from the car ahead (decide.h): keep a gap, follow as a convoy, stop */
+    float req_gap_m;                  /* gap to keep behind the car ahead; NAN = none */
+    double req_gap_until;
+    float follow_v;                   /* convoy: at most this speed (the requester's) */
+    double follow_until;
+    double req_stop_odo;              /* planned stop point (odometer m), NAN = none */
+    double req_stop_until;
+    /* risk advisor (decide.h): 0..1, NAN = not known (advisor off, late or gone) */
+    float risk;
+    double risk_t;
+    int ai;                           /* driver -A: the advisor may make the car more careful */
+    float ai_speed;                   /* the advisor's speed limit (m/s) while ai_speed_until */
+    double ai_speed_until;
+    double first_ai_caution_t;
+    unsigned ai_cautions;
     /* potholes reported by Relay */
     double pothole_odo;               /* next reported pothole in this lane (odometer m), NAN = none */
     int pothole_slow;                 /* slowing down or holding speed for it */
@@ -153,7 +170,9 @@ static inline void driving_init(struct driving *d, float reaction_s) {
                            .pass_lane = -1, .pass_home = -1, .slow_since = -1, .pass_asked_at = -1,
                            .pass_veto_until = -1, .pass_in_since = -1, .pothole_odo = NAN, .first_pass_t = -1, .first_veto_t = -1,
                            .lidar_range = 120.0f, .behind_passer_until = -1, .held_sight_t = -1, .held_rear_t = -1, .held_ahead_t = -1, .first_room_t = -1,
-                           .onc_dist = NAN, .onc_speed = NAN, .onc_t = -1 };
+                           .onc_dist = NAN, .onc_speed = NAN, .onc_t = -1,
+                           .req_gap_m = NAN, .req_gap_until = -1, .follow_until = -1, .req_stop_odo = NAN,
+                           .req_stop_until = -1, .risk = NAN, .risk_t = -1, .first_ai_caution_t = -1, .ai_speed_until = -1 };
     for (int i = 0; i < CAR_MAX_LANES; i++) d->lane_near[i] = d->side_x[i] = d->rear_near[i] = NAN;
 }
 
@@ -476,6 +495,26 @@ static inline float driving_decide(struct driving *d, double t, float v, int cra
         float follow = d->lead_v + 0.5f * (d->gap - FOLLOW_GAP_M);   /* stay behind slower traffic */
         if (follow < want) want = follow;
     }
+    /* requests from the car ahead, as this car's decision layer accepted them (decide.c):
+     * a gap to keep, a convoy speed, a planned stop. Each only lowers what the car wants. */
+    if (t < d->req_gap_until && !isnan(d->req_gap_m) && !isnan(d->gap)) {
+        float keep = d->lead_v + 0.5f * (d->gap - d->req_gap_m);
+        if (keep < want) want = keep;
+    }
+    if (t < d->follow_until) {
+        if (d->follow_v < want) want = d->follow_v;
+        if (isnan(d->gap) && want > v) want = v;        /* can't see the car ahead: don't close in */
+    }
+    if (t < d->req_stop_until && !isnan(d->req_stop_odo)) {
+        float room = (float)(d->req_stop_odo - d->odo);
+        float vs = room > 0.3f ? sqrtf(2.0f * REQ_STOP_DECEL * room) : 0;   /* gentle stop there */
+        if (vs < want) want = vs;
+        if (room < 0.5f && v < 0.3f) return -1.0f;      /* stopped at the point: hold */
+    }
+    int ai_slow = 0;
+    if (t < d->ai_speed_until && d->ai_speed < want) {  /* the risk advisor's speed */
+        want = d->ai_speed; ai_slow = 1;
+    }
     if (t < d->behind_passer_until && !isnan(d->gap)) {    /* the car ahead is overtaking: */
         float room = FOLLOW_GAP_M + d->car_len + PASS_ROOM_M;   /* leave it room to drop back */
         float keep = d->lead_v + 0.5f * (d->gap - room);
@@ -488,7 +527,14 @@ static inline float driving_decide(struct driving *d, double t, float v, int cra
         if (v > want + 0.5f) return -CAUTION_DECEL;
     }
     float a = CRUISE_GAIN * (want - v);
-    float hi = d->passing == 1 ? PASS_ACCEL : 1, lo = d->pass_speed > 0 || t < d->behind_passer_until ? -3 : -1;
+    int asked = t < d->req_gap_until || t < d->follow_until || t < d->req_stop_until;
+    float hi = d->passing == 1 ? PASS_ACCEL : 1,
+          lo = d->pass_speed > 0 || t < d->behind_passer_until || asked || ai_slow ? -CAUTION_DECEL : -1;
+    if (t < d->req_stop_until && !isnan(d->req_stop_odo)) {       /* follow the stopping curve */
+        float room = (float)(d->req_stop_odo - d->odo), need = v * v / (2.0f * (room > 0.5f ? room : 0.5f));
+        if (need > -a) a = -need;
+        lo = -REQ_STOP_DECEL_MAX;
+    }
     return a > hi ? hi : a < lo ? lo : a;
 }
 

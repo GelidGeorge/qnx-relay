@@ -336,10 +336,13 @@ static int ahead_lookup(uint32_t id, uint32_t *dist, int *index) {
 }
 
 /* Is car `id` behind this car? True if a fresh neighbour lists us as ahead of it. */
-static int is_behind(uint32_t id) {
+/* Is `id` behind this car? Its own beacon lists the cars ahead of it: if this car is in
+ * that list, it is behind, at the distance and with the cars in between that list gives. */
+static int is_behind(uint32_t id, uint32_t *dist, int *idx) {
     struct neigh *n = neigh_find(id, 0);
     if (!n || now_ns() - n->seen_ns > NEIGH_FRESH_NS) return 0;
-    for (int i = 0; i < n->b.n; i++) if (n->b.ahead[i].id == my_id) return 1;
+    for (int i = 0; i < n->b.n; i++)
+        if (n->b.ahead[i].id == my_id) { *dist = n->b.ahead[i].dist_dm; *idx = i; return 1; }
     return 0;
 }
 
@@ -355,10 +358,10 @@ static void locate(const struct relay_env *e, struct relay_in *in) {
         in->where = RELAY_WHERE_AHEAD; in->dist_dm = d + e->chain_dm;
         /* cars before the relaying car, the relaying car itself, and those it counted */
         if (e->chain_cars != RELAY_COUNT_NONE) in->cars_between = (uint8_t)(idx + 1 + e->chain_cars);
-    } else if (is_behind(e->origin)) {
+    } else if (is_behind(e->origin, &d, &idx)) {
         /* only the originator's own list counts: a car behind us passing a message on says
          * nothing about where it came from (it may be oncoming traffic, or far ahead) */
-        in->where = RELAY_WHERE_BEHIND;
+        in->where = RELAY_WHERE_BEHIND; in->dist_dm = d; in->cars_between = (uint8_t)idx;
     }
 }
 

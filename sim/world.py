@@ -280,7 +280,9 @@ class World:
                           "swerve": bool(c.flags & wire.CONTROL_SWERVE),
                           "caution": bool(c.flags & wire.CONTROL_CAUTION),
                           "no_overtake": bool(c.flags & wire.CONTROL_NO_OVERTAKE),
-                          "pothole": bool(c.flags & wire.CONTROL_POTHOLE)}
+                          "pothole": bool(c.flags & wire.CONTROL_POTHOLE),
+                          "advisor": bool(c.flags & wire.CONTROL_ADVISOR),
+                          "asked": bool(c.flags & wire.CONTROL_REQUEST)}
                          for c in self.cars.values()],
                 "obstacles": [{"id": o.id, "x": o.x, "y": o.y, "l": o.l, "w": o.w} for o in self.obstacles]}
 

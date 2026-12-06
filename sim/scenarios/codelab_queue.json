@@ -1,0 +1,60 @@
+{
+ "name": "codelab_queue",
+ "description": "Relay codelab: four cars in one lane on a clear road (lidar 120 m). Car 1 leads at 50 km/h; cars 2-4 follow at 60 km/h with uneven gaps (Relay's lidar positioning needs them uneven). Car 1 runs no requests of its own: the codelab's app, ask, makes them.",
+ "tick_hz": 100,
+ "lidar_hz": 20,
+ "lidar_beams": 72,
+ "duration_s": 30,
+ "lanes": [
+  0.0,
+  3.5
+ ],
+ "lane_dirs": [
+  1,
+  -1
+ ],
+ "shoulder_lane": null,
+ "fog": {
+  "lidar_range_m": 120.0,
+  "dropout_at_max_range": 0.3,
+  "noise_m": 0.03
+ },
+ "radio": {
+  "range_m": 300.0,
+  "delay_ms": 2.0,
+  "jitter_ms": 3.0,
+  "loss": 0.05,
+  "rssi_noise_db": 1.5
+ },
+ "cars": [
+  {
+   "id": 1,
+   "x": 200.0,
+   "v": 13.9,
+   "lane": 0
+  },
+  {
+   "id": 2,
+   "x": 170.0,
+   "v": 16.7,
+   "lane": 0
+  },
+  {
+   "id": 3,
+   "x": 136.0,
+   "v": 16.7,
+   "lane": 0
+  },
+  {
+   "id": 4,
+   "x": 107.0,
+   "v": 16.7,
+   "lane": 0
+  }
+ ],
+ "obstacles": [],
+ "view_m": [
+  60,
+  600
+ ]
+}

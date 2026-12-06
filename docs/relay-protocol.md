@@ -167,9 +167,26 @@ Messages can only hold a pass back, end it early, or slow an oncoming car. They 
 start one. **Silence is not permission**: an old car without Relay can't answer, so the
 overtaking car still needs its own lidar to see the lane clear, exactly as without Relay.
 In fog that is only 35 m, so Relay removes the head-on crashes with cars that have it and
-changes nothing about cars that don't. The radio reaches about 300 m, about what a pass at
-these speeds needs; a longer pass would need the oncoming car's distance, which a
-signal-strength reading can't give reliably.
+changes nothing about cars that don't.
+
+Three more checks come from the overtaking car's own side:
+
+- **The car behind.** Before pulling out, the car checks its rear lidar for a car closing
+  in the other lane. Its REQUEST PASS also reaches the cars behind it in its own lane; each
+  answers ACCEPT KEEP_ROOM ("I'll keep room behind the car you're passing and won't
+  overtake") and holds its own pass while this one is out, so two cars never pull out
+  together and the passer always has a gap to return to.
+- **How far away the oncoming car is.** REJECT ONCOMING carries the oncoming car's speed.
+  Its signal strength gives a rough distance (free space: -40 dBm at 1 m, 20 dB weaker for
+  every tenfold distance). The overtaking car waits until the two would have met, plus
+  0.5 s, then checks again: wait for it to pass, then go. The estimate is rough, so it only
+  ever lengthens the wait; the lidar check still decides.
+- **Clear-road rule** (driving option `-R`). The car pulls out only if it can see enough
+  clear road for the whole pass: (time to pass + 1.5 s margin) x (its speed + the oncoming
+  speed, at least 25 m/s, 90 km/h). At 80 km/h past a 50 km/h car that is several hundred
+  metres, so in fog it never overtakes. This is the rule a careful human driver follows
+  (India's driving regulations 2017, reg. 14(5): overtake only when the road ahead is clear
+  for a long enough distance).
 
 **Why this protocol isn't for the last second.** An emergency, such as a car directly
 ahead crashing, leaves well under a second. Messages cross in a few milliseconds, but
@@ -178,6 +195,46 @@ sensors alone: braking, or the hard shoulder if its lidar shows it clear. The ma
 protocol uses the seconds that Relay's early warning buys. A car hears "lane blocked 300 m
 ahead" long before it can see anything, and can get out of that lane before it becomes the
 next car standing in the fog.
+
+### MANOEUVRE: requests to the cars behind (KEEP DISTANCE, STOP, FOLLOW ME)
+
+A car can ask the cars behind it in its lane to do something. Each one decides for itself
+and answers; the requester sees every answer, grouped by car.
+
+```
+requesting car                               each car behind it in the same lane
+  REQUEST KEEP_GAP  arg = gap          ──▶     ACCEPT KEEPING  arg = the gap it will keep
+  REQUEST STOP      arg = stop point   ──▶    ACCEPT STOPPING arg = metres to its own stop point
+  REQUEST FOLLOW    speed = requester's ──▶    ACCEPT KEEPING, or
+                                               REJECT TOO_FAST (can't stop from that speed in
+                                               what it sees), REJECT RISK (advisor rates it
+                                               above 0.7), REJECT BRAKING (already braking)
+  repeated: STOP every 200 ms, others every 1 s; each answer re-sent on a change or after 1 s
+  DONE ──▶                                     the request ends; cars go back to their own driving
+```
+
+- **Who answers.** Only cars that Relay places BEHIND the requester in the same lane (from
+  the sender's beacon list: distance and the cars in between). Requests and answers are
+  passed on up to 8 hops, so the 7th car back still hears and is heard.
+- **What an answer can do.** Like every message, a request can only make a car more
+  careful: a bigger gap, a lower speed, an earlier stop. ACCEPT KEEPING uses the larger of
+  the asked gap and the car's own minimum (speed x (reaction + 0.6 s) + 3 m), made bigger
+  still when the advisor rates the risk higher. STOP is accepted at a point short of the
+  requester: the stop point less a car length and spacing for each car in between. FOLLOW
+  never raises a car's speed above what it would drive anyway.
+- **Grouping.** librelay keeps each request's latest answer per car (`relay_request_take`,
+  up to 16 cars), so an app sees "cars 2-7 accept, keeping 33 m" rather than a stream of
+  repeats. See the [developer guide](relay-developer-guide.md).
+- **Silence.** A car that doesn't answer is a car without Relay, or out of range. The
+  requester still drives on its own sensors; a request never moves the requester.
+
+| Field | KEEP_GAP | STOP | FOLLOW |
+|---|---|---|---|
+| `what` | 4 | 5 | 6 |
+| `arg` (decimetres) | gap | stop point ahead of the requester's front | follow gap |
+| `speed_cms` | requester's speed | requester's speed | speed to follow at |
+| ACCEPT `act` / `arg` | KEEPING (4) / gap kept | STOPPING (5) / m to its stop | KEEPING (4) / gap kept |
+| REJECT `why` | never | never | TOO_FAST (6), RISK (7), BRAKING (3) |
 
 ## What an attacker can do, and what stops it
 
@@ -202,12 +259,13 @@ The results are medians over 3 runs on 8 QNX cars; see [results.md](results.md).
 | Beacons | 10 per second |
 | Hazard resend | every 200 ms while it lasts |
 | Freshness limit | 1 s old, or 1 s in the future |
-| Hop limit | at most 16 (hazards: 8; manoeuvres and beacons: 0) |
+| Hop limit | at most 16 (hazards and requests to cars behind: 8; other manoeuvres and beacons: 0) |
 | Sending limits per car | NORMAL 100 frames/s, BULK 50 frames/s (own and relayed together); SAFETY none |
 | Duplicate memory | 10 s |
 | Id change | every 60 s |
 | Sense check | 0.5 s of clear view, within 80% of lidar range; liar ignored for 10 s |
 | Manoeuvre | request every 200 ms, give up after 8 s, help lasts 1 s after the last request, speed change at most 4 m/s at 1 m/s² |
+| Requests to cars behind | STOP every 200 ms, others every 1 s; passed on up to 8 hops; an accepted request lasts 2 s after the last copy; up to 16 answers grouped per request |
 
 ## Conformance test
 

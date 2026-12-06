@@ -28,6 +28,7 @@
 #include "carlink.h"
 #include "driving.h"
 #include "relay_api.h"
+#include "decide.h"
 
 #define MNV_REQUEST_EVERY_S 0.2
 #define MNV_GIVE_UP_S       8.0
@@ -77,7 +78,24 @@ struct manoeuvre {
     /* overtaking: as the car behind an overtaker */
     uint32_t room_nonce;
     unsigned room_kept;
+    /* requests to the cars behind (driver -Q): the plan, the one standing, the ones done */
+    struct { double t; int what; float arg_m; } plan[8];
+    int nplan, next_plan;
+    struct relay_request req;         /* the standing request and its grouped replies */
+    double req_last_tx;
+    struct relay_request done[8];
+    int ndone;
+    /* requests from the car ahead: what this car answered */
+    uint32_t ans_nonce;
+    int ans_op, ans_code;
+    float ans_arg;
+    double ans_t;
+    unsigned ans_accepts, ans_rejects;
+    char ans_log[6][120];             /* the first answers, for the report */
+    int nans_log;
 };
+/* driver -Q "T:kind:METRES,...": at T s send kind (keep | stop | follow) with METRES. */
+int manoeuvre_plan(struct manoeuvre *mv, const char *spec);
 
 void manoeuvre_init(struct manoeuvre *mv, int off);
 /* A RELAY_T_MANOEUVRE message from another car. */

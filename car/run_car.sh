@@ -17,19 +17,24 @@
 #              CHAOS_S     if set, "crash everything" on this car after CHAOS_S s (relay_chaos;
 #                          CHAOS_OPTS: which faults, default all)
 #              KILL_RELAYD_S  if set, kill relayd (SIGKILL) after that many seconds (restart test)
+#              ADVISOR_OPTS extra advisor options (e.g. -I: no priority inheritance)
+#              APP         if set, also run this command here (in /tmp/relay, after relayd starts):
+#                          an app of your own, e.g. the Relay codelab's "./ask keep 40"
 #              TRACE_SECS  if set, record a QNX kernel trace for that many seconds to
 #                          /dev/shmem/relay.kev (tracelogger)
 # Output goes to /tmp/relay/car.log. Exits when the simulator ends the run.
 ID=$1; MODEL=${CAR_MODEL:-${2:-human}}; SIM=${3:-10.0.2.2}
 cd /tmp/relay || exit 1
 # stop a previous run's programs, users of the devices first and carlink last
-for p in relay_conformance relay_chaos relay_spoof maker_a driver relay_guard relayd carlink; do slay -f "$p" >/dev/null 2>&1; done
+for p in relay_conformance relay_chaos relay_spoof maker_a driver advisor relay_guard relayd carlink; do slay -f "$p" >/dev/null 2>&1; done
 if [ -n "${TRACE_SECS:-}" ]; then
   rm -f /dev/shmem/relay.kev
   tracelogger -w -k 32 -b 1024 -s "$TRACE_SECS" -f /dev/shmem/relay.kev >/dev/null 2>&1 &
 fi
 ./carlink -i "$ID" -s "$SIM" &
 waitfor /dev/vehicle/control 5 >/dev/null || { echo "carlink did not start"; exit 1; }
+# the risk advisor (decide.h): its own process at a low priority; the driver uses it with -A
+./advisor ${ADVISOR_OPTS:-} &
 case "$MODEL" in
   lab-dut)        # conformance test: relayd and an app reporting what it delivers
     ./relay_guard ./relayd ${RELAY_OPTS:-} &
@@ -55,10 +60,12 @@ case "$MODEL" in
     [ -n "${LIE_S:-}" ] && ./relay_spoof -l "$LIE_S" &
     [ -n "${FAKE_S:-}" ] && ./relay_spoof -a "$FAKE_S" &
     [ -n "${CHAOS_S:-}" ] && ./relay_chaos ${CHAOS_OPTS:-} "$CHAOS_S" &
+    [ -n "${APP:-}" ] && (eval "$APP") &
     [ -n "${KILL_RELAYD_S:-}" ] && (sleep "$KILL_RELAYD_S"; slay -s KILL -f relayd) &
     ./driver -m "${MODEL%+relay}" -r ${DRIVER_OPTS:-}
-    sleep 1; slay -f maker_a >/dev/null 2>&1 ;;
+    sleep 1; slay -f maker_a >/dev/null 2>&1; slay -f advisor >/dev/null 2>&1 ;;
   *)
-    ./driver -m "$MODEL" ${DRIVER_OPTS:-} ;;
+    ./driver -m "$MODEL" ${DRIVER_OPTS:-}
+    slay -f advisor >/dev/null 2>&1 ;;
 esac
 wait

@@ -74,6 +74,41 @@ void manoeuvre_on_msg(struct manoeuvre *mv, struct driving *d, const struct car_
             }
             return;
         }
+        if (q.what == MNV_KEEP_GAP || q.what == MNV_STOP || q.what == MNV_FOLLOW) {
+            /* a request from the car ahead of me in my lane (or further ahead in it):
+             * my decision layer decides, and I answer it */
+            if (mv->off || q.from_lane != s->lane || q.from_lane >= d->lanes || !d->same_way[q.from_lane] ||
+                m->in.where != RELAY_WHERE_AHEAD) return;
+            float dist = relay_msg_dist_m(m);
+            if (dist < 0) return;
+            int act = 0, why = 0; float arg = 0;
+            int between = m->in.cars_between == RELAY_COUNT_NONE ? (int)(dist / (d->car_len + SLOT_SPACING_M)) : m->in.cars_between;
+            int yes = decide_request(d, s, t, q.what, q.arg / 10.0f, q.speed_cms / 100.0f, dist, between, &act, &arg, &why);
+            int op = yes ? MNV_ACCEPT : MNV_REJECT, code = yes ? act : why;
+            if (q.nonce != mv->ans_nonce || op != mv->ans_op || code != mv->ans_code ||
+                fabsf(arg - mv->ans_arg) > 2.0f || t - mv->ans_t > 1.0) {
+                struct relay_manoeuvre a = { .op = (uint8_t)op, .what = (uint8_t)code, .from_lane = q.from_lane,
+                                             .to_lane = q.to_lane, .nonce = q.nonce,
+                                             .speed_cms = (uint16_t)(s->speed * 100), .arg = (uint16_t)(arg * 10) };
+                relay_reply_send(rl, &a);
+                if (q.nonce != mv->ans_nonce || op != mv->ans_op || code != mv->ans_code) {
+                    if (yes) mv->ans_accepts++; else mv->ans_rejects++;
+                    if (mv->nans_log < 6) {
+                        static const char *kind[] = { [MNV_KEEP_GAP] = "KEEP DISTANCE", [MNV_STOP] = "STOP", [MNV_FOLLOW] = "FOLLOW ME" };
+                        static const char *rsn[] = { [MNV_R_BRAKING] = "braking", [MNV_R_TOO_FAST] = "too fast for what my lidar sees",
+                                                     [MNV_R_RISK] = "risk advisor: too risky now", [MNV_R_NOT_SAFE_NOW] = "not safe now" };
+                        if (yes) snprintf(mv->ans_log[mv->nans_log++], sizeof mv->ans_log[0],
+                                          "t=%.1f s %s %.0f m from %.0f m ahead: ACCEPT, %s %.0f m", t, kind[q.what], q.arg / 10.0f,
+                                          dist, act == MNV_ACT_STOPPING ? "stopping in" : "keeping", arg);
+                        else snprintf(mv->ans_log[mv->nans_log++], sizeof mv->ans_log[0],
+                                      "t=%.1f s %s %.0f m from %.0f m ahead: REJECT, %s", t, kind[q.what], q.arg / 10.0f,
+                                      dist, why < 8 && rsn[why] ? rsn[why] : "-");
+                    }
+                }
+                mv->ans_nonce = q.nonce; mv->ans_op = op; mv->ans_code = code; mv->ans_arg = arg; mv->ans_t = t;
+            }
+            return;
+        }
         /* someone wants into my lane? */
         if (mv->off || q.to_lane != s->lane || q.from_lane >= d->lanes || !d->same_way[q.from_lane]) return;
         float x = d->side_x[q.from_lane];
@@ -99,6 +134,7 @@ void manoeuvre_on_msg(struct manoeuvre *mv, struct driving *d, const struct car_
     }
     case MNV_ACCEPT:
     case MNV_REJECT:                                         /* an answer to my request? */
+        if (relay_request_take(&mv->req, m)) return;         /* KEEP / STOP / FOLLOW: grouped */
         if (q.op == MNV_REJECT && q.what == MNV_R_ONCOMING && mv->pass_nonce && q.nonce == mv->pass_nonce) {
             /* a car is coming the other way in the lane I want to pass in: hold the pass.
              * Group the replies by car: smooth each one's signal strength, estimate how far
@@ -149,6 +185,10 @@ void manoeuvre_on_msg(struct manoeuvre *mv, struct driving *d, const struct car_
         return;
     case MNV_DONE:
     case MNV_CANCEL:
+        if (q.nonce && q.nonce == mv->ans_nonce) {           /* the request I followed is over */
+            d->req_gap_until = d->follow_until = d->req_stop_until = 0;
+            mv->ans_nonce = 0;
+        }
         if (mv->helping && q.nonce == mv->helping) stop_helping(mv, d);
         return;
     }
@@ -163,6 +203,77 @@ static int pick_lane(const struct driving *d) {
         if (best < 0 || fabsf(d->lane_dy[i]) < fabsf(d->lane_dy[best])) best = i;
     }
     return best;
+}
+
+int manoeuvre_plan(struct manoeuvre *mv, const char *spec) {
+    char buf[256];
+    snprintf(buf, sizeof buf, "%s", spec);
+    for (char *tok = strtok(buf, ","); tok && mv->nplan < 8; tok = strtok(NULL, ",")) {
+        char kind[16]; double at; float m;
+        if (sscanf(tok, "%lf:%15[a-z]:%f", &at, kind, &m) != 3) return -1;
+        int what = !strcmp(kind, "keep") ? MNV_KEEP_GAP : !strcmp(kind, "stop") ? MNV_STOP
+                 : !strcmp(kind, "follow") ? MNV_FOLLOW : 0;
+        if (!what) return -1;
+        mv->plan[mv->nplan].t = at; mv->plan[mv->nplan].what = what; mv->plan[mv->nplan].arg_m = m;
+        mv->nplan++;
+    }
+    return 0;
+}
+
+/* Requests to the cars behind, from the plan: send each when due, repeat it while it stands
+ * (STOP every 200 ms, the others every second), end it with DONE when the next one starts.
+ * This car stops itself where a STOP says it will. */
+static void request_update(struct manoeuvre *mv, struct driving *d, const struct car_sense *s,
+                           relay_t *rl, double t) {
+    if (mv->next_plan < mv->nplan && t >= mv->plan[mv->next_plan].t && !s->crashed) {
+        if (mv->req.nonce) {
+            relay_request_done(rl, &mv->req, s->speed);
+            if (mv->ndone < 8) mv->done[mv->ndone++] = mv->req;
+        }
+        mv->req = (struct relay_request){ 0 };
+        mv->req_last_tx = -1;
+        if (mv->plan[mv->next_plan].what == MNV_STOP) {
+            d->req_stop_odo = d->odo + mv->plan[mv->next_plan].arg_m;
+            d->req_stop_until = 1e9;
+        }
+        mv->next_plan++;
+    }
+    if (mv->next_plan == 0) return;
+    int k = mv->next_plan - 1;
+    double every = mv->plan[k].what == MNV_STOP ? 0.2 : 1.0;
+    if (mv->req_last_tx >= 0 && t - mv->req_last_tx < every) return;
+    uint16_t arg = (uint16_t)(mv->plan[k].what == MNV_STOP && !isnan(d->req_stop_odo)
+                              ? fmax(0.0, d->req_stop_odo - d->odo) * 10 : mv->plan[k].arg_m * 10);
+    if (relay_request_send(rl, &mv->req, (uint8_t)mv->plan[k].what, (uint8_t)s->lane, (uint8_t)s->lane, arg, s->speed) == 0)
+        mv->req_last_tx = t;
+}
+
+static void request_report(struct relay_request copy) {
+    struct relay_request *q = &copy;
+    static const char *kind[] = { [MNV_KEEP_GAP] = "KEEP DISTANCE", [MNV_STOP] = "STOP", [MNV_FOLLOW] = "FOLLOW ME" };
+    static const char *rsn[] = { [MNV_R_BRAKING] = "braking", [MNV_R_TOO_FAST] = "too fast for what it sees",
+                                 [MNV_R_RISK] = "risk advisor", [MNV_R_NOT_SAFE_NOW] = "not safe now" };
+    int yes, no;
+    relay_request_count(q, &yes, &no);
+    printf("manoeuvre: asked the cars behind %s %.0f m (%u times): %d accept, %d reject\n",
+           q->what < 7 && kind[q->what] ? kind[q->what] : "?", q->first_arg / 10.0, q->sends, yes, no);
+    for (int i = 0; i < q->n; i++) {             /* nearest first */
+        int k = i;
+        for (int j = i + 1; j < q->n; j++) if (q->r[j].dist_dm < q->r[k].dist_dm) k = j;
+        struct relay_reply y = q->r[k];
+        q->r[k] = q->r[i]; q->r[i] = y;
+        char where[48];
+        if (y.where == RELAY_WHERE_BEHIND && y.dist_dm != RELAY_DIST_NONE)
+            snprintf(where, sizeof where, "%.0f m behind%s", y.dist_dm / 10.0,
+                     y.cars_between == 0 ? ", right behind" : "");
+        else snprintf(where, sizeof where, "position unknown");
+        if (y.op == MNV_ACCEPT)
+            printf("manoeuvre:   car %s: ACCEPT, %s %.0f m (%u answers)\n", where,
+                   y.what == MNV_ACT_STOPPING ? "stopping, last said" : "keeping", y.arg / 10.0, y.answers);
+        else
+            printf("manoeuvre:   car %s: REJECT, %s (%u answers)\n", where,
+                   y.what < 8 && rsn[y.what] ? rsn[y.what] : "-", y.answers);
+    }
 }
 
 /* Overtaking: ask the oncoming lane while this car wants to pass or is passing. */
@@ -189,6 +300,7 @@ void manoeuvre_update(struct manoeuvre *mv, struct driving *d, const struct car_
                       relay_t *rl, double t) {
     if (mv->off) return;
     pass_update(mv, d, s, rl, t);
+    request_update(mv, d, s, rl, t);
 
     /* helper: keep helping only while asked and while still safe */
     if (mv->helping) {
@@ -243,6 +355,9 @@ void manoeuvre_update(struct manoeuvre *mv, struct driving *d, const struct car_
 }
 
 void manoeuvre_report(const struct manoeuvre *mv) {
+    for (int i = 0; i < mv->ndone; i++) request_report(mv->done[i]);
+    if (mv->req.nonce) request_report(mv->req);
+    for (int i = 0; i < mv->nans_log; i++) printf("manoeuvre: request from the car ahead, %s\n", mv->ans_log[i]);
     if (mv->first_ask_t >= 0) {
         printf("manoeuvre: lane blocked, asked to change lane at t=%.2f s: %u requests, %u accepts "
                "(%u while the own lidar saw no gap: waited), %u rejects (no room ahead %u, traffic behind %u, "

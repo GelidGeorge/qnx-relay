@@ -73,6 +73,9 @@ struct car_lidar {
 #define CAR_CAUTION       0x04u     /* shown to the driver: slowed for a hazard reported nearby */
 #define CAR_NO_OVERTAKE   0x08u     /* shown to the driver: don't overtake, other lane blocked */
 #define CAR_POTHOLE       0x10u     /* shown to the driver: slowing for a pothole reported ahead */
+#define CAR_ADVISOR       0x20u     /* shown to the driver: held to the risk advisor's speed */
+#define CAR_REQUEST       0x40u     /* shown to the driver: keeping a gap, following or stopping
+                                       as the car ahead asked (and this car accepted) */
 struct car_control {
     float    accel_cmd;       /* m/s^2, negative = brake */
     int8_t   target_lane;
