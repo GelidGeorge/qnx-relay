@@ -67,10 +67,14 @@ froze control loops for up to 400 ms and caused 2 crashes (kernel-trace proven).
 once on every car (relayd killed and crashed, a car maker's app hogging the CPU, crashing, grabbing memory,
 trying the controls and flooding the radio) still gives 1 crash; that test found four holes, all fixed. A
 35-check protocol conformance test passes 35 of 35. Relay restarts after a crash with apps reconnecting in
-~11 ms. Crash site on a two-way road: 8 crashes without Relay, 1 with it (a tailgater takes
+about 12 ms. Crash site on a two-way road: 8 crashes without Relay, 1 with it (a tailgater takes
 the hard shoulder; oncoming cars slow for debris in their lane). Forged warnings: 6–7
 cars brake hard without signing, 0 with it. Replayed genuine
-warnings: 4–6 cars brake hard without signing, 0 with it.
+warnings: 4–6 cars brake hard without signing, 0 with it. Overtaking in fog, where the
+driver sees only 35 m of the oncoming lane: 4 crashes without Relay, 0 with it (oncoming
+cars answer "I'm in that lane"). A pothole hidden under rainwater: 6 cars hit it at 80 km/h
+without Relay, 1 with it (the first car's wheel feels it; the rest cross at 30). Every number
+is from 3 runs on the 8 QNX cars, and each feature has a switch to turn it off and measure it.
 
 ### How I built it
 C on QNX 8.0 with the SDP 8.0 toolchain (`qcc`, GCC 12.2): resource managers, message
@@ -96,7 +100,48 @@ Real vehicle-to-vehicle radio drivers behind `/dev/radio`, per-vehicle certifica
 lidar.
 
 ### Evidence of QNX use
-See the "Evidence of QNX use" table in README.md: file and function for every QNX feature used.
+Everything under `car/` is C built with the QNX SDP 8.0 toolchain and runs on QNX 8.0 (8 QEMU
+virtual machines). Where to look:
+
+| File and function | QNX feature | Where it shows |
+|---|---|---|
+| `car/src/relayd.c`: `main`, `io_read`, `io_write`, `io_devctl`, `io_unblock` | Resource manager at `/dev/relay` (`resmgr_attach`, `iofunc_*`, `dispatch_*`), one OCB per app, deferred replies | Video 0:58, `pidin` on car 1 |
+| `car/src/relayd.c`: `main` (`ChannelCreate`, `dispatch_create_channel`) | Message passing with priority inheritance; `-I` sets `_NTO_CHF_FIXED_PRIORITY` to switch it off for the experiment | Video 1:20: request thread at priority 30 vs 10, longest CPU wait 0.132 ms vs 400 ms |
+| `car/src/relayd.c`: `rx_thread`, `sense_thread`, `tx_thread` | `SCHED_FIFO` threads at chosen priorities; pulses (`pulse_attach`, `MsgSendPulse`) | `pidin`: relay-rx 45, relay-sense 25, relay-txq 22 |
+| `car/src/relayd.c`: `may_send_safety` | QNX custom ability `relay/safety` (`procmgr_ability_create`, `iofunc_client_info_able`): only safety apps may send safety messages | `car/run_car.sh` starts Maker A as an ordinary user (`on -u qnxuser`); its log says "Relay refused its safety message (EPERM)"; `relay_selftest` checks it |
+| `car/src/relayd.c`: `make_tag`, `rx_thread` | Signing with the SDP's OpenSSL 3 `libcrypto`; replays dropped | Video 2:18: forged warnings, 5 cars brake vs 0 |
+| `car/src/carlink.c` | Four more resource managers: `/dev/vehicle/sense`, `lidar`, `control`, `/dev/radio`; controls and raw radio root only | Every run |
+| `car/src/librelay.c`: `relay_send`, `relay_recv` | `TimerTimeout` kernel timeouts on message passing, no polling | `relay_selftest` |
+| `car/src/relay_guard.c` | Supervision and restart (`posix_spawn`, `waitpid`) | Video 2:18: apps reconnect about 12 ms after relayd is killed |
+| `env/set-app-priority-ceiling.sh` | Boot image rebuilt with `procnto -P 21` (`mkifs`): ordinary users capped below every safety program | `fleet/fleet.sh up` |
+| `car/src/relay_chaos.c` | Fault-isolation test as an ordinary user: `/proc/PID/as`, signals, `setrlimit`, priorities | `fleet/experiments.sh` |
+| `tools/trace_report.py`, `fleet/run.sh` | QNX kernel traces (`tracelogger` on the car, `traceprinter` on the host) analysed for priorities and waits | Video 1:20, the two trace reports |
+| `env/make-image.sh`, `env/qnx-env.sh`, `car/Makefile` | `mkqnximage --type=qemu`, `qcc -Vgcc_ntoaarch64le` (GCC 12.2), SDP 8.0 | Build and run, below |
+
+The full table, with every file, is in README.md under "Evidence of QNX use".
+
+### New during the submission period
+All of it. The repository's first commit is December 1, 2026, after the November 2 start; no
+earlier code was reused.
+
+### Honest limits
+- The 8 cars are real QNX 8.0 computers, but the world around them is simulated: roads,
+  lidar, fog and the radio channel come from a Python simulator on the host, reached through
+  `carlink`. No vehicle-to-vehicle radio hardware was used.
+- Signing uses one key shared by the fleet. A production system would use a certificate
+  per vehicle (IEEE 1609.2), and replay checks rely on the cars' clocks being in step.
+- Positions without GPS work for cars in a line in the same lane. Oncoming cars are known to
+  be there but not where; busy multi-lane traffic is future work.
+- Each result is from 3 runs. The "crash everything at once" test gives 1 crash with Relay
+  and 2 without: too close to claim a difference.
+- Drivers follow a simple model of human reaction and braking; different settings would
+  give different numbers, but the same settings are used with and without Relay.
+
+### Use of AI
+I designed and built this with Claude (Anthropic) as a coding partner, through Claude Code:
+it wrote much of the code and documentation from my direction, ran the experiments on the
+QNX fleet and helped debug QNX boot and timing problems. Every result was measured on the
+QNX cars, not written by hand, and the scripts to reproduce each one are in the repository.
 
 ### Build and run
 QNX SDP 8.0 (QNX OS 8.0.0); target QEMU `virt` aarch64le (`mkqnximage --type=qemu`);
