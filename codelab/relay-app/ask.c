@@ -1,6 +1,6 @@
 /* ask: ask the cars behind you to do something, over Relay, and read their answers.
  *
- *   ask keep|stop|follow METRES [-w WAIT_S] [-t FOR_S] [-v SPEED_MS] [-l LANE]
+ *   ask [-w WAIT_S] [-t FOR_S] [-v SPEED_MS] [-l LANE] keep|stop|follow METRES
  *
  *   keep 40     "keep at least 40 m behind the car ahead of you"
  *   stop 80     "I'll stop 80 m ahead of my front bumper: stop behind me"
@@ -73,7 +73,7 @@ int main(int argc, char **argv) {
         else return 2;
     }
     if (argc - optind != 2) {
-        fprintf(stderr, "usage: ask keep|stop|follow METRES [-w WAIT_S] [-t FOR_S] [-v SPEED_MS] [-l LANE]\n");
+        fprintf(stderr, "usage: ask [-w WAIT_S] [-t FOR_S] [-v SPEED_MS] [-l LANE] keep|stop|follow METRES\n");
         return 2;
     }
     const char *k = argv[optind];
