@@ -10,6 +10,12 @@ warning**.
 truck warns every car behind it within milliseconds, and each car brakes to its own slot
 in the queue.
 
+Cars also **negotiate**: a car asks the cars behind it to KEEP DISTANCE, STOP or FOLLOW
+ME, or asks the oncoming lane before overtaking. Each car's **decision layer** answers
+ACCEPT (with what it will do) or REJECT (with why): hard rules from its own sensors, plus a
+small neural-network **risk advisor** in its own QNX process that can only add caution. The
+asking car sees every answer, grouped by car.
+
 Every car in the demo is a real QNX 8.0 computer (a QEMU virtual machine) running our C
 code. Up to 8 run at once on one Mac. A simulator on the host plays the physical world:
 road, lidar in fog, and the radio between cars.
@@ -65,6 +71,12 @@ Every row ran 3 times (3 simulator seeds). Full table, method and kernel traces:
 | Same, but the oncoming cars are old cars without Relay | 4: nobody can answer. Relay can stop a pass, never allow one |
 | **Pothole under water** (7 cars, 80 km/h): no lidar or camera sees it, a wheel feels it | **6 of 6** eastbound cars hit it at 80 km/h |
 | Same with Relay: the first car's wheel feels it and warns "pothole N m behind me" | **1**: the other 5 cross it at 30 km/h |
+| **Convoy in fog** (7 cars) behind a slow truck that stops at a level crossing, no Relay | **6** |
+| Same with Relay: the truck asks FOLLOW ME, KEEP DISTANCE 40 m, then STOP 90 m ahead; every car answers ACCEPT with what it will do | **0**: every car stops behind the truck |
+| Same, plus the neural-network **risk advisor** on every car | 0 |
+| Risk advisor (priority 12) with Maker A burning the CPU above it (priority 20) | all 9,975 answers within the 2 ms deadline, worst 706 µs |
+| Same, priority inheritance off | **79% late** (worst 16.3 ms): the cars drove on their rules alone, 0 crashes |
+| Fog pile-up without Relay, risk advisor on | 8: the advisor can't stop this pile-up by itself; Relay can |
 
 ## Why QNX: the evidence
 
@@ -122,8 +134,8 @@ Every row ran 3 times (3 simulator seeds). Full table, method and kernel traces:
 ```
  one QNX 8.0 car (QEMU aarch64 virtual machine, 1 CPU)
  ┌──────────────────────────────────────────────────────────────────────────┐
- │ driver + ChainBreak (prio 30)     maker_a (Maker A's app, prio 12/20)    │
- │        │ librelay                         │ librelay                     │
+ │ driver + ChainBreak + decision layer (prio 30)  ──MsgSend──▶ advisor (12) │
+ │        │ librelay          maker_a (Maker A's app, prio 12/20) │ librelay   │
  │        ▼                                  ▼                              │
  │ relayd  /dev/relay   rx 45 · sensing 25 · queue 15 · requests at caller's │
  │        │ /dev/radio, /dev/vehicle/*        ▲ relay_guard restarts it      │
@@ -206,6 +218,7 @@ On a car: `/tmp/relay/relay_selftest -r` tests the library, including restart.
 | `env/set-app-priority-ceiling.sh` | Boot image rebuilt with `procnto -P 21` (`mkifs`): ordinary users capped at priority 20, below every safety program |
 | `car/src/carlink.c` (`iofunc_attr_init` modes) | Car controls and raw radio root only (`0200`, `0600`) |
 | `car/src/relay_chaos.c` | Fault-isolation test: `/proc/PID/as`, signals, `setrlimit`, priorities, all as an ordinary user |
+| `car/src/advisor.c`, `car/src/decide.c` (`advisor_ask`) | Risk advisor as its own process: `name_attach` / `name_open`, `MsgSend` with a 2 ms `TimerTimeout`, priority 12 inheriting the driver's 30 while it answers; `advisor -I` turns inheritance off for the experiment |
 | `car/src/relay_conformance.c`, `fleet/conformance.sh` | Protocol conformance test on two cars (raw `/dev/radio` tester) |
 | `car/src/relayd.c`: `make_tag`, `rx_thread` | Message signing with the SDP's OpenSSL 3 `libcrypto`; signed send time, replays dropped |
 | `car/src/relayd.c`: `main`, `may_send_safety` | QNX custom ability `relay/safety` (`procmgr_ability_create`, `iofunc_client_info_able`) |
@@ -219,7 +232,9 @@ On a car: `/tmp/relay/relay_selftest -r` tests the library, including restart.
 
 - `car/`: everything that runs on a QNX car. In `src/`: `relayd.c` (Relay), `librelay.c`
   (the library apps use), `carlink.c` (hardware as devices), `driver.c` (driving),
-  `chainbreak.c` (the safety app), `manoeuvre.c` (lane changes with help from other cars),
+  `chainbreak.c` (the safety app), `manoeuvre.c` (lane changes, overtaking, requests to the
+  cars behind), `decide.c` (decision layer: rules, and the client for the advisor),
+  `advisor.c` (the risk advisor, a small neural network as its own process),
   `maker_a.c` (example car-maker app), `relay_guard.c` (restart), `relay_selftest.c`,
   `relay_spoof.c` (security tests: forge, record, replay, tamper, lie, fake accept),
   `relay_chaos.c` (crash everything), `relay_conformance.c` (protocol conformance).
@@ -231,12 +246,15 @@ On a car: `/tmp/relay/relay_selftest -r` tests the library, including restart.
 - `fleet/`: run N QNX cars (`fleet.sh`), run a scenario (`run.sh`), all experiments (`experiments.sh`).
 - `viz/`: replay pages, top-down (`index.html`) and 3D (`3d.html`, plain WebGL 2), no
   libraries, and sample recordings.
-- `tools/`: kernel-trace report, run summaries.
+- `tools/`: kernel-trace report, run summaries, the advisor's training data
+  (`advisor_data.sh`) and training (`train_advisor.py`, standard-library Python).
 - `env/`: SDP container, image build, QEMU build.
 - `codelab/safety-bus/`: the code for the second codelab (a 120-line version of relayd).
+- `codelab/relay-app/`: the code for the third codelab (`ask`: requests and grouped answers).
 - `docs/`: [developer guide for car makers](docs/relay-developer-guide.md),
   [results](docs/results.md), codelabs ([a safety service on QNX](docs/codelab-safety-service-on-qnx.md),
-  [a QNX fleet on Apple Silicon](docs/codelab-qnx-fleet-on-apple-silicon.md)),
+  [a QNX fleet on Apple Silicon](docs/codelab-qnx-fleet-on-apple-silicon.md),
+  [a car-to-car app on Relay](docs/codelab-car-to-car-app-on-relay.md)),
   day-by-day build notes.
 
 ## Limits, plainly
@@ -250,6 +268,8 @@ On a car: `/tmp/relay/relay_selftest -r` tests the library, including restart.
   sense check limits what a lying car can do but can't see through fog or past the liar.
 - Replay protection needs the cars' clocks to agree within about a second. Here they use
   the simulator's clock; a real car would use its radio's synchronised time.
+- The risk advisor is a 5-8-1 network trained only on simulated runs. It adds caution and
+  flags most crashes about 2.5 s ahead, but it doesn't reduce crashes in our scenarios.
 - Relay is the in-car layer; it is not an implementation of the ETSI or SAE
   vehicle-to-vehicle message standards or of AIS-230.
 

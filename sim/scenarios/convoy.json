@@ -4,7 +4,7 @@
  "tick_hz": 100,
  "lidar_hz": 20,
  "lidar_beams": 72,
- "duration_s": 36,
+ "duration_s": 50,
  "lanes": [
   0.0,
   3.5

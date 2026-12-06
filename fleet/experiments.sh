@@ -2,6 +2,7 @@
 # Run every experiment on the QNX fleet and write the results table (runs/results.md).
 # Needs the fleet up:  ./fleet/fleet.sh up 8 && ./fleet/run.sh --deploy
 #   fleet/experiments.sh [SEEDS]      SEEDS: how many random seeds per experiment (default 3)
+#   ONLY='convoy-*' fleet/experiments.sh   rerun only the matching rows; the others' results are kept
 set -uo pipefail
 cd "$(dirname "$0")/.."
 SEEDS="${1:-3}"
@@ -11,10 +12,18 @@ FOG=sim/scenarios/fog_pileup.json
 HOP=sim/scenarios/fog_pileup_multihop.json
 CLEAR=sim/scenarios/clear_road.json
 OUT=runs/results.md
-: > runs/results.tsv
+[ -n "${ONLY:-}" ] || : > runs/results.tsv
+touch runs/results.tsv
 
 run() {   # name scenario model env...
   local name=$1 sc=$2 model=$3; shift 3
+  if [ -n "${ONLY:-}" ]; then
+    local p hit=""                       # ONLY: patterns separated by |
+    local pats; IFS='|' read -r -a pats <<< "$ONLY"
+    for p in "${pats[@]}"; do case "$name" in ($p) hit=1 ;; esac; done
+    [ -n "$hit" ] || return 0
+    awk -F'\t' -v n="$name" '$1 != n' runs/results.tsv > runs/results.tsv.tmp && mv runs/results.tsv.tmp runs/results.tsv
+  fi
   for s in $(seq 1 "$SEEDS"); do
     local label="exp-$name-s$s"
     env "$@" SEED=$s timeout 180 ./fleet/run.sh "$sc" "$label" "$model" >/dev/null 2>&1
@@ -82,11 +91,21 @@ echo "== pothole under water in the eastbound lane: lidar can't see it, a wheel 
 PH=sim/scenarios/pothole.json
 run pothole-no-relay         "$PH" human
 run pothole-relay            "$PH" human+relay RELAY_OPTS="$K"
+echo "== convoy: the lead truck asks FOLLOW ME, KEEP DISTANCE 40 m, then STOP; each car decides"
+CV=sim/scenarios/convoy.json
+run convoy-no-relay          "$CV" human
+run convoy-relay             "$CV" human+relay RELAY_OPTS="$K"
+run convoy-relay-advisor     "$CV" human+relay RELAY_OPTS="$K" DRIVER_OPTS=-A
+echo "== risk advisor: does it help without Relay, and does a busy app delay it?"
+run advisor-no-relay         "$FOG" human       DRIVER_OPTS=-A
+run advisor-busy             "$CV" human+relay  RELAY_OPTS="$K" DRIVER_OPTS=-A MAKER_OPTS="$BUSY"
+run advisor-busy-no-inheritance "$CV" human+relay RELAY_OPTS="$K" DRIVER_OPTS=-A MAKER_OPTS="$BUSY" ADVISOR_OPTS=-I
 echo "== crash everything: on every car, 0.6 s before the danger, a car maker's app goes wrong"
 echo "   (CPU hog, steering hijack, crash, memory grab, peeking, message flood) and relayd is killed, then crashes"
 run chaos-all              "$FOG" human+relay   RELAY_OPTS="$K" CHAOS_CARS=all CHAOS_S=3.0
 
 python3 tools/run_summary.py --table runs/results.tsv > "$OUT"
+[ -n "${ONLY:-}" ] && { cat "$OUT"; exit 0; }      # a partial rerun: no conformance test
 echo "== protocol conformance (two cars)"
 ./fleet/conformance.sh > runs/conformance.txt 2>&1; tail -1 runs/conformance.txt | tee -a "$OUT"
 cat "$OUT"

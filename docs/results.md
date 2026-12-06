@@ -72,6 +72,21 @@ everything with `fleet/experiments.sh` (about 90 minutes); this table is its out
   the cars behind "pothole N m behind me" and a warned car slows to 30 km/h for it. Hitting
   it above 40 km/h counts as a hard hit (tyre, wheel or suspension damage, or a swerve).
 
+- **Convoy** (`convoy.json`): fog (lidar 60 m) on a two-way road. Car 1, a slow truck at
+  50 km/h, leads; cars 2–7 come up behind it at 60 km/h, about 30 m apart. With Relay the
+  truck asks the cars behind: at 2 s FOLLOW ME at 20 m, at 12 s KEEP DISTANCE 40 m (it is
+  about to brake), at 22 s STOP 90 m ahead (a level crossing). Each car's decision layer
+  answers ACCEPT or REJECT. Without Relay the truck stops at the same place, and the cars
+  behind see it with their lidar only. *-advisor*: the cars also run the risk advisor
+  (`driver -A`).
+
+- **Risk advisor** (`advisor.c`): a 5-8-1 neural network in its own QNX process, asked ten
+  times a second with a 2 ms kernel timeout. *advisor-no-relay*: the fog pile-up without
+  Relay, advisor on: can it prevent the crashes alone? *advisor-busy*: the convoy with Maker
+  A's app burning the CPU on every car (400 ms of every 500 ms at priority 20, above the
+  advisor's 12). *advisor-busy-no-inheritance*: the same with `advisor -I`, which drops
+  back to its own priority on each request.
+
 - **Crash everything** (`relay_chaos`): fog pile-up with Relay. On **every** car at 3.0 s,
   0.6 s before car 1 can see the truck, a car maker's app goes wrong in six ways at once.
   Each runs as the ordinary user `qnxuser` with a 64 MB memory limit, like Maker A:
@@ -125,6 +140,12 @@ Drivers are humans (1.2 s reaction) in every run; "Relay" runs add ChainBreak.
 | overtake-old-oncoming | 3 | 4, 4, 4 | 2, 2, 2 | 173 | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | -, -, - |
 | pothole-no-relay | 3 | 0, 0, 0 | 0, 0, 0 | - | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 6, 6, 6 |
 | pothole-relay | 3 | 0, 0, 0 | 1, 1, 1 | 125 | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 1, 1, 1 |
+| convoy-no-relay | 3 | 6, 6, 6 | 5, 6, 5 | - | 0.0% | 0 | 0 | 0, 0, 0 | 2, 2, 2 | 0, 0, 0 | -, -, - |
+| convoy-relay | 3 | 0, 0, 0 | 0, 0, 0 | 166 | 0.0% | 0 | 0 | 0, 0, 0 | 7, 7, 7 | 0, 0, 0 | -, -, - |
+| convoy-relay-advisor | 3 | 0, 0, 0 | 0, 0, 0 | 163 | 0.0% | 0 | 0 | 0, 0, 0 | 5, 4, 5 | 0, 0, 0 | -, -, - |
+| advisor-no-relay | 3 | 8, 8, 8 | 1, 1, 1 | - | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | -, -, - |
+| advisor-busy | 3 | 0, 0, 0 | 0, 0, 0 | 6190 | 0.9% | 0 | 0 | 0, 0, 0 | 4, 4, 4 | 0, 0, 0 | -, -, - |
+| advisor-busy-no-inheritance | 3 | 0, 0, 0 | 0, 0, 0 | 364 | 0.6% | 0 | 0 | 0, 0, 0 | 5, 5, 4 | 0, 0, 0 | -, -, - |
 
 Columns: *Cars braking hard*: cars that commanded more than 3 m/s² of braking without
 having crashed. *Safety send worst*: longest time any car took from an app's write of a
@@ -181,6 +202,24 @@ Notes on the numbers:
   on every car (48 restarts over 3 runs: 2 per car), each time back within about 15 ms;
   every app fault was refused or contained (details in *Bugs found* below). The 0.2% of
   missed deadlines are the driver's control updates during relayd's two restarts.
+- **Convoy** (7 cars): without Relay, 6 cars crash: the truck's stop comes out of the fog
+  too late for cars 30 m apart. With Relay, every car accepted FOLLOW ME (keeping 33 m, more than
+  the 20 m asked, because that is the least it can stop from at 50 km/h), KEEP
+  DISTANCE and STOP, and came to a stop behind the truck, 3–46 m apart: 0 crashes in every run. (The run
+  lasts 50 s so that the last car has stopped too.) With the advisor also on, 0 crashes;
+  it slowed the cars earlier, so at 50 s the last 2–3 were still closing up below 25 km/h. One busy
+  run had a 6.2 ms worst safety send, where the others stay under 1 ms; Maker A burns the
+  CPU, and the Mac pauses virtual machines under load. It changed nothing here.
+- **Risk advisor**: asked 9,975 times over the three busy runs (every car, ten times a
+  second), it answered every time within the 2 ms deadline, worst 706 µs, while Maker A
+  burned the CPU above it. With priority inheritance off, 7,861 of 9,979 answers (79%) came
+  late, worst 16.3 ms; the cars ignored them and drove on their rules alone, so there were still
+  no crashes. Without Relay in the fog pile-up the advisor changes nothing: 8 crashes, as
+  without it. Even at 30 km/h that pile-up gave 5 crashes in the training runs, so slowing
+  down alone can't prevent it, and the model learned that: in 35 m of fog with nothing in
+  sight it rates 60 km/h at 0.2 and 80 km/h at 0.5. On held-out runs (seed 3, never trained
+  on) it flagged 66 of 70 crashing cars beforehand, a median 2.5 s before the crash, and
+  raised no alarm on the clear road.
 - The table changed from the first published version after bugs found by rerunning
   everything (see *Bugs found by these experiments* below). The conclusions are the same.
 
@@ -316,3 +355,11 @@ relayed, and messages dated in the future. All are now dropped: **35 of 35 pass*
     wheel does. Without Relay all 6 cars hit it at 80 km/h; with Relay only the first does,
     and the other 5 cross it at 30 km/h. Lidar can't check a pothole warning, so a lie only
     slows cars for a few seconds, never makes them brake hard into anything.
+11. Requests to the cars behind work down a whole queue: a slow truck in fog asks FOLLOW
+    ME, KEEP DISTANCE and STOP, every car answers with what it will do (never closer than
+    it can stop from), and 6 crashes become 0.
+12. A neural network can sit next to the driving code on QNX without being trusted with
+    it: in its own process, behind a 2 ms kernel timeout, only able to add caution. With
+    priority inheritance it answered all 9,975 questions on time under a CPU hog; without
+    it, 79% were late, and the rules drove alone. It did not reduce crashes by itself;
+    Relay did.
