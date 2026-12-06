@@ -41,24 +41,64 @@ whether a warning still goes out on time when the car's computer is busy with ev
 else. That is exactly what QNX promises: not just that code runs, but when.
 
 ### What it does
-- **Relay**: an open car-to-car message layer for QNX 8.0, at `/dev/relay`, with a C
-  library (`librelay`), a message registry with ranges for car makers, urgency levels
-  (safety / normal / bulk), multi-hop relaying with duplicate suppression, rotating ids
-  for privacy, message signing, and GPS-free positioning: every received message says how
-  many cars ahead the sender is and how far, worked out by matching lidar gaps measured
-  from both ends. Only safety apps may send safety messages: a QNX custom ability
-  (`relay/safety`) checked by the kernel; car-maker apps run as ordinary users and are refused.
-  Signed send times stop recorded warnings being replayed.
-- **ChainBreak**: the safety app. A car whose lidar sees danger warns the cars behind;
-  each brakes to its own slot in the queue. The same messages carry more: cars ask each
-  other for a gap to change lane, ask the oncoming lane before overtaking in fog, and warn
-  the cars behind about a pothole a wheel has felt. A message can only make a car more
-  careful; each car's own sensors decide.
-- **Maker A**: an example car-maker app sharing road-grip reports, which can also hog the
-  CPU and flood the radio to prove it can never delay safety.
-- **A fleet of 8 QNX 8.0 computers on one laptop** (Apple Hypervisor, patched QEMU), a
-  world simulator (lidar in fog, shared radio channel), a replay page, and a QNX
-  kernel-trace report.
+Relay is car software: a vehicle-to-vehicle (V2V) message layer that runs on each car's QNX
+8.0 computer, with the safety and driving apps that use it. Every piece below runs on QNX.
+
+**Relay, the message layer** (`relayd`, a QNX resource manager at `/dev/relay`, and the C
+library `librelay`):
+- **Any app can talk car to car.** `relay_open`, `relay_subscribe`, `relay_send`,
+  `relay_recv`. A registry of message types: standard ones (hazard, manoeuvre, beacon) and
+  ranges car makers own for their own messages (`0x8000+`).
+- **Messages go out in order of urgency.** Safety messages are sent at once, inside the
+  sending app's call, at its priority (QNX priority inheritance). Normal messages wait in a
+  queue behind them; bulk data waits behind both and is rate-limited, so one app flooding
+  the radio can't crowd out the rest.
+- **Only safety apps may send safety messages**, enforced by the QNX kernel through the
+  custom ability `relay/safety`. Car-maker apps run as ordinary users and are refused.
+- **Messages hop car to car** down the line (up to 8 hops), each copy counted once.
+- **Every message is signed**; forged, changed or replayed messages are dropped.
+- **Every car says where it is without GPS.** Ten beacons a second carry each car's speed and
+  the gaps its lidar measures ahead and behind. Matching the same gap measured from both ends
+  tells every car which car is ahead, how many cars are between, and how far away a message
+  came from: its place in the queue.
+- **Privacy:** each car's id changes every minute (`relayd -r`).
+
+**Negotiated manoeuvres** (`car/src/manoeuvre.c`): cars agree on moves with five messages,
+REQUEST, ACCEPT, REJECT, CANCEL and DONE.
+- *Lane change:* a car whose lane is blocked asks the next lane for a gap. Each car there
+  decides for itself, using its own lidar: ACCEPT (I'll speed up, or I'll slow down) or
+  REJECT with a reason (no room ahead, traffic behind me, I'm braking, not safe now). The
+  asking car moves only when its own lidar sees the gap; an ACCEPT is never enough.
+- *Overtaking in fog:* before pulling out, the car asks the oncoming lane. Oncoming cars
+  answer REJECT "I'm in that lane". Silence is never permission: the car still needs its own
+  lidar to see the lane clear. Once it's out, oncoming cars that hear "passing" slow down.
+
+**ChainBreak, the safety app** (`car/src/chainbreak.c`):
+- A car whose lidar sees danger (a stopped truck, hard braking, a crash) warns the cars
+  behind. Each car brakes for its own place in the queue, so the line stops in order
+  instead of piling in.
+- A car whose wheel hits a pothole that no lidar or camera can see (under rainwater) warns
+  the cars behind in that lane; they slow to 30 km/h before it.
+- The rule throughout: a message can only make a car more careful. No message can make a
+  car speed up into something, change lane or brake with someone close behind; each car's
+  own sensors decide.
+
+**The car's driving software** (`car/src/driver.c`, `car/include/driving.h`): a control loop
+on QNX that reads the car's sensors (`/dev/vehicle/sense`, `/dev/vehicle/lidar`), decides
+speed, braking, lane changes and overtaking, and writes the controls
+(`/dev/vehicle/control`) 100 times a second, with a new lidar scan 20 times a second. It can drive like a person (reaction time,
+limited sight in fog) with or without Relay, so each feature can be measured both ways.
+
+**Maker A** (`car/src/maker_a.c`): an example car maker's app that shares road-grip reports
+and map tiles over Relay, and can hog the CPU and flood the radio to prove it never delays
+safety.
+
+**The test bench:** 8 QNX 8.0 cars, each its own virtual machine on one laptop (Apple
+Hypervisor, patched QEMU). A world simulator on the host plays the physical world the cars
+live in: the road, other vehicles' motion, lidar returns in fog and the shared radio
+channel. It talks to each car only through `carlink`, which presents it to the car software
+as QNX devices (`/dev/vehicle/*`, `/dev/radio`), so the car software would not change on
+real hardware. Replay pages (2D and 3D) and a QNX kernel-trace report show what happened.
 
 ### Results
 8 of 8 cars crash without Relay; 1 of 8 with it, also when the radio reaches only two
@@ -125,9 +165,10 @@ All of it. The repository's first commit is December 1, 2026, after the November
 earlier code was reused.
 
 ### Honest limits
-- The 8 cars are real QNX 8.0 computers, but the world around them is simulated: roads,
-  lidar, fog and the radio channel come from a Python simulator on the host, reached through
-  `carlink`. No vehicle-to-vehicle radio hardware was used.
+- Tested on a bench, not on the road. All of the car software runs on QNX 8.0, but the
+  physical world (road, other vehicles, lidar returns, radio) is simulated, like a
+  hardware-in-the-loop test bench. No V2V radio hardware was used yet; a real radio driver
+  would sit behind `/dev/radio` without changing Relay.
 - Signing uses one key shared by the fleet. A production system would use a certificate
   per vehicle (IEEE 1609.2), and replay checks rely on the cars' clocks being in step.
 - Positions without GPS work for cars in a line in the same lane. Oncoming cars are known to
