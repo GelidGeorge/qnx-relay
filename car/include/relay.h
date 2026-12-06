@@ -160,7 +160,10 @@ enum { MNV_REQUEST = 1, MNV_ACCEPT = 2, MNV_REJECT = 3, MNV_CANCEL = 4, MNV_DONE
  * gone past the requester. A pass needs no ACCEPT: silence is not permission either, the
  * requester still passes only when its own lidar sees the lane clear. */
 enum { MNV_MAKE_GAP = 1, MNV_PASS = 2, MNV_PASSING = 3 };
-enum { MNV_ACT_SPEED_UP = 1, MNV_ACT_SLOW_DOWN = 2 };            /* ACCEPT: what the helper does */
+enum { MNV_ACT_SPEED_UP = 1, MNV_ACT_SLOW_DOWN = 2,             /* ACCEPT: what the helper does */
+       MNV_ACT_KEEP_ROOM = 3 };   /* to PASS/PASSING, from the car behind the requester in its
+                                     lane: "I'm keeping room behind the car you're passing, for
+                                     you to drop back into", and it won't overtake meanwhile */
 enum { MNV_R_NO_ROOM_AHEAD = 1, MNV_R_TRAFFIC_BEHIND = 2,         /* REJECT: why */
        MNV_R_BRAKING = 3, MNV_R_NOT_SAFE_NOW = 4, MNV_R_ONCOMING = 5 };
 struct __attribute__((packed)) relay_manoeuvre {

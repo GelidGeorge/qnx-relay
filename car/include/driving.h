@@ -58,6 +58,16 @@
 #define PASS_HOLD_S        1.0       /* an oncoming car's answer holds the pass this long */
 #define PASS_SETTLE_S      1.3       /* lane change half done to fully across (3.5 m at 1.5 m/s):
                                         the lidar's lanes are only right once the car is centred */
+/* Clear-road rule (driver -R), after the Motor Vehicles (Driving) Regulations 2017, reg. 14:
+ * no overtaking unless the traffic situation is clear. Made concrete: the car's own lidar
+ * must see the oncoming lane clear for the whole distance the pass needs (pass time times
+ * the closing speed with an oncoming car), else it does not pull out. Relay answers can
+ * only hold a pass back further; they never stand in for what the lidar cannot see. */
+#define PASS_ONCOMING_MS   25.0f     /* oncoming speed assumed when none is known (90 km/h) */
+#define PASS_LC_S          2.3       /* one lane change (3.5 m at 1.5 m/s) */
+#define PASS_MARGIN_S      1.5       /* spare time when the pass is done */
+#define PASS_ROOM_M        6.0f      /* a car behind an overtaker keeps this much more room
+                                        behind the car being passed, for it to drop back into */
 
 struct driving {
     float reaction_s;
@@ -117,6 +127,15 @@ struct driving {
     double pass_veto_until;           /* an oncoming car answered: no pass before this */
     double first_pass_t, first_veto_t;
     unsigned passes, pass_aborts;
+    int sight_rule;                   /* driver -R: the clear-road rule above */
+    float lidar_range;                /* m, from the vehicle update */
+    float pass_need_m;                /* clear road the pass needs (last worked out) */
+    double held_sight_t, held_rear_t, held_ahead_t;  /* first time a wanted pass was held, and why */
+    double behind_passer_until;       /* the car ahead in this lane is overtaking (Relay) */
+    double first_room_t;              /* first time this car kept room for an overtaker */
+    float onc_dist, onc_speed;        /* nearest oncoming car that answered: estimated
+                                         distance (m, from signal strength) and its speed */
+    double onc_t;
     /* potholes reported by Relay */
     double pothole_odo;               /* next reported pothole in this lane (odometer m), NAN = none */
     int pothole_slow;                 /* slowing down or holding speed for it */
@@ -132,7 +151,9 @@ static inline void driving_init(struct driving *d, float reaction_s) {
                            .last_t = -1, .stop_at = NAN, .car_len = 4.5f, .shoulder = -1,
                            .caution_until = -1, .hazard_odo = NAN, .lane_target = -1,
                            .pass_lane = -1, .pass_home = -1, .slow_since = -1, .pass_asked_at = -1,
-                           .pass_veto_until = -1, .pass_in_since = -1, .pothole_odo = NAN, .first_pass_t = -1, .first_veto_t = -1 };
+                           .pass_veto_until = -1, .pass_in_since = -1, .pothole_odo = NAN, .first_pass_t = -1, .first_veto_t = -1,
+                           .lidar_range = 120.0f, .behind_passer_until = -1, .held_sight_t = -1, .held_rear_t = -1, .held_ahead_t = -1, .first_room_t = -1,
+                           .onc_dist = NAN, .onc_speed = NAN, .onc_t = -1 };
     for (int i = 0; i < CAR_MAX_LANES; i++) d->lane_near[i] = d->side_x[i] = d->rear_near[i] = NAN;
 }
 
@@ -309,6 +330,20 @@ static inline int driving_pass_lane(const struct driving *d) {
     return best;
 }
 
+/* Clear road an overtake needs (m): time to pull out, get past the car ahead with
+ * PASS_RETURN_M to spare and pull back in, times the closing speed with an oncoming car
+ * (this car at its passing speed plus the faster of the assumed and the reported oncoming
+ * speed), plus PASS_MARGIN_S of that closing speed. */
+static inline float driving_pass_need(const struct driving *d) {
+    float rel = d->pass_speed - d->lead_v;
+    if (rel < 1.0f) rel = 1.0f;
+    float gap = isnan(d->gap) ? FOLLOW_GAP_M : d->gap;
+    float cover = gap + 2.0f * d->car_len + PASS_RETURN_M;
+    float onc = !isnan(d->onc_speed) && d->onc_speed > PASS_ONCOMING_MS ? d->onc_speed : PASS_ONCOMING_MS;
+    float tp = cover / rel + 2.0f * (float)PASS_LC_S;
+    return (tp + (float)PASS_MARGIN_S) * (d->pass_speed + onc);
+}
+
 /* Overtaking, once per vehicle update (driver -P). Pull out only when this car's own lidar
  * sees the oncoming lane clear ahead and beside it, and (with Relay) after asking that lane
  * and hearing no oncoming car answer. Messages can only hold a pass back or end it early:
@@ -326,9 +361,14 @@ static inline void driving_pass(struct driving *d, double t) {
         int calm = !d->braking && !d->escape && d->warned_at < 0 && t >= d->caution_until &&
                    d->hazard_since < 0 && d->lane_target < 0;
         if (pl < 0 || !calm || t - d->slow_since < PASS_AFTER_S || (d->lanes_blocked & (1u << pl))) return;
+        if (t < d->behind_passer_until) { if (d->held_ahead_t < 0) d->held_ahead_t = t; return; }    /* the car ahead is overtaking */
         d->pass_want = 1;
         d->pass_lane = pl;
         if (!isnan(d->lane_near[pl]) || !d->side_clear[pl]) return;      /* own lidar: not clear */
+        float r = d->rear_near[pl], rc = d->rear_closing[pl] > 0 ? d->rear_closing[pl] : 0;
+        if (!isnan(r) && r < SIDE_MARGIN_M + REAR_SAFE_S * rc) { if (d->held_rear_t < 0) d->held_rear_t = t; return; }  /* coming up behind */
+        d->pass_need_m = driving_pass_need(d);
+        if (d->sight_rule && CHECK_VIEW * d->lidar_range < d->pass_need_m) { if (d->held_sight_t < 0) d->held_sight_t = t; return; }
         if (t < d->pass_veto_until) return;                               /* an oncoming car answered */
         if (d->pass_ask && (d->pass_asked_at < 0 || t - d->pass_asked_at < PASS_ASK_S)) return;
         d->passing = 1; d->pass_want = 0; d->pass_home = d->lane; d->lane_target = pl; d->pass_in_since = -1;
@@ -376,6 +416,7 @@ static inline float driving_decide(struct driving *d, double t, float v, int cra
     d->last_t = t;
     if (crashed) return 0;
     if (d->v0 < 0) d->v0 = d->pass_speed > 0 ? d->pass_speed : v;
+    d->lidar_range = lidar_range_m;
     driving_sense_check(d, lidar_range_m);
     driving_pass(d, t);
     int hazard = driving_hazard(d, v);
@@ -435,13 +476,19 @@ static inline float driving_decide(struct driving *d, double t, float v, int cra
         float follow = d->lead_v + 0.5f * (d->gap - FOLLOW_GAP_M);   /* stay behind slower traffic */
         if (follow < want) want = follow;
     }
+    if (t < d->behind_passer_until && !isnan(d->gap)) {    /* the car ahead is overtaking: */
+        float room = FOLLOW_GAP_M + d->car_len + PASS_ROOM_M;   /* leave it room to drop back */
+        float keep = d->lead_v + 0.5f * (d->gap - room);
+        if (keep < want) want = keep;
+        if (d->first_room_t < 0) d->first_room_t = t;
+    }
     if (t < d->caution_until) {
         float safe = driving_safe_speed(d, lidar_range_m);
         if (safe < want) want = safe;
         if (v > want + 0.5f) return -CAUTION_DECEL;
     }
     float a = CRUISE_GAIN * (want - v);
-    float hi = d->passing == 1 ? PASS_ACCEL : 1, lo = d->pass_speed > 0 ? -3 : -1;
+    float hi = d->passing == 1 ? PASS_ACCEL : 1, lo = d->pass_speed > 0 || t < d->behind_passer_until ? -3 : -1;
     return a > hi ? hi : a < lo ? lo : a;
 }
 

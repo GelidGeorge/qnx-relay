@@ -36,6 +36,11 @@
 #define MNV_ROOM_BEHIND_M   20.0f     /* ... and slows down only with nothing this close behind */
 #define MNV_NEAR_M          25.0f     /* a car this close beside the requester may help */
 #define MNV_PASSED_DB       6.0f      /* requester's signal this far below its peak: gone past it */
+/* Distance from signal strength (free-space path loss, calibrated to the radio: RSSI_1M_DBM
+ * at 1 m, falling 20 dB per tenfold distance). Rough: 1.5 dB of noise is about +-20%, and a
+ * real road adds reflections and blocking. Used only to hold a pass longer, never shorter. */
+#define MNV_RSSI_1M_DBM     (-40.0f)
+#define MNV_ONC_MAX         4         /* oncoming cars tracked at once */
 
 struct manoeuvre {
     int off;                          /* experiment: no manoeuvres (driver -M) */
@@ -65,6 +70,13 @@ struct manoeuvre {
     float onc_rssi, onc_max;          /* smoothed signal strength of the requester, its peak */
     int onc_gone;                     /* gone past the requester: stop answering */
     unsigned onc_answered, onc_cautioned;
+    /* overtaking: replies to this car's PASS requests, grouped by the car that sent them */
+    struct { uint32_t origin; float rssi, speed; double t; } onc[MNV_ONC_MAX];
+    float first_onc_dist, first_onc_kmh, first_onc_meet_s;
+    unsigned pass_room;               /* KEEP_ROOM replies from the car behind */
+    /* overtaking: as the car behind an overtaker */
+    uint32_t room_nonce;
+    unsigned room_kept;
 };
 
 void manoeuvre_init(struct manoeuvre *mv, int off);

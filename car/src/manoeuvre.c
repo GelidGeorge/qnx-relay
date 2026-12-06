@@ -44,8 +44,20 @@ void manoeuvre_on_msg(struct manoeuvre *mv, struct driving *d, const struct car_
     switch (q.op) {
     case MNV_REQUEST: {
         if (q.what == MNV_PASS || q.what == MNV_PASSING) {   /* someone wants to overtake */
+            if (mv->off || q.from_lane >= d->lanes) return;
+            /* the car ahead of me in my lane is overtaking: don't overtake too, and keep room
+             * behind the car it is passing in case it has to drop back in */
+            if (q.from_lane == s->lane && d->same_way[q.from_lane] && m->in.where == RELAY_WHERE_AHEAD &&
+                m->in.cars_between == 0) {
+                d->behind_passer_until = t + MNV_HELP_S;
+                if (q.nonce != mv->room_nonce) {
+                    mv->room_nonce = q.nonce; mv->room_kept++;
+                    send(rl, MNV_ACCEPT, MNV_ACT_KEEP_ROOM, q.from_lane, q.to_lane, q.nonce, s->speed);
+                }
+                return;
+            }
             /* answer only if I am in the lane it wants and coming the other way */
-            if (mv->off || q.to_lane != s->lane || q.from_lane >= d->lanes || d->same_way[q.from_lane]) return;
+            if (q.to_lane != s->lane || d->same_way[q.from_lane]) return;
             float rssi = m->in.rssi_dbm;
             if (q.nonce != mv->onc_nonce) {
                 mv->onc_nonce = q.nonce; mv->onc_gone = 0; mv->onc_rssi = mv->onc_max = rssi;
@@ -88,10 +100,36 @@ void manoeuvre_on_msg(struct manoeuvre *mv, struct driving *d, const struct car_
     case MNV_ACCEPT:
     case MNV_REJECT:                                         /* an answer to my request? */
         if (q.op == MNV_REJECT && q.what == MNV_R_ONCOMING && mv->pass_nonce && q.nonce == mv->pass_nonce) {
-            /* a car is coming the other way in the lane I want to pass in: hold the pass */
-            d->pass_veto_until = t + PASS_HOLD_S;
-            if (d->first_veto_t < 0) d->first_veto_t = t;
+            /* a car is coming the other way in the lane I want to pass in: hold the pass.
+             * Group the replies by car: smooth each one's signal strength, estimate how far
+             * away it is and when we would meet, and hold at least until then. */
+            int k = 0, free_k = -1;
+            for (; k < MNV_ONC_MAX && mv->onc[k].origin != m->in.env.origin; k++)
+                if (free_k < 0 && (!mv->onc[k].origin || t - mv->onc[k].t > 3.0)) free_k = k;
+            if (k == MNV_ONC_MAX) {
+                k = free_k < 0 ? 0 : free_k;
+                mv->onc[k].origin = m->in.env.origin; mv->onc[k].rssi = m->in.rssi_dbm;
+            }
+            mv->onc[k].rssi = 0.7f * mv->onc[k].rssi + 0.3f * m->in.rssi_dbm;
+            mv->onc[k].speed = q.speed_cms / 100.0f; mv->onc[k].t = t;
+            float dist = powf(10.0f, (MNV_RSSI_1M_DBM - mv->onc[k].rssi) / 20.0f);
+            float closing = s->speed + mv->onc[k].speed, meet = closing > 1.0f ? dist / closing : 10.0f;
+            if (meet > 10.0f) meet = 10.0f;
+            double until = t + meet + 0.5;                  /* until we have met, and a little */
+            if (until < t + PASS_HOLD_S) until = t + PASS_HOLD_S;
+            if (until > d->pass_veto_until) d->pass_veto_until = until;
+            if (isnan(d->onc_dist) || dist < d->onc_dist || t - d->onc_t > 0.5) {
+                d->onc_dist = dist; d->onc_speed = mv->onc[k].speed; d->onc_t = t;
+            }
+            if (d->first_veto_t < 0) {
+                d->first_veto_t = t;
+                mv->first_onc_dist = dist; mv->first_onc_kmh = mv->onc[k].speed * 3.6f; mv->first_onc_meet_s = meet;
+            }
             mv->pass_answers++;
+            return;
+        }
+        if (q.op == MNV_ACCEPT && q.what == MNV_ACT_KEEP_ROOM && mv->pass_nonce && q.nonce == mv->pass_nonce) {
+            mv->pass_room++;                                 /* the car behind keeps room for me */
             return;
         }
         if (mv->want < 0 || q.nonce != mv->nonce) return;
@@ -214,9 +252,20 @@ void manoeuvre_report(const struct manoeuvre *mv) {
         if (mv->merges) printf("CHANGED LANE at t=%.2f s\n", mv->merged_t);
         else printf("gave up (no gap seen), stayed in lane\n");
     }
-    if (mv->pass_requests)
-        printf("manoeuvre: overtaking: asked the oncoming lane %u times, %u answers from oncoming cars\n",
-               mv->pass_requests, mv->pass_answers);
+    if (mv->pass_requests) {
+        int cars = 0;
+        for (int k = 0; k < MNV_ONC_MAX; k++) cars += mv->onc[k].origin != 0;
+        printf("manoeuvre: overtaking: asked the oncoming lane %u times, %u answers from %d oncoming car%s",
+               mv->pass_requests, mv->pass_answers, cars, cars == 1 ? "" : "s");
+        if (mv->pass_answers)
+            printf("; first answer: about %.0f m away, %.0f km/h, meeting in %.1f s (from signal strength)",
+                   mv->first_onc_dist, mv->first_onc_kmh, mv->first_onc_meet_s);
+        if (mv->pass_room) printf("; the car behind keeps room (%u replies)", mv->pass_room);
+        printf("\n");
+    }
+    if (mv->room_kept)
+        printf("manoeuvre: the car ahead was overtaking: kept room behind the car it passed, did not overtake (%u passes)\n",
+               mv->room_kept);
     if (mv->onc_answered)
         printf("manoeuvre: oncoming car: told a car wanting to overtake towards me %u times that I am in "
                "that lane%s\n", mv->onc_answered, mv->onc_cautioned ? ", slowed down while it was out in my lane" : "");

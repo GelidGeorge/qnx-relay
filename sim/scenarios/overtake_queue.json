@@ -1,0 +1,77 @@
+{
+ "name": "overtake_queue",
+ "description": "Overtaking in fog with a queue: as overtake.json, plus car 6 following car 2. Car 6 also wants to drive at 90 km/h. With Relay it hears that car 2 ahead is overtaking: it does not pull out too, and keeps room behind car 1 for car 2 to drop back into.",
+ "tick_hz": 100,
+ "lidar_hz": 20,
+ "lidar_beams": 72,
+ "duration_s": 22,
+ "lanes": [
+  0.0,
+  3.5
+ ],
+ "lane_dirs": [
+  1,
+  -1
+ ],
+ "shoulder_lane": null,
+ "fog": {
+  "lidar_range_m": 35.0,
+  "dropout_at_max_range": 0.3,
+  "noise_m": 0.03
+ },
+ "radio": {
+  "range_m": 300.0,
+  "delay_ms": 2.0,
+  "jitter_ms": 3.0,
+  "loss": 0.05,
+  "rssi_noise_db": 1.5
+ },
+ "cars": [
+  {
+   "id": 1,
+   "x": 40.0,
+   "v": 11.0,
+   "lane": 0
+  },
+  {
+   "id": 2,
+   "x": 20.5,
+   "v": 11.0,
+   "lane": 0,
+   "driver_opts": "-P 25"
+  },
+  {
+   "id": 3,
+   "x": 250.0,
+   "v": 22.2,
+   "lane": 1,
+   "westbound": true
+  },
+  {
+   "id": 4,
+   "x": 290.0,
+   "v": 22.2,
+   "lane": 1,
+   "westbound": true
+  },
+  {
+   "id": 5,
+   "x": 330.0,
+   "v": 22.2,
+   "lane": 1,
+   "westbound": true
+  },
+  {
+   "id": 6,
+   "x": 1.0,
+   "v": 11.0,
+   "lane": 0,
+   "driver_opts": "-P 25"
+  }
+ ],
+ "obstacles": [],
+ "view_m": [
+  -30,
+  360
+ ]
+}
