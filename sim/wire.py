@@ -41,6 +41,8 @@ NO_SHOULDER = 0xFF
 SENSE_B = struct.Struct("<ffBBHH")
 SENSE_CRASHED = 0x01                    # flag: this car has collided and is stopped
 SENSE_WESTBOUND = 0x02                  # flag: this car drives towards -x (compass heading)
+SENSE_JOLT = 0x04                       # flag: a wheel dropped into a hole this tick (suspension
+                                        # sensor: lidar can't see a pothole, a wheel feels it)
 
 # CONTROL body: commanded acceleration m/s^2 (negative = brake), target lane,
 #               flags, reserved, seq of the SENSE this answers
@@ -50,6 +52,7 @@ CONTROL_SWERVE = 0x02                   # emergency steer: change lane quickly
 # for the replay view only (what the car is doing and telling its driver):
 CONTROL_CAUTION = 0x04                  # slowed down for a hazard reported nearby
 CONTROL_NO_OVERTAKE = 0x08              # "don't overtake": the other lane is blocked ahead
+CONTROL_POTHOLE = 0x10                  # slowing down for a pothole reported ahead
 
 # RADIO_TX / RADIO_RX body: signal strength dBm (RX only; 0 on TX), payload length,
 #                           then payload bytes. The simulator never looks inside the

@@ -84,7 +84,8 @@ int main(int argc, char **argv) {
             .accel_cmd = driving_decide(&d, t, s.speed, s.crashed, s.lidar_max_cm / 100.0f),
             .target_lane = (int8_t)(d.escape ? d.shoulder : d.lane_target >= 0 ? d.lane_target : s.lane),
             .flags = (uint8_t)((d.braking ? CAR_HAZARD_LIGHTS : 0) | (d.escape ? CAR_SWERVE : 0) |
-                               (t < d.caution_until && !d.braking ? CAR_CAUTION : 0) | (driving_no_overtake(&d) ? CAR_NO_OVERTAKE : 0)),
+                               (t < d.caution_until && !d.braking ? CAR_CAUTION : 0) | (driving_no_overtake(&d) ? CAR_NO_OVERTAKE : 0) |
+                               (d.pothole_slow ? CAR_POTHOLE : 0)),
             .sense_seq = s.seq,
         };
         if (d.escape && !escaped_at) escaped_at = t;

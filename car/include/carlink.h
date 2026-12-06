@@ -45,7 +45,7 @@ struct car_sense {
     uint16_t car_length_cm, car_width_cm;
     uint16_t lidar_max_cm;
     uint8_t  shoulder_lane;   /* lane number of the hard shoulder, CAR_NO_SHOULDER if none */
-    uint8_t  reserved;
+    uint8_t  jolt;            /* 1 = a wheel dropped into a hole this update (suspension sensor) */
     int16_t  lane_y_cm[CAR_MAX_LANES];   /* each lane's sideways position on the road */
     int8_t   lane_dir[CAR_MAX_LANES];    /* each lane's direction: 1 towards +x, -1 towards -x */
 };
@@ -72,6 +72,7 @@ struct car_lidar {
 #define CAR_SWERVE        0x02u     /* emergency steer: the car changes lane quickly */
 #define CAR_CAUTION       0x04u     /* shown to the driver: slowed for a hazard reported nearby */
 #define CAR_NO_OVERTAKE   0x08u     /* shown to the driver: don't overtake, other lane blocked */
+#define CAR_POTHOLE       0x10u     /* shown to the driver: slowing for a pothole reported ahead */
 struct car_control {
     float    accel_cmd;       /* m/s^2, negative = brake */
     int8_t   target_lane;

@@ -63,6 +63,8 @@ Every row ran 3 times (3 simulator seeds). Full table, method and kernel traces:
 | **Overtaking in fog** on a two-way road (5 cars): a driver passes a slow car when its lidar sees the oncoming lane clear, but only 35 m of it | **4**: head-on crash, two more oncoming cars pile in |
 | Same, asking the oncoming lane through Relay first ("I'm in that lane, coming towards you" holds the pass) | **0**: waits ~10 s for the oncoming cars, then passes |
 | Same, but the oncoming cars are old cars without Relay | 4: nobody can answer. Relay can stop a pass, never allow one |
+| **Pothole under water** (7 cars, 80 km/h): no lidar or camera sees it, a wheel feels it | **6 of 6** eastbound cars hit it at 80 km/h |
+| Same with Relay: the first car's wheel feels it and warns "pothole N m behind me" | **1**: the other 5 cross it at 30 km/h |
 
 ## Why QNX: the evidence
 
@@ -155,7 +157,9 @@ shoulder, oncoming traffic with its headlights in the fog, Relay's "please make 
 messages and the answers (blue rings), and which cars were told to slow down or not to
 overtake. In the overtaking recordings (`./demo.sh replay-overtake`) you see a car pull out
 into the oncoming lane and meet headlights in the fog, and, with Relay, the oncoming cars
-answering "I'm in that lane" while the driver waits.
+answering "I'm in that lane" while the driver waits. In the pothole recordings
+(`./demo.sh replay-pothole`) the first car's wheel finds a pothole hidden under water and
+every car behind slows to 30 km/h for it.
 
 ### Run it on QNX
 

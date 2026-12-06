@@ -47,6 +47,7 @@ struct __attribute__((packed)) rl_welcome {
  * centre. beams == 0 on ticks without a new lidar scan. */
 #define RL_SENSE_CRASHED   0x01u
 #define RL_SENSE_WESTBOUND 0x02u   /* car drives towards -x (its compass heading) */
+#define RL_SENSE_JOLT      0x04u   /* a wheel dropped into a hole this update (suspension) */
 struct __attribute__((packed)) rl_sense {
     float    speed;         /* wheel speed, m/s */
     float    accel;         /* measured acceleration, m/s^2 */
@@ -60,6 +61,7 @@ struct __attribute__((packed)) rl_sense {
 #define RL_CONTROL_SWERVE        0x02u
 #define RL_CONTROL_CAUTION       0x04u
 #define RL_CONTROL_NO_OVERTAKE   0x08u
+#define RL_CONTROL_POTHOLE       0x10u
 struct __attribute__((packed)) rl_control {
     float    accel_cmd;     /* m/s^2, negative = brake */
     int8_t   target_lane;

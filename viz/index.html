@@ -92,7 +92,7 @@
   </div>
   <div class="bottom" id="logs"></div>
 </main>
-<script src="replay.js?v=6"></script>
+<script src="replay.js?v=9"></script>
 <script>
 "use strict";
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -167,7 +167,7 @@ function drawRun(run) {
   g.clearRect(0, 0, W, H);
   const f = frameAt(run, Math.min(t, run.duration));
   const lanes = run.head.lanes || [0, 3.5];
-  const shoulder = run.head.shoulder_lane ?? lanes.length - 1;
+  const shoulder = run.head.shoulder_lane === undefined ? lanes.length - 1 : run.head.shoulder_lane;   // null: none
   const sx = W / (extent.hi - extent.lo);                 // pixels per metre along the road
   const sy = Math.max(8, Math.min(sx * 3, 24));           // sideways exaggerated so lanes read clearly
   const midY = H / 2 + 6;
@@ -199,13 +199,21 @@ function drawRun(run) {
     if (name) g.fillText(name, 8, Y(ly) + 4);
   });
   // distance ticks
-  for (let m = Math.ceil(extent.lo / 20) * 20; m < extent.hi; m += 20) {
+  const tick = extent.hi - extent.lo > 400 ? 50 : 20;
+  for (let m = Math.ceil(extent.lo / tick) * tick; m < extent.hi; m += tick) {
     g.fillStyle = "rgba(201,206,214,.35)";
     g.fillRect(X(m), Y(yLo - laneW / 2) + 2, 1, 6);
     g.fillStyle = C.muted;
     g.fillText(m + " m", X(m) + 3, Y(yLo - laneW / 2) + 16);
   }
 
+  // potholes (under water: nobody sees them coming)
+  for (const p of run.potholes || []) {
+    g.fillStyle = "#4e6475"; g.beginPath(); g.ellipse(X(p.x), Y(p.y), Math.max(4, 1.1 * sx), Math.max(3, 0.8 * sy), 0, 0, 7); g.fill();
+    g.fillStyle = "#15171b"; g.beginPath(); g.ellipse(X(p.x), Y(p.y), Math.max(2.5, 0.7 * sx), Math.max(2, 0.5 * sy), 0, 0, 7); g.fill();
+    g.fillStyle = C.muted; g.font = "600 11px " + css("--font"); g.textAlign = "center";
+    g.fillText("pothole", X(p.x), Y(p.y) - Math.max(6, 0.9 * sy) - 4); g.textAlign = "left";
+  }
   // obstacles
   for (const o of f.obstacles) {
     g.fillStyle = C.truck;

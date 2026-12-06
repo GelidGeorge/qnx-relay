@@ -103,7 +103,7 @@
     <span>Fog: in the chase and driver views you see what the car's lidar sees (about 35 m); in the overview, clear patches are each car's lidar range.</span>
   </div>
 </main>
-<script src="replay.js?v=6"></script>
+<script src="replay.js?v=9"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -179,6 +179,7 @@ const COL = {
   ground: hex("#1a201c"), road: hex("#30343a"), shoulder: hex("#24272c"), line: hex("#c9ced6"),
   body: hex("#b9c3ce"), me: hex("#e9eef4"), crashed: hex("#5a1f1c"), glass: hex("#1c242d"),
   wheel: hex("#0e0f11"), tail: hex("#7a120d"), brake: hex("#ff2a1a"), head: hex("#fff2cc"),
+  pothole: hex("#15171b"), puddle: hex("#4e6475"),
   hazard: hex("#ffa21a"), truck: hex("#c8783c"), wreck: hex("#6e4a3a"), debris: hex("#8b8f96"),
   post: hex("#d8dade"), reflector: hex("#ffb347"), safety: hex("#ff4a3d"), crashGlow: hex("#ff2d20"),
   meMark: hex("#4ea3ff"), sky: hex("#121820"), fog: hex("#8e979f"), mnv: hex("#3fcfff"), beacon: hex("#7fa8ff"),
@@ -328,6 +329,10 @@ class View {
     // opaque: road, obstacles, cars
     for (const b of this.road.boxes) this.draw(this.cube, b[0], b[1], b[2], b[8], b[3], b[4], b[5], b[6], b[7]);
     const blink = Math.floor(t * 2.5) % 2 === 0, blink3 = Math.floor(t * 3) % 2 === 0, glows = [];
+    for (const p of run.potholes || []) {                       // a hole full of muddy water
+      this.draw(this.cube, p.x, 0.035, -p.y, 0, 2.2, 0.02, 1.6, COL.puddle);
+      this.draw(this.cube, p.x, 0.04, -p.y, 0, 1.4, 0.02, 1.0, COL.pothole);
+    }
     for (const o of f.obstacles) {
       const id = String(o.id), tall = /truck/.test(id) ? 3.4 : /debris/.test(id) ? 0.4 : 1.4;
       const col = /truck/.test(id) ? COL.truck : /debris/.test(id) ? COL.debris : COL.wreck;
@@ -415,6 +420,7 @@ class View {
                    html: c.crashed ? `✕ ${c.id}` : `<span class="sig">${sigTxt}</span>${c.id}${c.dir < 0 && me.dir >= 0 ? "↺" : ""} · ${Math.round(c.v * 3.6)}<span class="sig">${sigTxtR}</span>${marks}` });
     }
     for (const o of f.obstacles) items.push({ x: o.x, y: /truck/.test(o.id) ? 4.1 : 2, z: -o.y, text: String(o.id).replace(/_/g, " "), cls: "obs" });
+    for (const p of run.potholes || []) items.push({ x: p.x, y: 0.9, z: -p.y, text: "pothole", cls: "obs" });
     let n = 0;
     const seeTo = lidar + (cam === "driver" ? 0 : 13);
     for (const it of items) {

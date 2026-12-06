@@ -120,7 +120,7 @@ Defined types:
 
 | Field | Meaning |
 |---|---|
-| `kind` | `HAZARD_STOPPED_OBJECT`, `HAZARD_HARD_BRAKING` or `HAZARD_COLLISION` (the sender has crashed) |
+| `kind` | `HAZARD_STOPPED_OBJECT`, `HAZARD_HARD_BRAKING`, `HAZARD_COLLISION` (the sender has crashed) or `HAZARD_POTHOLE` (a wheel felt it; `gap_dm` is then how far behind the sender it is) |
 | `severity` | `SEVERITY_CAUTION` (traffic braking hard, road still moving), `SEVERITY_DANGER` (something stopped in a lane), `SEVERITY_CRITICAL` (a crash, or more than one lane blocked: the road is closed here) |
 | `gap_dm`, `closing_cms`, `origin_speed_cms` | The sender's lidar gap to the hazard, how fast it was closing on it, its own speed |
 | `lanes_blocked` | Bit *n* set: lane *n* is blocked. The sender's own lane (unless traffic is only braking), plus every other lane where its lidar sees something standing still. A lane once seen blocked stays in the report while the hazard lasts |

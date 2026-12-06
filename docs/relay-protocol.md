@@ -72,7 +72,7 @@ each time, so old and new ids can't be linked.
 
 | Type | Name | Sent by | How often | Hop limit |
 |---|---|---|---|---|
-| `0x0001` | `HAZARD` | a car whose own lidar sees danger, or that has crashed | every 200 ms while it lasts | 8 |
+| `0x0001` | `HAZARD` | a car whose own lidar sees danger, that has crashed, or whose wheel felt a pothole | every 200 ms while it lasts (pothole: for 5 s) | 8 |
 | `0x0003` | `MANOEUVRE` | a car changing lane, and the cars answering it | requests every 200 ms; answers when something changes | 0 (direct range) |
 | `0x0100` | `BEACON` | relayd itself | 10 per second | 0, never relayed |
 | `0x8000+` | car maker's own | car-maker apps (ordinary users) | their own | their own (NORMAL or BULK only) |
@@ -80,7 +80,7 @@ each time, so old and new ids can't be linked.
 ### HAZARD (`struct relay_hazard`)
 
 Fields:
-- `kind`: stopped object, hard braking, or collision
+- `kind`: stopped object, hard braking, collision, or pothole
 - `severity`: caution, danger or critical
 - the sender's gap to the hazard and how fast it is closing
 - the sender's speed
@@ -95,6 +95,15 @@ What a receiving car does depends on where the sender is:
 | Unknown (oncoming traffic, or not located yet), with severity at least danger and this car's lane blocked | Slow to a speed it can stop from within what its lidar sees. |
 | Behind | Nothing. |
 | Any position, with a lane other than this car's blocked | Don't overtake. |
+| Ahead in this car's queue, kind pothole, in this car's lane | Slow to 30 km/h by the time it gets there, then speed up again. |
+
+**Potholes.** No lidar or camera sees a pothole under water, but a wheel feels it: the
+suspension's jolt. The car then sends `kind` pothole, severity caution, for 5 s, with
+`gap_dm` meaning how far *behind* its front bumper the pothole is (it has driven on), and
+`lanes_blocked` holding the pothole's lane (still drivable). A car behind works out where it
+is from Relay's distance to the sender minus that gap. Every car that still feels it sends
+the warning again, so it lives on for later cars. Nothing can check a pothole warning, so
+a false one can only slow cars to 30 km/h for a few seconds.
 
 **Sense check.** A warning is a claim about the road. When the car's own lidar can see the
 claimed spot (within 80% of its range) and sees its lane empty there and 25 m past it for

@@ -12,6 +12,10 @@
  *   - Warnings say which lanes are blocked, so the driver is told not to overtake.
  *   - Lane blocked ahead and the lane beside free: the car asks the cars there to make a
  *     gap and moves over when its own lidar sees one (manoeuvre.h).
+ *   - Potholes: lidar can't see one, but a wheel feels it (the suspension's jolt). The
+ *     car then warns the cars behind for POTHOLE_WARN_S (HAZARD_POTHOLE, severity
+ *     caution, "N m behind me"), and a car warned about a pothole in its lane slows to
+ *     30 km/h for it. Every car that still hits it warns again, so the warning lives on.
  *   - Sense check (driving.h): a warning the car's own lidar shows to be false is dropped,
  *     and the car that sent it is ignored for a while (production: reported, so its
  *     certificate can be revoked).
@@ -49,6 +53,12 @@ struct chainbreak {
     float caught_dist;
     uint32_t caught, ignored;
     struct manoeuvre mv;              /* lane changes with help from other cars */
+    /* potholes */
+    double jolt_t, jolt_odo, pothole_until, pothole_last_tx;
+    float jolt_kmh;
+    uint32_t pothole_sent, pothole_heard;
+    double first_pothole_t;
+    float first_pothole_dist;
 };
 
 /* This car's warning: kind, severity and lanes blocked from its own lidar. */

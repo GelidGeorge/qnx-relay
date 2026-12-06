@@ -65,6 +65,13 @@ everything with `fleet/experiments.sh` (about 90 minutes); this table is its out
   - **old oncoming cars**: the same with Relay, but cars 3–5 are old cars without Relay, so
     nobody can answer.
 
+- **Pothole** (`pothole.json`): monsoon rain on a two-way road, one lane each way. A deep
+  pothole lies under water in the eastbound lane: no lidar or camera sees it, but a wheel
+  feels it (the suspension's jolt). Cars 1–6 drive east at 80 km/h, 60 m apart; car 7
+  comes the other way. Without Relay; with Relay, where a car that feels the pothole warns
+  the cars behind "pothole N m behind me" and a warned car slows to 30 km/h for it. Hitting
+  it above 40 km/h counts as a hard hit (tyre, wheel or suspension damage, or a swerve).
+
 - **Crash everything** (`relay_chaos`): fog pile-up with Relay. On **every** car at 3.0 s,
   0.6 s before car 1 can see the truck, a car maker's app goes wrong in six ways at once.
   Each runs as the ordinary user `qnxuser` with a 64 MB memory limit, like Maker A:
@@ -81,41 +88,43 @@ Drivers are humans (1.2 s reaction) in every run; "Relay" runs add ChainBreak.
 
 ## Table
 
-| Experiment | Runs | Cars crashed (of 8), each run | Cars braking hard | Safety send worst (µs, app → radio) | Control deadlines missed | Forged, tampered or replayed messages dropped | relayd restarts | Took the shoulder | Cars that stopped | Cars that caught a lie |
-|---|---|---|---|---|---|---|---|---|---|---|
-| no-relay | 3 | 8, 8, 8 | 1, 1, 0 | - | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 |
-| relay | 3 | 1, 1, 1 | 8, 7, 8 | 119 | 0.0% | 0 | 0 | 0, 0, 0 | 7, 7, 7 | 0, 0, 0 |
-| no-relay-multihop | 3 | 8, 8, 8 | 1, 1, 0 | - | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 |
-| relay-multihop | 3 | 1, 1, 1 | 8, 8, 8 | 95 | 0.0% | 0 | 0 | 0, 0, 0 | 7, 7, 7 | 0, 0, 0 |
-| crash-no-relay | 3 | 8, 8, 8 | 0, 1, 1 | - | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 |
-| crash-relay-no-escape | 3 | 3, 3, 3 | 6, 6, 6 | 74 | 0.0% | 0 | 0 | 0, 0, 0 | 5, 5, 5 | 0, 0, 0 |
-| crash-relay | 3 | 1, 1, 1 | 7, 6, 7 | 83 | 0.0% | 0 | 0 | 2, 2, 2 | 7, 7, 7 | 0, 0, 0 |
-| A-qnx-as-designed | 3 | 1, 1, 1 | 8, 8, 8 | 233 | 2.2% | 0 | 0 | 0, 0, 0 | 7, 7, 7 | 0, 0, 0 |
-| B-no-inheritance | 3 | 2, 2, 2 | 6, 7, 7 | 215 | 77.9% | 0 | 0 | 0, 0, 0 | 6, 6, 6 | 0, 0, 0 |
-| C-one-queue | 3 | 1, 1, 1 | 8, 8, 8 | 829235 | 2.1% | 0 | 0 | 0, 0, 0 | 7, 7, 7 | 0, 0, 0 |
-| A-escape-on | 3 | 1, 1, 1 | 8, 7, 8 | 74732 | 11.0% | 0 | 0 | 0, 1, 0 | 7, 7, 7 | 0, 0, 0 |
-| B-escape-on | 3 | 1, 1, 1 | 7, 7, 6 | 183 | 77.9% | 0 | 0 | 2, 2, 1 | 7, 7, 7 | 0, 0, 0 |
-| C-escape-on | 3 | 1, 1, 1 | 8, 8, 8 | 893602 | 3.6% | 1 | 0 | 0, 1, 2 | 7, 7, 7 | 0, 0, 0 |
-| restart | 3 | 1, 1, 1 | 8, 8, 8 | 333 | 0.0% | 0 | 3 | 0, 0, 0 | 7, 7, 7 | 0, 0, 0 |
-| attack-unsigned | 3 | 0, 0, 0 | 7, 6, 7 | 94 | 0.0% | 0 | 0 | 3, 3, 3 | 6, 4, 5 | 1, 1, 1 |
-| attack-signed | 3 | 0, 0, 0 | 0, 0, 0 | 0 | 0.0% | 402 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 |
-| replay-unsigned | 3 | 0, 0, 0 | 4, 4, 4 | 0 | 0.0% | 0 | 0 | 1, 1, 1 | 0, 0, 0 | 0, 0, 0 |
-| replay-signed | 3 | 0, 0, 0 | 0, 0, 0 | 0 | 0.0% | 393 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 |
-| tamper-origin-tag-only | 3 | 1, 1, 1 | 8, 8, 7 | 82 | 0.0% | 0 | 0 | 0, 0, 0 | 7, 7, 7 | 0, 0, 0 |
-| tamper-hop-tags | 3 | 1, 1, 1 | 8, 8, 7 | 124 | 0.0% | 743 | 0 | 0, 0, 1 | 7, 7, 7 | 0, 0, 0 |
-| lie-believed | 3 | 0, 0, 0 | 5, 5, 5 | 146 | 0.0% | 0 | 0 | 2, 1, 2 | 5, 5, 5 | 0, 0, 0 |
-| lie-sense-check | 3 | 0, 0, 0 | 5, 5, 5 | 91 | 0.0% | 0 | 0 | 2, 1, 2 | 4, 4, 4 | 1, 1, 1 |
-| jam-50 | 3 | 1, 1, 1 | 8, 7, 7 | 164 | 0.0% | 0 | 0 | 0, 0, 0 | 7, 7, 7 | 0, 0, 0 |
-| jam-90 | 3 | 4, 5, 5 | 6, 7, 6 | 150 | 0.0% | 0 | 0 | 2, 1, 2 | 5, 3, 3 | 0, 0, 0 |
-| jam-100 | 3 | 8, 8, 8 | 1, 1, 1 | 217 | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 |
-| merge-no-manoeuvres | 3 | 2, 2, 2 | 1, 1, 1 | 1629 | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 |
-| merge | 3 | 1, 1, 1 | 0, 0, 0 | 1556 | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 |
-| merge-fake-accept-naive | 3 | 3, 3, 3 | 2, 2, 3 | 1529 | 0.0% | 0 | 0 | 0, 0, 0 | 1, 1, 1 | 0, 0, 0 |
-| merge-fake-accept | 3 | 1, 1, 1 | 0, 0, 0 | 1519 | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 |
-| chaos-all | 3 | 1, 1, 1 | 8, 8, 7 | 414 | 0.2% | 0 | 48 | 0, 0, 1 | 7, 7, 7 | 0, 0, 0 |
-| overtake-no-relay | 3 | 4, 4, 4 | 2, 2, 2 | - | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 |
-| overtake-relay | 3 | 0, 0, 0 | 0, 0, 0 | 145 | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 |
-| overtake-old-oncoming | 3 | 4, 4, 4 | 2, 2, 2 | 173 | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 |
+| Experiment | Runs | Cars crashed, each run (8 cars unless the scenario says otherwise) | Cars braking hard | Safety send worst (µs, app → radio) | Control deadlines missed | Forged, tampered or replayed messages dropped | relayd restarts | Took the shoulder | Cars that stopped | Cars that caught a lie | Cars hitting a pothole over 40 km/h |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| no-relay | 3 | 8, 8, 8 | 1, 1, 0 | - | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | -, -, - |
+| relay | 3 | 1, 1, 1 | 8, 7, 8 | 119 | 0.0% | 0 | 0 | 0, 0, 0 | 7, 7, 7 | 0, 0, 0 | -, -, - |
+| no-relay-multihop | 3 | 8, 8, 8 | 1, 1, 0 | - | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | -, -, - |
+| relay-multihop | 3 | 1, 1, 1 | 8, 8, 8 | 95 | 0.0% | 0 | 0 | 0, 0, 0 | 7, 7, 7 | 0, 0, 0 | -, -, - |
+| crash-no-relay | 3 | 8, 8, 8 | 0, 1, 1 | - | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | -, -, - |
+| crash-relay-no-escape | 3 | 3, 3, 3 | 6, 6, 6 | 74 | 0.0% | 0 | 0 | 0, 0, 0 | 5, 5, 5 | 0, 0, 0 | -, -, - |
+| crash-relay | 3 | 1, 1, 1 | 7, 6, 7 | 83 | 0.0% | 0 | 0 | 2, 2, 2 | 7, 7, 7 | 0, 0, 0 | -, -, - |
+| A-qnx-as-designed | 3 | 1, 1, 1 | 8, 8, 8 | 233 | 2.2% | 0 | 0 | 0, 0, 0 | 7, 7, 7 | 0, 0, 0 | -, -, - |
+| B-no-inheritance | 3 | 2, 2, 2 | 6, 7, 7 | 215 | 77.9% | 0 | 0 | 0, 0, 0 | 6, 6, 6 | 0, 0, 0 | -, -, - |
+| C-one-queue | 3 | 1, 1, 1 | 8, 8, 8 | 829235 | 2.1% | 0 | 0 | 0, 0, 0 | 7, 7, 7 | 0, 0, 0 | -, -, - |
+| A-escape-on | 3 | 1, 1, 1 | 8, 7, 8 | 74732 | 11.0% | 0 | 0 | 0, 1, 0 | 7, 7, 7 | 0, 0, 0 | -, -, - |
+| B-escape-on | 3 | 1, 1, 1 | 7, 7, 6 | 183 | 77.9% | 0 | 0 | 2, 2, 1 | 7, 7, 7 | 0, 0, 0 | -, -, - |
+| C-escape-on | 3 | 1, 1, 1 | 8, 8, 8 | 893602 | 3.6% | 1 | 0 | 0, 1, 2 | 7, 7, 7 | 0, 0, 0 | -, -, - |
+| restart | 3 | 1, 1, 1 | 8, 8, 8 | 333 | 0.0% | 0 | 3 | 0, 0, 0 | 7, 7, 7 | 0, 0, 0 | -, -, - |
+| attack-unsigned | 3 | 0, 0, 0 | 7, 6, 7 | 94 | 0.0% | 0 | 0 | 3, 3, 3 | 6, 4, 5 | 1, 1, 1 | -, -, - |
+| attack-signed | 3 | 0, 0, 0 | 0, 0, 0 | 0 | 0.0% | 402 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | -, -, - |
+| replay-unsigned | 3 | 0, 0, 0 | 4, 4, 4 | 0 | 0.0% | 0 | 0 | 1, 1, 1 | 0, 0, 0 | 0, 0, 0 | -, -, - |
+| replay-signed | 3 | 0, 0, 0 | 0, 0, 0 | 0 | 0.0% | 393 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | -, -, - |
+| tamper-origin-tag-only | 3 | 1, 1, 1 | 8, 8, 7 | 82 | 0.0% | 0 | 0 | 0, 0, 0 | 7, 7, 7 | 0, 0, 0 | -, -, - |
+| tamper-hop-tags | 3 | 1, 1, 1 | 8, 8, 7 | 124 | 0.0% | 743 | 0 | 0, 0, 1 | 7, 7, 7 | 0, 0, 0 | -, -, - |
+| lie-believed | 3 | 0, 0, 0 | 5, 5, 5 | 146 | 0.0% | 0 | 0 | 2, 1, 2 | 5, 5, 5 | 0, 0, 0 | -, -, - |
+| lie-sense-check | 3 | 0, 0, 0 | 5, 5, 5 | 91 | 0.0% | 0 | 0 | 2, 1, 2 | 4, 4, 4 | 1, 1, 1 | -, -, - |
+| jam-50 | 3 | 1, 1, 1 | 8, 7, 7 | 164 | 0.0% | 0 | 0 | 0, 0, 0 | 7, 7, 7 | 0, 0, 0 | -, -, - |
+| jam-90 | 3 | 4, 5, 5 | 6, 7, 6 | 150 | 0.0% | 0 | 0 | 2, 1, 2 | 5, 3, 3 | 0, 0, 0 | -, -, - |
+| jam-100 | 3 | 8, 8, 8 | 1, 1, 1 | 217 | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | -, -, - |
+| merge-no-manoeuvres | 3 | 2, 2, 2 | 1, 1, 1 | 1629 | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | -, -, - |
+| merge | 3 | 1, 1, 1 | 0, 0, 0 | 1556 | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | -, -, - |
+| merge-fake-accept-naive | 3 | 3, 3, 3 | 2, 2, 3 | 1529 | 0.0% | 0 | 0 | 0, 0, 0 | 1, 1, 1 | 0, 0, 0 | -, -, - |
+| merge-fake-accept | 3 | 1, 1, 1 | 0, 0, 0 | 1519 | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | -, -, - |
+| chaos-all | 3 | 1, 1, 1 | 8, 8, 7 | 414 | 0.2% | 0 | 48 | 0, 0, 1 | 7, 7, 7 | 0, 0, 0 | -, -, - |
+| overtake-no-relay | 3 | 4, 4, 4 | 2, 2, 2 | - | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | -, -, - |
+| overtake-relay | 3 | 0, 0, 0 | 0, 0, 0 | 145 | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | -, -, - |
+| overtake-old-oncoming | 3 | 4, 4, 4 | 2, 2, 2 | 173 | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | -, -, - |
+| pothole-no-relay | 3 | 0, 0, 0 | 0, 0, 0 | - | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 6, 6, 6 |
+| pothole-relay | 3 | 0, 0, 0 | 1, 1, 1 | 125 | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 1, 1, 1 |
 
 Columns: *Cars braking hard*: cars that commanded more than 3 m/s² of braking without
 having crashed. *Safety send worst*: longest time any car took from an app's write of a
@@ -303,3 +312,7 @@ relayed, and messages dated in the future. All are now dropped: **35 of 35 pass*
    until they have gone by, then passes: 0 crashes. When the oncoming cars have no Relay,
    nobody answers and it is 4 crashes again. Relay can stop a bad pass, but it can't
    prove a lane is empty, because an old car can't answer.
+10. Potholes: no sensor that looks ahead finds a pothole under water, but the first car's
+    wheel does. Without Relay all 6 cars hit it at 80 km/h; with Relay only the first does,
+    and the other 5 cross it at 30 km/h. Lidar can't check a pothole warning, so a lie only
+    slows cars for a few seconds, never makes them brake hard into anything.

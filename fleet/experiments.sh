@@ -73,6 +73,10 @@ OVT=sim/scenarios/overtake.json
 run overtake-no-relay        "$OVT" human
 run overtake-relay           "$OVT" human+relay RELAY_OPTS="$K"
 run overtake-old-oncoming    sim/scenarios/overtake_old_oncoming.json human+relay RELAY_OPTS="$K"
+echo "== pothole under water in the eastbound lane: lidar can't see it, a wheel feels it"
+PH=sim/scenarios/pothole.json
+run pothole-no-relay         "$PH" human
+run pothole-relay            "$PH" human+relay RELAY_OPTS="$K"
 echo "== crash everything: on every car, 0.6 s before the danger, a car maker's app goes wrong"
 echo "   (CPU hog, steering hijack, crash, memory grab, peeking, message flood) and relayd is killed, then crashes"
 run chaos-all              "$FOG" human+relay   RELAY_OPTS="$K" CHAOS_CARS=all CHAOS_S=3.0

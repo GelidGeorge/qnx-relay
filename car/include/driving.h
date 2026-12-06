@@ -13,6 +13,10 @@
  *     (in thick fog it never can, and the warning stands), the claim was
  *     false (a hacked car lying): the car drops it and drives on (driving_sense_check).
  *     Only the car's own sensors can withdraw a warning, never another message.
+ *   - potholes (driving_pothole): a Relay warning places a pothole ahead in this car's
+ *     lane; the car slows to POTHOLE_SPEED_MS by the time it reaches it, then speeds up
+ *     again. Lidar can't see a hole, so there is nothing to check the warning against:
+ *     a false one costs a few seconds at 30 km/h.
  *   - overtaking (driver -P, driving_pass): a driver stuck behind slower traffic on a
  *     two-way road pulls out into the oncoming lane when its own lidar sees that lane
  *     clear. In fog it sees only 35 m of it. With Relay it first asks the oncoming lane
@@ -42,6 +46,8 @@
 #define SIDE_MARGIN_M      6.0f      /* lane change: room to leave ahead of and behind this car */
 #define REAR_SAFE_S        1.5f      /* ... and a car coming up behind must be this many seconds away */
 #define HELP_SPEED_MS      4.0f      /* a helper speeds up or slows down by at most this much */
+#define POTHOLE_SPEED_MS   8.3f      /* speed to cross a reported pothole at (30 km/h) */
+#define POTHOLE_DECEL_MAX  5.0f      /* firm braking, not an emergency stop */
 #define FOLLOW_GAP_M       15.0f     /* overtaking driver: follows slower traffic this far back */
 #define PASS_SLOWER_MS     3.0f      /* ... and passes traffic this much slower than it wants */
 #define PASS_AFTER_S       1.0       /* ... after following it this long */
@@ -111,6 +117,9 @@ struct driving {
     double pass_veto_until;           /* an oncoming car answered: no pass before this */
     double first_pass_t, first_veto_t;
     unsigned passes, pass_aborts;
+    /* potholes reported by Relay */
+    double pothole_odo;               /* next reported pothole in this lane (odometer m), NAN = none */
+    int pothole_slow;                 /* slowing down or holding speed for it */
 };
 
 #define SLOT_SPACING_M   3.0f   /* gap to leave to each stopped car ahead */
@@ -123,7 +132,7 @@ static inline void driving_init(struct driving *d, float reaction_s) {
                            .last_t = -1, .stop_at = NAN, .car_len = 4.5f, .shoulder = -1,
                            .caution_until = -1, .hazard_odo = NAN, .lane_target = -1,
                            .pass_lane = -1, .pass_home = -1, .slow_since = -1, .pass_asked_at = -1,
-                           .pass_veto_until = -1, .pass_in_since = -1, .first_pass_t = -1, .first_veto_t = -1 };
+                           .pass_veto_until = -1, .pass_in_since = -1, .pothole_odo = NAN, .first_pass_t = -1, .first_veto_t = -1 };
     for (int i = 0; i < CAR_MAX_LANES; i++) d->lane_near[i] = d->side_x[i] = d->rear_near[i] = NAN;
 }
 
@@ -283,6 +292,13 @@ static inline int driving_no_overtake(const struct driving *d) {
     return (d->warned_at >= 0 || d->caution_until >= 0) && others != 0;
 }
 
+/* A pothole reported dist_m ahead of this car's front bumper, in its lane. */
+static inline void driving_pothole(struct driving *d, float dist_m) {
+    if (dist_m < -d->car_len) return;                         /* already behind this car */
+    double at = d->odo + dist_m;
+    if (isnan(d->pothole_odo) || at < d->pothole_odo - 5.0 || fabs(at - d->pothole_odo) < 5.0) d->pothole_odo = at;
+}
+
 /* Overtaking: the lane beside this car whose traffic comes the other way. */
 static inline int driving_pass_lane(const struct driving *d) {
     int best = -1;
@@ -401,6 +417,20 @@ static inline float driving_decide(struct driving *d, double t, float v, int cra
     }
     float want = d->v0;
     if (t < d->bias_until) want += d->speed_bias;      /* helping another car change lane */
+    d->pothole_slow = 0;
+    if (!isnan(d->pothole_odo)) {                      /* a pothole reported ahead */
+        float ahead = (float)(d->pothole_odo - d->odo);
+        if (ahead < -d->car_len) d->pothole_odo = NAN;  /* both axles over it */
+        else {
+            d->pothole_slow = 1;
+            float room = ahead - 2.0f, need = (v * v - POTHOLE_SPEED_MS * POTHOLE_SPEED_MS) /
+                                               (2.0f * (room > 0.5f ? room : 0.5f));
+            if (v > POTHOLE_SPEED_MS + 0.3f && need > 1.5f)
+                return -(need > POTHOLE_DECEL_MAX ? POTHOLE_DECEL_MAX : need);
+            if (v <= POTHOLE_SPEED_MS + 0.3f || ahead < 2.0f) want = POTHOLE_SPEED_MS;
+            else if (want > v) want = v;               /* don't speed up towards it */
+        }
+    }
     if (d->pass_speed > 0 && d->passing != 1 && !isnan(d->gap)) {
         float follow = d->lead_v + 0.5f * (d->gap - FOLLOW_GAP_M);   /* stay behind slower traffic */
         if (follow < want) want = follow;

@@ -13,6 +13,8 @@ function parseRun(text, name) {
   run.cars -= run.wrecked.size;
   run.crashedFinal = last.cars.filter(c => c.crashed && !run.wrecked.has(c.id)).length;
   run.duration = last.t;
+  const lanesY = head.lanes || [0, 3.5];
+  run.potholes = ((head.scenario || {}).potholes || []).map(p => ({ ...p, y: lanesY[p.lane || 0] }));
   // radio: decode the Relay envelope header (sniffer view) and build an event log
   const firstSeen = new Set();
   for (const f of frames) {
@@ -21,6 +23,9 @@ function parseRun(text, name) {
       r.env = e;
       if (e && e.hops === 0) run.idToCar[e.origin] = r.from;
     }
+    for (const h of f.pothole_hits || [])
+      run.events.push({ t: h.t, cls: h.kmh > 40 ? "crash" : "ok", text: `car ${h.car} hits the pothole at ${Math.round(h.kmh)} km/h` +
+        (h.kmh > 40 ? ": hard, likely damage" : ": slowly, no damage") });
     for (const c of f.collisions || []) {
       run.events.push({ t: c.t, cls: "crash",
         text: `car ${c.a} hit ${c.b === "stalled_truck" ? "the stalled truck" : "car " + c.b} at ${c.impact_speed_kmh} km/h` });
@@ -42,7 +47,9 @@ function parseRun(text, name) {
     if (e.hops === 0 && !firstSeen.has("o" + e.origin)) {
       firstSeen.add("o" + e.origin);
       run.events.push({ t: r.t, cls: "warn", kind: r.from === firstHazardOrigin(run) ? "origin" : "",
-                        text: `car ${r.from}: lidar sees danger → Relay safety warning` });
+                        text: e.hz && e.hz.kind === 4 ? (r.from === firstHazardOrigin(run) ? `car ${r.from}'s wheel feels the pothole (no sensor saw it) → Relay warning`
+                                                                                         : `car ${r.from} felt it too → repeats the warning`)
+                                                     : `car ${r.from}: lidar sees danger → Relay safety warning` });
     } else if (e.hops > 0 && !firstSeen.has(key) && oc === firstHazardOrigin(run)) {
       firstSeen.add(key);
       run.events.push({ t: r.t, cls: "warn", kind: "hop",
@@ -50,9 +57,16 @@ function parseRun(text, name) {
     }
   }
   // when each car started braking hard, swerved or slowed, from the frames
-  const braking = new Set(), swerved = new Set(), slowed = new Set();
+  const braking = new Set(), swerved = new Set(), slowed = new Set(), holed = new Set();
+  for (const f of frames) {                    // one line per moment, however many cars slow
+    const now = f.cars.filter(c => c.pothole && !holed.has(c.id)).map(c => c.id);
+    now.forEach(id => holed.add(id));
+    if (now.length) run.events.push({ t: f.t, cls: "mnv", text: now.length > 1
+      ? `cars ${now.slice(0, -1).join(", ")} and ${now[now.length - 1]}: pothole ahead (Relay) → slow to 30 km/h`
+      : `car ${now[0]}: pothole ahead (Relay) → slows to 30 km/h` });
+  }
   for (const f of frames) for (const c of f.cars) {
-    if (!braking.has(c.id) && c.cmd < -1.5 && !c.crashed) {
+    if (!braking.has(c.id) && c.cmd < -1.5 && !c.crashed && !c.pothole) {
       braking.add(c.id);
       run.events.push({ t: f.t, cls: "", text: `car ${c.id} brakes` });
     }
@@ -235,6 +249,11 @@ function analysePass(run, frameT) {
 // what a car is doing about lane changes at time tt, or null
 function moveStatus(run, c, tt) {
   const lanes = run.head.lanes || [0, 3.5], mnv = run.mnv, pass = run.pass;
+  if (c.pothole && !c.crashed) {
+    const p = (run.potholes || []).map(p => (p.x - c.x) * (c.dir < 0 ? -1 : 1)).filter(d => d > -5).sort((a, b) => a - b)[0];
+    return { cls: "mnv", text: `slowing to 30 km/h for a pothole Relay reported` + (p !== undefined ? ` ${Math.max(0, Math.round(p))} m ahead` : " ahead") +
+      " (no lidar or camera can see it)" };
+  }
   const recentIn = (l, w) => (l || []).some(s => s <= tt && tt - s < w);
   for (const m of run.moves[c.id] || []) if (m.pass && tt >= m.t0 - 0.05 && tt <= m.t1 + 0.05)
     return m.pass === "out" ? { cls: "warn", text: `pulling out into the oncoming lane to overtake car ${pass.target[c.id] ?? "?"}` }
@@ -282,6 +301,7 @@ function decodeEnv(hex) {
   const e = { urgency: b[3], type: v.getUint16(4, true), origin: v.getUint32(8, true),
               msg: v.getUint32(12, true), sender: v.getUint32(16, true), hops: b[20], hopLimit: b[21] };
   // newer logs keep the start of a manoeuvre message: op, what, from lane, to lane, nonce
+  if (e.type === 1 && b.length >= 54) e.hz = { kind: b[42], severity: b[43], gap: v.getUint16(44, true) / 10, lanes: b[50] };
   if (e.type === 3 && b.length >= 50) e.mnv = { op: b[42], what: b[43], from: b[44], to: b[45], nonce: v.getUint32(46, true) };
   return e;
 }

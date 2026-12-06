@@ -268,7 +268,7 @@ static void *net_thread(void *arg) {
                 .crashed = (s.flags & RL_SENSE_CRASHED) != 0, .lanes = welcome.lanes,
                 .car_length_cm = welcome.car_length_cm, .car_width_cm = welcome.car_width_cm,
                 .lidar_max_cm = s.max_range_cm, .westbound = (s.flags & RL_SENSE_WESTBOUND) != 0,
-                .shoulder_lane = welcome.shoulder_lane,
+                .shoulder_lane = welcome.shoulder_lane, .jolt = (s.flags & RL_SENSE_JOLT) != 0,
             };
             memcpy(sense.lane_y_cm, lane_y_cm, sizeof lane_y_cm);
             memcpy(sense.lane_dir, lane_dir, sizeof lane_dir);

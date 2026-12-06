@@ -27,7 +27,8 @@ def row(folder, name):
     return [name, os.path.basename(folder), str(len(s["cars_crashed"])), str(len(hard)),
             str(max(send) if send else ""), f"{100 * late / max(ticks, 1):.1f}",
             str(sum(num(r"bad signatures dropped (\d+)")) + sum(num(r"changed on the way dropped (\d+)")) + sum(num(r"replays dropped (\d+)"))), str(restarts),
-            str(shoulder), str(len(stopped)), str(caught)]
+            str(shoulder), str(len(stopped)), str(caught),
+            str(len(s["pothole_hard_hits"])) if s.get("pothole_hits") else "-"]
 
 
 def table(path):
@@ -37,9 +38,9 @@ def table(path):
         if r[0] not in by:
             order.append(r[0]); by[r[0]] = []
         by[r[0]].append(r)
-    out = ["| Experiment | Runs | Cars crashed (of 8), each run | Cars braking hard | "
-           "Safety send worst (µs, app → radio) | Control deadlines missed | Forged, tampered or replayed messages dropped | relayd restarts | Took the shoulder | Cars that stopped | Cars that caught a lie |",
-           "|---|---|---|---|---|---|---|---|---|---|---|"]
+    out = ["| Experiment | Runs | Cars crashed, each run (8 cars unless the scenario says otherwise) | Cars braking hard | "
+           "Safety send worst (µs, app → radio) | Control deadlines missed | Forged, tampered or replayed messages dropped | relayd restarts | Took the shoulder | Cars that stopped | Cars that caught a lie | Cars hitting a pothole over 40 km/h |",
+           "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for n in order:
         rs = by[n]
         med = lambda i: statistics.median(float(r[i]) for r in rs if r[i] != "")
@@ -48,7 +49,8 @@ def table(path):
                    f"{max(int(x) for x in safe) if safe else '-'} | {med(5):.1f}% | "
                    f"{sum(int(r[6]) for r in rs)} | {sum(int(r[7]) for r in rs)} | "
                    f"{', '.join(r[8] if len(r) > 8 else '0' for r in rs)} | "
-                   f"{', '.join(r[9] if len(r) > 9 else '-' for r in rs)} | {', '.join(r[10] if len(r) > 10 else '-' for r in rs)} |")
+                   f"{', '.join(r[9] if len(r) > 9 else '-' for r in rs)} | {', '.join(r[10] if len(r) > 10 else '-' for r in rs)} | "
+                   f"{', '.join(r[11] if len(r) > 11 else '-' for r in rs)} |")
     return "\n".join(out)
 
 

@@ -92,6 +92,14 @@ left out too, then added on Dec 6 as a Relay message use: asking the oncoming la
 - [x] Overtake scenario, 3 experiments x 3 seeds: 4 crashes → 0; old oncoming cars: 4
 - [x] Replay pages show the pass, the requests and the answers; `./demo.sh overtake`
 
+## Done (Dec 6): potholes
+
+- [x] Simulator: potholes lidar can't see; a wheel crossing one sets a jolt flag; speeds over
+      each pothole recorded (over 40 km/h counts as a hard hit)
+- [x] ChainBreak: a car that feels one warns the cars behind (HAZARD_POTHOLE, "N m behind
+      me", 5 s); warned cars slow to 30 km/h for it; every car that still feels it re-warns
+- [x] Pothole scenario, 3 seeds: 6 hard hits → 1; replay pages draw it; `./demo.sh pothole`
+
 ## Next
 
 - Video (Dec 9–11)

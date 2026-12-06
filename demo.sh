@@ -12,6 +12,8 @@
 #   ./demo.sh replay-merge bundled merge recordings
 #   ./demo.sh overtake     overtaking in fog on a two-way road: lidar alone vs asking the oncoming lane
 #   ./demo.sh replay-overtake bundled overtaking recordings
+#   ./demo.sh pothole      a pothole under water: every car hits it vs Relay warning the cars behind
+#   ./demo.sh replay-pothole bundled pothole recordings
 #   ./demo.sh chaos        crash everything on every car just before the danger (relay_chaos)
 #   ./demo.sh replay-chaos bundled: an app at priority 63 on stock QNX vs everything crashed, locked down
 #
@@ -59,6 +61,11 @@ if [ "$WHAT" = replay-overtake ]; then
         "Overtaking in fog, lidar alone" "Overtaking in fog, asking the oncoming lane through Relay"
 fi
 
+if [ "$WHAT" = replay-pothole ]; then
+  serve viz/sample/pothole-without-relay.jsonl viz/sample/pothole-with-relay.jsonl \
+        "Pothole under water, no Relay" "Pothole under water, with Relay"
+fi
+
 N="$(./fleet/fleet.sh list | wc -l | tr -d ' ')"
 if [ "$N" -lt 8 ]; then
   ./fleet/fleet.sh down >/dev/null 2>&1 || true
@@ -103,6 +110,15 @@ case "$WHAT" in
     RELAY_OPTS="$K" ./fleet/run.sh "$OS" "demo-$STAMP-overtake-with" human+relay | grep -E 'cars crashed|overtaking'
     serve "runs/demo-$STAMP-overtake-without/world.jsonl" "runs/demo-$STAMP-overtake-with/world.jsonl" \
           "Overtaking in fog, lidar alone" "Overtaking in fog, asking the oncoming lane through Relay"
+    ;;
+  pothole)
+    PS=sim/scenarios/pothole.json
+    echo "== 1/2 a pothole under water: nobody sees it coming"
+    ./fleet/run.sh "$PS" "demo-$STAMP-pothole-without" human | grep -E 'pothole hits'
+    echo "== 2/2 same, the first car's wheel feels it and warns the cars behind through Relay"
+    RELAY_OPTS="$K" ./fleet/run.sh "$PS" "demo-$STAMP-pothole-with" human+relay | grep -E 'pothole hits'
+    serve "runs/demo-$STAMP-pothole-without/world.jsonl" "runs/demo-$STAMP-pothole-with/world.jsonl" \
+          "Pothole under water, no Relay" "Pothole under water, with Relay"
     ;;
   chaos)
     FOG=sim/scenarios/fog_pileup.json

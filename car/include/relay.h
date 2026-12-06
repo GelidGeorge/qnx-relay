@@ -115,7 +115,10 @@ struct __attribute__((packed)) relay_beacon {
 };
 
 /* payload of RELAY_T_HAZARD */
-enum { HAZARD_STOPPED_OBJECT = 1, HAZARD_HARD_BRAKING = 2, HAZARD_COLLISION = 3 };
+enum { HAZARD_STOPPED_OBJECT = 1, HAZARD_HARD_BRAKING = 2, HAZARD_COLLISION = 3,
+       HAZARD_POTHOLE = 4 };      /* felt by a wheel (lidar can't see it); severity CAUTION;
+                                     gap_dm is how far BEHIND the origin's front bumper it is,
+                                     lanes_blocked has the lane it is in (still drivable) */
 /* How serious, so receivers can decide how far to react (see the developer guide):
  *   CAUTION   traffic ahead braking hard; the road is still moving
  *   DANGER    something stopped in a lane

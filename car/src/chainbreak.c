@@ -7,6 +7,9 @@
 
 #define HAZARD_RESEND_S 0.2
 #define DISTRUST_S      10.0
+#define POTHOLE_WARN_S  5.0       /* keep warning this long after feeling a pothole */
+#define POTHOLE_NEW_S   1.0       /* jolts closer together than this are the same pothole */
+#define AXLE_BACK_M     1.0       /* front axle to front bumper */
 
 struct relay_hazard chainbreak_hazard(const struct driving *d, const struct car_sense *s) {
     struct relay_hazard hz = { .origin_lane = s->lane, .origin_westbound = s->westbound };
@@ -39,7 +42,8 @@ void chainbreak_stop_dist(const struct relay_msg *m, float car_len, float *dist_
 
 int chainbreak_open(struct chainbreak *cb) {
     *cb = (struct chainbreak){ .last_tx = -1, .first_hazard_t = -1, .first_t = -1, .first_dist = NAN,
-                               .first_caution_t = -1 };
+                               .first_caution_t = -1, .jolt_t = -100, .pothole_until = -1,
+                               .pothole_last_tx = -1, .first_pothole_t = -1 };
     manoeuvre_init(&cb->mv, 0);
     cb->rl = relay_open();
     if (!cb->rl) return -1;
@@ -66,6 +70,15 @@ void chainbreak_update(struct chainbreak *cb, struct driving *d, const struct ca
         memcpy(&hz, m.payload, sizeof hz);
         if (cb->distrusted && m.in.env.origin == cb->distrusted && t < cb->distrust_until) {
             cb->ignored++;
+            continue;
+        }
+        if (hz.kind == HAZARD_POTHOLE) {
+            /* a pothole in this car's lane, somewhere this car knows: ahead in its queue */
+            if (m.in.where != RELAY_WHERE_AHEAD || !(hz.lanes_blocked & (1u << s->lane)) || s->crashed) continue;
+            float dist = m.in.dist_dm / 10.0f - hz.gap_dm / 10.0f;
+            cb->pothole_heard++;
+            if (cb->first_pothole_t < 0 && dist > 0) { cb->first_pothole_t = t; cb->first_pothole_dist = dist; }
+            driving_pothole(d, dist);
             continue;
         }
         if (m.in.where != RELAY_WHERE_AHEAD) {
@@ -104,6 +117,25 @@ void chainbreak_update(struct chainbreak *cb, struct driving *d, const struct ca
     }
 
     manoeuvre_update(&cb->mv, d, s, cb->rl, t);
+
+    /* a wheel dropped into a hole: warn the cars behind where it is */
+    if (s->jolt && !s->crashed) {
+        if (t - cb->jolt_t > POTHOLE_NEW_S) {
+            cb->jolt_odo = d->odo; cb->jolt_kmh = s->speed * 3.6f;
+            cb->pothole_until = t + POTHOLE_WARN_S; cb->pothole_last_tx = -1;
+            d->pothole_odo = NAN;                          /* that one is behind us now */
+        }
+        cb->jolt_t = t;
+    }
+    if (t < cb->pothole_until && t - cb->pothole_last_tx >= HAZARD_RESEND_S) {
+        float behind = (float)(d->odo - cb->jolt_odo) + AXLE_BACK_M;
+        struct relay_hazard hz = { .kind = HAZARD_POTHOLE, .severity = SEVERITY_CAUTION,
+                                   .gap_dm = (uint16_t)(behind * 10), .origin_speed_cms = (uint16_t)(s->speed * 100),
+                                   .lanes_blocked = (uint8_t)(1u << s->lane), .origin_lane = s->lane,
+                                   .origin_westbound = s->westbound };
+        if (relay_send_hazard(cb->rl, &hz) == 0) cb->pothole_sent++;
+        cb->pothole_last_tx = t;
+    }
 
     /* this car's own hazard: warn the cars behind */
     if (d->hazard_since < 0 && !s->crashed) cb->lanes_seen = 0;      /* hazard over */
@@ -144,6 +176,12 @@ void chainbreak_report(struct chainbreak *cb) {
         printf("chainbreak: SENSE CHECK: own lidar saw the warned spot clear at t=%.3f s: warning "
                "dropped, sender ignored (%u false warnings caught, %u more ignored)\n",
                cb->caught_t, cb->caught, cb->ignored);
+    if (cb->pothole_sent)
+        printf("chainbreak: a wheel felt a pothole (last at %.0f km/h): warned the cars behind %u times\n",
+               cb->jolt_kmh, cb->pothole_sent);
+    if (cb->first_pothole_t >= 0)
+        printf("chainbreak: pothole reported %.0f m ahead at t=%.2f s (%u warnings): slowed to 30 km/h for it\n",
+               cb->first_pothole_dist, cb->first_pothole_t, cb->pothole_heard);
     if (cb->first_t >= 0)
         printf("chainbreak: first warning at t=%.3f s, %u hops, hazard %.1f m ahead, %u cars between, "
                "%.0f us inside cars on the way, picked up %.0f us after radio arrival\n",

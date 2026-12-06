@@ -7,6 +7,8 @@ Runs in real time on the host. Each car (a QNX virtual machine) connects over UD
   2. moves the cars, checks for collisions,
   3. sends each car a SENSE: wheel speed, acceleration, and (at the lidar rate) a
      360-degree lidar scan whose range shrinks in fog.
+Potholes (scenario "potholes": x, lane) are invisible to the lidar; a wheel crossing one
+sets the SENSE jolt flag that tick, and each car's speed over each pothole is recorded.
 Radio messages a car sends (RADIO_TX) are delivered to every other car within radio
 range, after a delay, with random loss. Radio is not affected by fog.
 
@@ -27,6 +29,9 @@ BRAKE_LAG = 0.15                 # s, first-order actuator lag
 WRECK_DECEL = 9.0                # m/s^2, a crashed car skids to a stop
 LATERAL_SPEED = 1.5              # m/s when changing lane
 SWERVE_SPEED = 3.0               # m/s sideways in an emergency steer
+AXLE_FROM_END = 1.0              # m, each axle's distance from its end of the car
+POTHOLE_HALF_W = 0.8             # m, a wheel track within this of the pothole's centre finds it
+POTHOLE_HARD_KMH = 40            # a hit above this speed counts as hard (tyre, wheel, suspension)
 
 
 class Body:
@@ -105,6 +110,8 @@ class World:
             if c.get("crashed"):                       # already wrecked when the run starts
                 b.crashed, b.v, b.pre_crashed = True, 0.0, True
             self.cars[c["id"]] = b
+        self.potholes = [dict(p, y=self.lanes[p.get("lane", 0)]) for p in sc.get("potholes", [])]
+        self.pothole_hits = []                     # {t, car, pothole, kmh}: front wheels, first crossing
         self.pending_obstacles = sorted(sc.get("obstacles", []), key=lambda o: o.get("appears_at", 0))
         self.obstacles = []
         self.t = 0.0
@@ -133,8 +140,10 @@ class World:
             if v <= 0:
                 v = 0.0
                 c.a = max(c.a, 0.0)
+            x0 = c.x
             c.x += c.dir * (c.v + v) / 2 * dt
             c.v = v
+            self.wheels(c, x0)
             ty = self.lanes[max(0, min(len(self.lanes) - 1, c.target_lane))]
             if abs(ty - c.y) > 1e-3 and c.v > 0.5:
                 side = SWERVE_SPEED if c.flags & wire.CONTROL_SWERVE else LATERAL_SPEED
@@ -143,6 +152,19 @@ class World:
         self.resolve_contacts()
         self.t += dt
         self.tick += 1
+
+    def wheels(self, c, x0):
+        """Did an axle of car c cross a pothole while moving from x0 to c.x?"""
+        for i, p in enumerate(self.potholes):
+            if abs(c.y - p["y"]) > POTHOLE_HALF_W + c.w / 2 - 0.3:
+                continue
+            for k, off in enumerate((c.l / 2 - AXLE_FROM_END, -(c.l / 2 - AXLE_FROM_END))):
+                a0, a1 = x0 + c.dir * off, c.x + c.dir * off
+                if (a0 - p["x"]) * (a1 - p["x"]) <= 0 and a0 != a1:
+                    c.jolt_tick = self.tick + 1          # reported with this tick's SENSE
+                    if k == 0 and not any(h["car"] == c.id and h["pothole"] == i for h in self.pothole_hits):
+                        self.pothole_hits.append({"t": round(self.t, 3), "car": c.id, "pothole": i,
+                                                  "kmh": round(c.v * 3.6, 1)})
 
     def resolve_contacts(self):
         """Detect collisions and keep bodies from passing through each other.
@@ -241,9 +263,13 @@ class World:
     def frame(self):
         new = self.collisions[getattr(self, "_logged", 0):]
         self._logged = len(self.collisions)
+        hits = self.pothole_hits[getattr(self, "_hits_logged", 0):]
+        self._hits_logged = len(self.pothole_hits)
         fr = self._frame()
         if new:
             fr["collisions"] = new
+        if hits:
+            fr["pothole_hits"] = hits
         return fr
 
     def _frame(self):
@@ -253,7 +279,8 @@ class World:
                           "hazard": bool(c.flags & wire.CONTROL_HAZARD_LIGHTS), "dir": c.dir,
                           "swerve": bool(c.flags & wire.CONTROL_SWERVE),
                           "caution": bool(c.flags & wire.CONTROL_CAUTION),
-                          "no_overtake": bool(c.flags & wire.CONTROL_NO_OVERTAKE)}
+                          "no_overtake": bool(c.flags & wire.CONTROL_NO_OVERTAKE),
+                          "pothole": bool(c.flags & wire.CONTROL_POTHOLE)}
                          for c in self.cars.values()],
                 "obstacles": [{"id": o.id, "x": o.x, "y": o.y, "l": o.l, "w": o.w} for o in self.obstacles]}
 
@@ -337,7 +364,8 @@ def main():
             t_ns = int(w.t * 1e9)
             for cid, c in w.cars.items():
                 ranges = w.lidar(c) if scan else []
-                flags = (wire.SENSE_CRASHED if c.crashed else 0) | (wire.SENSE_WESTBOUND if c.dir < 0 else 0)
+                flags = (wire.SENSE_CRASHED if c.crashed else 0) | (wire.SENSE_WESTBOUND if c.dir < 0 else 0) | \
+                    (wire.SENSE_JOLT if getattr(c, "jolt_tick", -1) == w.tick else 0)
                 body = wire.sense_body(c.v, c.a, c.lane, flags,
                                        int(w.lidar_range * 100), ranges)
                 sent_at[(cid, seq)] = time.monotonic()
@@ -377,9 +405,9 @@ def main():
                         radio_stats["tx"] += 1
                         # for the replay view only: the first bytes of each transmission, as an
                         # over-the-air sniffer would see them (cars never get this): the envelope,
-                        # plus the start of a manoeuvre message (signed, not encrypted)
+                        # plus the start of a hazard or manoeuvre message (signed, not encrypted)
                         radio_log.append({"t": round(w.t, 3), "from": cid, "bytes": len(payload),
-                                          "hdr": payload[:54 if payload[4:6] == b"\x03\x00" else 42].hex()})
+                                          "hdr": payload[:54 if payload[4:6] in (b"\x01\x00", b"\x03\x00") else 42].hex()})
                         on_air = w.airtime(len(payload), time.monotonic())
                         for tgt, rssi, delay in w.radio_targets(c):
                             delay += on_air
@@ -398,6 +426,8 @@ def main():
     summary = {
         "scenario": name, "duration_s": duration, "wall_time_s": round(time.monotonic() - t0, 2),
         "collisions": w.collisions, "cars_crashed": crashed,
+        "pothole_hits": w.pothole_hits,
+        "pothole_hard_hits": sorted({h["car"] for h in w.pothole_hits if h["kmh"] > POTHOLE_HARD_KMH}),
         "radio": dict(radio_stats, channel_busy_pct=round(100 * w.channel_busy_s / max(duration, 1e-9), 1)),
         "control": {str(cid): {"median_ms": round(pct(v, 50), 3) if v else None,
                                "p99_ms": round(pct(v, 99), 3) if v else None,
@@ -412,6 +442,10 @@ def main():
     print(f"[sim] cars crashed: {len(crashed)} of {len(w.cars)} {crashed}")
     for col in w.collisions:
         print(f"[sim]   t={col['t']:6.2f}s  {col['a']} hit {col['b']} at {col['impact_speed_kmh']} km/h")
+    if w.potholes:
+        print(f"[sim] pothole hits over {POTHOLE_HARD_KMH} km/h: {len(summary['pothole_hard_hits'])} cars "
+              f"{summary['pothole_hard_hits']}; speeds: " +
+              ", ".join(f"car {h['car']} {h['kmh']:.0f}" for h in w.pothole_hits))
     worst = max((v["p99_ms"] or 0) for v in summary["control"].values())
     print(f"[sim] control replies: worst 99th percentile {worst:.2f} ms, "
           f"late ticks {sum(late.values())} of {w.tick * len(w.cars)}; radio tx {radio_stats['tx']} rx {radio_stats['rx']}")
