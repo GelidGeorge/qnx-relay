@@ -9,19 +9,22 @@ Video rules: under 3 minutes, public on YouTube, no copyrighted music, no third-
 logos or trademarks on screen. Use plain screen recordings of our own terminal and replay
 page; no music or royalty-free music you have rights to; voice-over in your own voice.
 
-## Video script (target 2:50)
+## Video script (2:46)
+
+Exact links, commands and what to show for each shot: [video-shots.md](video-shots.md).
+Voice-over at an easy pace, about 2.6 words a second.
 
 | Time | On screen | Voice-over |
 |---|---|---|
-| 0:00–0:12 | 3D replay (`viz/3d.html`, `./demo.sh replay` prints the link), "Without Relay" view only, chase camera behind car 5, fog on, press Play: the truck appears out of the fog too late and the cars pile in | "Dense fog. Eight cars at 80 kilometres an hour. One stalled truck. Every winter, this is how pile-ups happen on north Indian expressways." |
-| 0:12–0:30 | Same panel, pause on 8 of 8 crashed; then a title card: "A warning that arrives late saves nobody." | "India has proposed making car-to-car radios mandatory in new vehicles. But a radio is only half the answer. In a real car, the software that sends a warning shares the computer with maps, music and every car maker's own apps. If the warning is late, it is useless. That is a real-time problem." |
-| 0:30–0:55 | Editor: `car/include/relay_api.h` snippet (relay_open / relay_send / relay_recv), then `docs/relay-developer-guide.md` registry table | "So I built Relay: an open car-to-car communication layer for QNX. Any car maker's app opens /dev/relay, sends and receives messages, and Relay passes them car to car, signs them, and tells each car where the sender is, without GPS." |
-| 0:55–1:10 | Simple diagram: two cars, front lidar of car 2 and rear lidar of car 1 measuring the same gap | "Each car beacons the gap it measures ahead and behind. The car in front sees the same gap with its rear lidar that I see with my front lidar. Matching those numbers tells every car exactly who is ahead, and how far, down the whole line." |
-| 1:10–1:35 | Terminal: `./demo.sh` — 8 QEMU consoles/`fleet up in 12 s`, a `pidin` on a car showing relayd, carlink, driver, then the replay page with both panels: 8 crashed vs 1 | "Every car here is a real QNX 8.0 computer, eight of them on one laptop. The car that sees the truck warns the cars behind. The message reaches the back in milliseconds, hop by hop, and each car brakes to its own slot in the queue. Eight crashes become one." |
-| 1:35–2:15 | Terminal: `./demo.sh busy` output: trace reports side by side, highlight "priority 30" vs "priority 10", "never held up" vs "400 ms" | "Now make the cars busy. A car maker's app takes 80 percent of every CPU and floods the radio. With QNX, Relay serves the safety app at the safety app's priority — priority inheritance through message passing. The kernel trace shows the safety app was never held up. Change one channel flag to turn inheritance off, and the same trace shows 400 milliseconds of waiting, with the car's control loop frozen. Then I crash everything at once on every car: Relay is killed and crashes, and a car maker's app hogs the CPU, grabs memory, tries the car's controls and floods the radio. Still one crash. That test found four holes in a stock setup, each closed with a QNX tool: a kernel priority cap, device permissions, thread priorities and a message-send timeout." |
-| 2:15–2:28 | 3D replay of the overtaking recordings (`./demo.sh replay-overtake`), chase camera behind car 2, from 0.5 s: top, car 2 pulls out and headlights come out of the fog; bottom, blue rings, car 2 waits, then passes | "Overtaking in fog: the driver sees only 35 metres of the oncoming lane. Before pulling out, the car asks that lane through Relay. Oncoming cars answer: I'm here. It waits, then passes. Four crashes become none." |
-| 2:28–2:40 | Terminal: `relay_selftest -r` output "send works again 11 ms after relayd was killed"; then security run: "bad signatures dropped 20" | "If Relay crashes, it restarts and apps reconnect in 11 milliseconds. And forged warnings are dropped by Relay's signing." |
-| 2:40–2:50 | README results table, repo URL, codelab title | "Relay, ChainBreak, and a codelab for running a QNX fleet at full speed on a laptop. All open source. Thank you." |
+| 0:00–0:12 | 3D replay, without Relay, chase camera behind car 5 in fog: the truck appears too late and the cars pile in | "Dense fog. Eight cars at 80 kilometres an hour. One stalled truck. Every winter, this is how pile-ups happen on north Indian expressways." |
+| 0:12–0:27 | Card: "A warning that arrives late saves nobody." | "India has proposed car-to-car radios for new vehicles. But in a car, the software that sends a warning shares one computer with maps, music and every car maker's apps. A late warning saves nobody. That's a real-time problem." |
+| 0:27–0:45 | Card: the Relay API and what Relay does | "So I built Relay: an open car-to-car message layer for QNX. Any car maker's app opens /dev/relay to send and receive. Relay passes messages car to car, signs them, and tells each car where the sender is, without GPS." |
+| 0:45–0:58 | Card: matching lidar gaps | "Each car broadcasts the gaps its lidar measures. The car ahead sees the same gap with its rear lidar that I see with my front lidar. Matching them tells every car who is ahead, and how far." |
+| 0:58–1:20 | Terminal: 8 cars boot in 12 s; `pidin` on a car; replay page: 8 crashed vs 1 | "Every car here is a real QNX 8.0 computer, eight on one laptop. The car that sees the truck warns the cars behind. The warning reaches the back in milliseconds, and each car brakes to its own slot in the queue. Eight crashes become one." |
+| 1:20–1:55 | Terminal: `./demo.sh busy` trace reports, priority 30 vs 10, 0.13 ms vs 400 ms; crash everything: 1 of 8 | "Now make the cars busy. A car maker's app takes 80 percent of every CPU and floods the radio. QNX runs Relay's work for the safety app at the safety app's priority: priority inheritance through message passing. The kernel trace shows it was never held up. Switch inheritance off, and the same trace shows 400 milliseconds of waiting, with the control loop frozen. Then I crash everything at once: Relay killed, and an app hogging the CPU, grabbing memory and flooding the radio. Still one crash." |
+| 1:55–2:18 | 3D replays: overtaking in fog (lidar alone vs asking through Relay), then the pothole under water | "Overtaking in fog, the driver sees 35 metres of the oncoming lane. Before pulling out, the car asks that lane through Relay, and oncoming cars answer: I'm here. Four crashes become none. A pothole under water: no sensor sees it, but the first car's wheel feels it, and every car behind crosses at 30, not 80." |
+| 2:18–2:33 | Terminal: self-test "send works again 12 ms after relayd was killed"; forged warnings without and with signing | "If Relay crashes, apps reconnect in 12 milliseconds. A hacked car forging warnings makes five cars brake for nothing, until Relay's signing is on: then every forgery is dropped." |
+| 2:33–2:46 | End card: results and repository link | "Relay, ChainBreak, and two codelabs for building on QNX. All open source. Thank you." |
 
 Recording tips: keep the Mac otherwise idle; run `./demo.sh` once beforehand so the
 image and builds are warm; record the replay at 1440 px wide or more; use 0.5× playback
@@ -47,7 +50,10 @@ else. That is exactly what QNX promises: not just that code runs, but when.
   (`relay/safety`) checked by the kernel; car-maker apps run as ordinary users and are refused.
   Signed send times stop recorded warnings being replayed.
 - **ChainBreak**: the safety app. A car whose lidar sees danger warns the cars behind;
-  each brakes to its own slot in the queue.
+  each brakes to its own slot in the queue. The same messages carry more: cars ask each
+  other for a gap to change lane, ask the oncoming lane before overtaking in fog, and warn
+  the cars behind about a pothole a wheel has felt. A message can only make a car more
+  careful; each car's own sensors decide.
 - **Maker A**: an example car-maker app sharing road-grip reports, which can also hog the
   CPU and flood the radio to prove it can never delay safety.
 - **A fleet of 8 QNX 8.0 computers on one laptop** (Apple Hypervisor, patched QEMU), a

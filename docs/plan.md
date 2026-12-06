@@ -100,9 +100,16 @@ left out too, then added on Dec 6 as a Relay message use: asking the oncoming la
       me", 5 s); warned cars slow to 30 km/h for it; every car that still feels it re-warns
 - [x] Pothole scenario, 3 seeds: 6 hard hits → 1; replay pages draw it; `./demo.sh pothole`
 
+## Done (Dec 6): video prep
+
+- [x] Script tightened to 2:46 with overtaking and potholes (`docs/submission.md`)
+- [x] Shot list with exact links and commands (`docs/video-shots.md`); cards and the
+      gap-matching diagram (`viz/cards.html`); terminal shots (`tools/video-shot.sh`), all
+      run on the cars
+
 ## Next
 
-- Video (Dec 9–11)
+- Record the video (your voice-over), Dec 9–11
 
 ## Remaining
 
