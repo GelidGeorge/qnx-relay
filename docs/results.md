@@ -80,6 +80,11 @@ everything with `fleet/experiments.sh` (about 90 minutes); this table is its out
   behind see it with their lidar only. *-advisor*: the cars also run the risk advisor
   (`driver -A`).
 
+- **Private convoy** (`private_convoy.json`): five cars in one lane on a clear road. Cars
+  1, 2, 4 and 5 run `convoy` with the same code; car 3, between them, runs it with another
+  code. All run it as the ordinary user `qnxuser`. The lead car sends two private orders,
+  at 6 s and 14 s.
+
 - **Risk advisor** (`advisor.c`): a 5-8-1 neural network in its own QNX process, asked ten
   times a second with a 2 ms kernel timeout. *advisor-no-relay*: the fog pile-up without
   Relay, advisor on: can it prevent the crashes alone? *advisor-busy*: the convoy with Maker
@@ -210,6 +215,13 @@ Notes on the numbers:
   it slowed the cars earlier, so at 50 s the last 2–3 were still closing up below 25 km/h. One busy
   run had a 6.2 ms worst safety send, where the others stay under 1 ms; Maker A burns the
   CPU, and the Mac pauses virtual machines under load. It changed nothing here.
+- **Private convoy** (3 runs, from the apps' own reports; not in the table): every member
+  found the other three, and its radar placed them correctly (the trailer: last 32 m
+  behind, van 63 m ahead with 1 car between, lead 84 m ahead with 2 between). Both orders
+  were acknowledged by all three members in every run. Each member opened 130–134 private
+  messages; the stranger saw 398–403, opened 0 and joined nobody. No genuine message was
+  taken for a replay. `convoy -T` (replayed, changed, overtaking and late-joining cases)
+  passes 10 of 10 on QNX.
 - **Risk advisor**: asked 9,975 times over the three busy runs (every car, ten times a
   second), it answered every time within the 2 ms deadline, worst 706 µs, while Maker A
   burned the CPU above it. With priority inheritance off, 7,861 of 9,979 answers (79%) came
@@ -363,3 +375,7 @@ relayed, and messages dated in the future. All are now dropped: **35 of 35 pass*
     priority inheritance it answered all 9,975 questions on time under a CPU hog; without
     it, 79% were late, and the rules drove alone. It did not reduce crashes by itself;
     Relay did.
+13. A private group needs nothing new from the layer below: pairing, encryption and the
+    radar are a library on Relay's ordinary messages and its lidar positioning. Four cars
+    shared orders and positions with a stranger driving in the middle of them, who relayed
+    every message and could read none.

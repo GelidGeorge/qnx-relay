@@ -26,7 +26,7 @@
 ID=$1; MODEL=${CAR_MODEL:-${2:-human}}; SIM=${3:-10.0.2.2}
 cd /tmp/relay || exit 1
 # stop a previous run's programs, users of the devices first and carlink last
-for p in relay_conformance relay_chaos relay_spoof maker_a driver advisor relay_guard relayd carlink; do slay -f "$p" >/dev/null 2>&1; done
+for p in relay_conformance relay_chaos relay_spoof convoy maker_a driver advisor relay_guard relayd carlink; do slay -f "$p" >/dev/null 2>&1; done
 if [ -n "${TRACE_SECS:-}" ]; then
   rm -f /dev/shmem/relay.kev
   tracelogger -w -k 32 -b 1024 -s "$TRACE_SECS" -f /dev/shmem/relay.kev >/dev/null 2>&1 &
@@ -63,7 +63,7 @@ case "$MODEL" in
     [ -n "${APP:-}" ] && (eval "$APP") &
     [ -n "${KILL_RELAYD_S:-}" ] && (sleep "$KILL_RELAYD_S"; slay -s KILL -f relayd) &
     ./driver -m "${MODEL%+relay}" -r ${DRIVER_OPTS:-}
-    sleep 1; slay -f maker_a >/dev/null 2>&1; slay -f advisor >/dev/null 2>&1 ;;
+    sleep 1; slay -f maker_a >/dev/null 2>&1; slay -f convoy >/dev/null 2>&1; slay -f advisor >/dev/null 2>&1 ;;
   *)
     ./driver -m "$MODEL" ${DRIVER_OPTS:-}
     slay -f advisor >/dev/null 2>&1 ;;

@@ -16,6 +16,10 @@ ACCEPT (with what it will do) or REJECT (with why): hard rules from its own sens
 small neural-network **risk advisor** in its own QNX process that can only add caution. The
 asking car sees every answer, grouped by car.
 
+Cars can also **pair**: cars that know the same code form a private convoy group on the
+same radio. Their messages are encrypted for the group alone, cars in between pass them on
+without being able to read them, and each member gets a **radar** of where the others are.
+
 Every car in the demo is a real QNX 8.0 computer (a QEMU virtual machine) running our C
 code. Up to 8 run at once on one Mac. A simulator on the host plays the physical world:
 road, lidar in fog, and the radio between cars.
@@ -76,6 +80,7 @@ Every row ran 3 times (3 simulator seeds). Full table, method and kernel traces:
 | Same, plus the neural-network **risk advisor** on every car | 0 |
 | Risk advisor (priority 12) with Maker A burning the CPU above it (priority 20) | all 9,975 answers within the 2 ms deadline, worst 706 µs |
 | Same, priority inheritance off | **79% late** (worst 16.3 ms): the cars drove on their rules alone, 0 crashes |
+| **Private convoy group** (5 cars): 4 members paired by a code, a stranger driving between them; the lead sends 2 private orders | every member finds the other 3 and its radar places them (ahead or behind, metres, cars between); both orders acknowledged by all 3; the stranger sees about 400 private messages and opens **0** |
 | Fog pile-up without Relay, risk advisor on | 8: the advisor can't stop this pile-up by itself; Relay can |
 
 ## Why QNX: the evidence
@@ -235,6 +240,8 @@ On a car: `/tmp/relay/relay_selftest -r` tests the library, including restart.
   `chainbreak.c` (the safety app), `manoeuvre.c` (lane changes, overtaking, requests to the
   cars behind), `decide.c` (decision layer: rules, and the client for the advisor),
   `advisor.c` (the risk advisor, a small neural network as its own process),
+  `relay_group.c` (private groups: pairing, convoys, radar; part of librelay),
+  `convoy.c` (example private-group app, with the library's self-test),
   `maker_a.c` (example car-maker app), `relay_guard.c` (restart), `relay_selftest.c`,
   `relay_spoof.c` (security tests: forge, record, replay, tamper, lie, fake accept),
   `relay_chaos.c` (crash everything), `relay_conformance.c` (protocol conformance).
@@ -268,6 +275,8 @@ On a car: `/tmp/relay/relay_selftest -r` tests the library, including restart.
   sense check limits what a lying car can do but can't see through fog or past the liar.
 - Replay protection needs the cars' clocks to agree within about a second. Here they use
   the simulator's clock; a real car would use its radio's synchronised time.
+- Private groups rest on a shared code, which must be long and random; a member that
+  leaves still holds the keys, so removing one means a new group with a new code.
 - The risk advisor is a 5-8-1 network trained only on simulated runs. It adds caution and
   flags most crashes about 2.5 s ahead, but it doesn't reduce crashes in our scenarios.
 - Relay is the in-car layer; it is not an implementation of the ETSI or SAE

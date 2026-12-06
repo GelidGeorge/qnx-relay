@@ -3,7 +3,7 @@
 CC      = qcc -Vgcc_ntoaarch64le
 CFLAGS  = -O2 -g -Wall -Wextra -Wno-unused-parameter -std=gnu11 -Iinclude
 OUT     = build/aarch64le
-PROGS   = carlink relayd relay_guard advisor driver maker_a relay_selftest relay_spoof relay_chaos relay_conformance
+PROGS   = carlink relayd relay_guard advisor driver maker_a convoy relay_selftest relay_spoof relay_chaos relay_conformance
 HDRS    = $(wildcard include/*.h)
 
 all: $(addprefix $(OUT)/,$(PROGS)) $(OUT)/librelay.a
@@ -11,8 +11,11 @@ all: $(addprefix $(OUT)/,$(PROGS)) $(OUT)/librelay.a
 # librelay: the client library apps link against
 $(OUT)/librelay.o: src/librelay.c $(HDRS) | $(OUT)
 	$(CC) $(CFLAGS) -c -o $@ $<
-$(OUT)/librelay.a: $(OUT)/librelay.o
-	rm -f $@ && $(AR) rcs $@ $<
+# private groups (relay_group.h): apps that use them also link -lcrypto
+$(OUT)/relay_group.o: src/relay_group.c $(HDRS) | $(OUT)
+	$(CC) $(CFLAGS) -c -o $@ $<
+$(OUT)/librelay.a: $(OUT)/librelay.o $(OUT)/relay_group.o
+	rm -f $@ && $(AR) rcs $@ $^
 AR      = ntoaarch64-ar
 
 $(OUT)/carlink: src/carlink.c $(HDRS) | $(OUT)
@@ -39,6 +42,10 @@ $(OUT)/relay_conformance: src/relay_conformance.c $(HDRS) $(OUT)/librelay.a | $(
 
 $(OUT)/relay_chaos: src/relay_chaos.c $(HDRS) $(OUT)/librelay.a | $(OUT)
 	$(CC) $(CFLAGS) -o $@ $< $(OUT)/librelay.a -lm
+
+# convoy: a private group of cars (radar, private orders)
+$(OUT)/convoy: src/convoy.c $(HDRS) $(OUT)/librelay.a | $(OUT)
+	$(CC) $(CFLAGS) -o $@ $< $(OUT)/librelay.a -lcrypto
 
 $(OUT)/maker_a: src/maker_a.c $(HDRS) $(OUT)/librelay.a | $(OUT)
 	$(CC) $(CFLAGS) -o $@ $< $(OUT)/librelay.a -lm

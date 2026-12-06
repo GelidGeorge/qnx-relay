@@ -60,6 +60,39 @@ relay_request_done(r, &q, speed);
 Each car decides for itself (`car/src/decide.c`) and a request can only make it more
 careful. The full message rules are in [relay-protocol.md](relay-protocol.md).
 
+### Private groups: pairing, convoys and radar (`car/include/relay_group.h`)
+
+Link with `librelay.a` and `-lcrypto`. Cars that open a group with the same code can talk
+privately and see where the others are:
+
+```c
+relay_group_t *g = relay_group_open(r, "K7Q2-M9XD-4TFA-B8RW", "trailer");   /* code, my name */
+for (;;) {
+    relay_group_tick(g, now_s, speed, lane, 0);        /* finds members, shares my status */
+    while (relay_recv(r, &m, 50) > 0) {
+        uint16_t kind; char data[RELAY_GROUP_DATA_MAX]; size_t len; int from;
+        if (relay_group_take(g, &m, now_s, &kind, data, &len, &from) == 2)
+            ...;                                       /* a private message for the app */
+    }
+    struct relay_group_member row[RELAY_GROUP_MAX];
+    int n = relay_group_radar(g, now_s, row);          /* members, nearest first */
+}
+relay_group_send(g, RELAY_GM_APP + 0, "fuel stop at the next services", 30);
+```
+
+| Call | What it does |
+|---|---|
+| `relay_group_make_code(code)` | A new random code, 80 bits, to show or send to the cars that should join. |
+| `relay_group_open(r, code, name)` | Join or start the group. Keys are made fresh each time. |
+| `relay_group_tick(g, now, speed, lane, flags)` | Call a few times a second: announces while members are being found, and shares this car's status once a second. |
+| `relay_group_send(g, kind, data, len)` | One encrypted copy to every member (up to 512 bytes, `kind >= RELAY_GM_APP`). |
+| `relay_group_take(g, &m, now, ...)` | Give it every received message. Returns 2 with the decrypted message and who sent it. |
+| `relay_group_radar(g, now, rows)` | Where the other members are: ahead or behind, distance, cars in between (Relay's lidar positioning), speed, lane, how long since heard. |
+| `relay_group_seal(g)` | Stop announcing: no new members, and nothing on the air that marks this car. |
+
+Example app: `car/src/convoy.c` (`convoy -T` runs the library's self-test). The message
+formats and the limits are in [relay-protocol.md](relay-protocol.md).
+
 ## What every received message tells you (`struct relay_in`)
 
 - `env.type`, `env.maker`, `env.urgency`, `env.hops` (times relayed), `env.age_us`

@@ -16,6 +16,7 @@
 
 /* ---- standard ---- */
 /* RELAY_T_BEACON     0x0100  struct relay_beacon (relayd only) */
+/* RELAY_T_PRIVATE    0x0101  a private group's messages, encrypted (relay_group.h) */
 
 /* ---- registered car makers (example registry) ---- */
 #define RELAY_MAKER_NONE    0x0000u

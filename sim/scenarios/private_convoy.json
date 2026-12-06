@@ -1,0 +1,71 @@
+{
+ "name": "private_convoy",
+ "description": "Private group on Relay: five cars in one lane, lidar 120 m. Cars 1, 2, 4 and 5 are a convoy that knows the same code (the app `convoy`, run as an ordinary user); car 3, between them, runs the same app with a different code. The lead car sends two private orders. The members' radar shows where the others are; car 3 passes their messages on and can open none.",
+ "tick_hz": 100,
+ "lidar_hz": 20,
+ "lidar_beams": 72,
+ "duration_s": 24,
+ "lanes": [
+  0.0,
+  3.5
+ ],
+ "lane_dirs": [
+  1,
+  -1
+ ],
+ "shoulder_lane": null,
+ "fog": {
+  "lidar_range_m": 120.0,
+  "dropout_at_max_range": 0.3,
+  "noise_m": 0.03
+ },
+ "radio": {
+  "range_m": 300.0,
+  "delay_ms": 2.0,
+  "jitter_ms": 3.0,
+  "loss": 0.05,
+  "rssi_noise_db": 1.5
+ },
+ "cars": [
+  {
+   "id": 1,
+   "x": 220.0,
+   "v": 13.9,
+   "lane": 0,
+   "app": "on -u qnxuser ./convoy -c K7Q2-M9XD-4TFA-B8RW -n lead -o 6:fuel_stop_at_the_next_services -o 14:keep_40_m_through_the_roadworks"
+  },
+  {
+   "id": 2,
+   "x": 190.0,
+   "v": 14.5,
+   "lane": 0,
+   "app": "on -u qnxuser ./convoy -c K7Q2-M9XD-4TFA-B8RW -n van"
+  },
+  {
+   "id": 3,
+   "x": 156.0,
+   "v": 14.5,
+   "lane": 0,
+   "app": "on -u qnxuser ./convoy -c ZZZZ-OTHER-GROUP-0000 -n stranger"
+  },
+  {
+   "id": 4,
+   "x": 127.0,
+   "v": 14.5,
+   "lane": 0,
+   "app": "on -u qnxuser ./convoy -c K7Q2-M9XD-4TFA-B8RW -n trailer"
+  },
+  {
+   "id": 5,
+   "x": 95.0,
+   "v": 14.5,
+   "lane": 0,
+   "app": "on -u qnxuser ./convoy -c K7Q2-M9XD-4TFA-B8RW -n last"
+  }
+ ],
+ "obstacles": [],
+ "view_m": [
+  60,
+  600
+ ]
+}

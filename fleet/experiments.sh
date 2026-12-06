@@ -96,6 +96,8 @@ CV=sim/scenarios/convoy.json
 run convoy-no-relay          "$CV" human
 run convoy-relay             "$CV" human+relay RELAY_OPTS="$K"
 run convoy-relay-advisor     "$CV" human+relay RELAY_OPTS="$K" DRIVER_OPTS=-A
+echo "== private convoy group: 4 members and a stranger between them (see the cars' logs: grep '^convoy')"
+run private-convoy           sim/scenarios/private_convoy.json human+relay RELAY_OPTS="$K"
 echo "== risk advisor: does it help without Relay, and does a busy app delay it?"
 run advisor-no-relay         "$FOG" human       DRIVER_OPTS=-A
 run advisor-busy             "$CV" human+relay  RELAY_OPTS="$K" DRIVER_OPTS=-A MAKER_OPTS="$BUSY"

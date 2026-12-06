@@ -3,7 +3,8 @@
 # each QNX car. Start the fleet first (fleet/fleet.sh up N) with N >= cars in the scenario.
 #   fleet/run.sh SCENARIO.json LABEL [MODEL]       MODEL: human | aeb  (default human)
 #   fleet/run.sh --deploy                          build the car software and copy it to every car
-#   APP_CAR=N APP='./ask keep 40' ...  also run your own app on car N (Relay codelab)
+#   APP_CAR=N APP='./ask keep 40' ...  also run your own app on car N (Relay codelab);
+#                                      a scenario car's "app" does the same for that car
 # Results: runs/LABEL/ (world.jsonl, summary.json, car<i>.log)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -14,9 +15,9 @@ deploy() {
   # shared fleet signing key (demo only: real cars would hold per-vehicle certificates)
   mkdir -p runs; [ -s runs/fleet.key ] || head -c 32 /dev/urandom > runs/fleet.key
   for i in $($FLEET list); do
-    $FLEET ssh "$i" 'for p in run_car.sh relay_conformance relay_chaos relay_spoof maker_a driver advisor relay_guard relayd carlink; do slay -f "$p" >/dev/null 2>&1; done; mkdir -p /tmp/relay'
+    $FLEET ssh "$i" 'for p in run_car.sh relay_conformance relay_chaos relay_spoof convoy maker_a driver advisor relay_guard relayd carlink; do slay -f "$p" >/dev/null 2>&1; done; mkdir -p /tmp/relay'
     for f in car/build/aarch64le/carlink car/build/aarch64le/relayd car/build/aarch64le/relay_guard car/build/aarch64le/advisor car/build/aarch64le/driver \
-             car/build/aarch64le/maker_a car/build/aarch64le/relay_selftest car/build/aarch64le/relay_spoof car/build/aarch64le/relay_chaos car/build/aarch64le/relay_conformance car/run_car.sh; do $FLEET cp "$i" "$f" /tmp/relay/; done
+             car/build/aarch64le/maker_a car/build/aarch64le/convoy car/build/aarch64le/relay_selftest car/build/aarch64le/relay_spoof car/build/aarch64le/relay_chaos car/build/aarch64le/relay_conformance car/run_car.sh; do $FLEET cp "$i" "$f" /tmp/relay/; done
     $FLEET cp "$i" runs/fleet.key /tmp/relay/fleet.key
     $FLEET ssh "$i" 'chmod +x /tmp/relay/*'
   done &
@@ -37,7 +38,7 @@ chaos_s() {   # this car's "crash everything" start time, if it is one of CHAOS_
   case " ${CHAOS_CARS:-} " in (*" $1 "*|" all ") echo "${CHAOS_S:-3.5}";; esac
 }
 for i in $(seq 1 "$N"); do
-  $FLEET ssh "$i" "RELAY_OPTS='${RELAY_OPTS:-}' DRIVER_OPTS='${DRIVER_OPTS:-} $(python3 -c "import json; print(json.load(open('$SC'))['cars'][$i-1].get('driver_opts',''))")' MAKER_OPTS='${MAKER_OPTS:-}' ADVISOR_OPTS='${ADVISOR_OPTS:-}' TRACE_SECS='$( [ "$i" = "${TRACE_CAR:-0}" ] && echo "${TRACE_SECS:-8}" )' ATTACK_S='$( [ "$i" = "${ATTACK_CAR:-0}" ] && echo "${ATTACK_S:-3}" )' RECORD='$( [ "$i" = "${RECORD_CAR:-0}" ] && echo 1 )' REPLAY_S='$( [ "$i" = "${REPLAY_CAR:-0}" ] && echo "${REPLAY_S:-8}" )' TAMPER_S='$( [ "$i" = "${TAMPER_CAR:-0}" ] && echo "${TAMPER_S:-3}" )' LIE_S='$( [ "$i" = "${LIE_CAR:-0}" ] && echo "${LIE_S:-3}" )' FAKE_S='$( [ "$i" = "${FAKE_CAR:-0}" ] && echo "${FAKE_S:-0}" )' CAR_MODEL='$(python3 -c "import json; print(json.load(open('$SC'))['cars'][$i-1].get('model',''))")' KILL_RELAYD_S='$( [ "$i" = "${KILL_CAR:-0}" ] && echo "${KILL_S:-3}" )' CHAOS_S='$(chaos_s "$i")' CHAOS_OPTS='${CHAOS_OPTS:-}' CONF_OPTS='${CONF_OPTS:-}' APP='$( [ "$i" = "${APP_CAR:-0}" ] && echo "${APP:-}" )' /tmp/relay/run_car.sh $i $MODEL" > "$OUT/car$i.log" 2>&1 &
+  $FLEET ssh "$i" "RELAY_OPTS='${RELAY_OPTS:-}' DRIVER_OPTS='${DRIVER_OPTS:-} $(python3 -c "import json; print(json.load(open('$SC'))['cars'][$i-1].get('driver_opts',''))")' MAKER_OPTS='${MAKER_OPTS:-}' ADVISOR_OPTS='${ADVISOR_OPTS:-}' TRACE_SECS='$( [ "$i" = "${TRACE_CAR:-0}" ] && echo "${TRACE_SECS:-8}" )' ATTACK_S='$( [ "$i" = "${ATTACK_CAR:-0}" ] && echo "${ATTACK_S:-3}" )' RECORD='$( [ "$i" = "${RECORD_CAR:-0}" ] && echo 1 )' REPLAY_S='$( [ "$i" = "${REPLAY_CAR:-0}" ] && echo "${REPLAY_S:-8}" )' TAMPER_S='$( [ "$i" = "${TAMPER_CAR:-0}" ] && echo "${TAMPER_S:-3}" )' LIE_S='$( [ "$i" = "${LIE_CAR:-0}" ] && echo "${LIE_S:-3}" )' FAKE_S='$( [ "$i" = "${FAKE_CAR:-0}" ] && echo "${FAKE_S:-0}" )' CAR_MODEL='$(python3 -c "import json; print(json.load(open('$SC'))['cars'][$i-1].get('model',''))")' KILL_RELAYD_S='$( [ "$i" = "${KILL_CAR:-0}" ] && echo "${KILL_S:-3}" )' CHAOS_S='$(chaos_s "$i")' CHAOS_OPTS='${CHAOS_OPTS:-}' CONF_OPTS='${CONF_OPTS:-}' APP='$( if [ "$i" = "${APP_CAR:-0}" ]; then echo "${APP:-}"; else python3 -c "import json; print(json.load(open('$SC'))['cars'][$i-1].get('app',''))"; fi )' /tmp/relay/run_car.sh $i $MODEL" > "$OUT/car$i.log" 2>&1 &
 done
 wait $SIM
 wait

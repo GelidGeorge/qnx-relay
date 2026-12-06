@@ -84,6 +84,17 @@ REQUEST, ACCEPT, REJECT, CANCEL and DONE.
   why ("too fast to stop in what I can see", "my risk advisor says no", "I'm braking").
   The asking car sees every answer grouped by car, nearest first (`relay_request_*`).
 
+**Pairing and private convoy groups** (`car/src/relay_group.c`, in `librelay`): cars that
+know the same code form a group on the same radio.
+- *Private messages:* one encrypted copy reaches every member (X25519 key agreement per
+  pair of members, AES-256-GCM). Cars outside the group pass the messages on but can't read,
+  change or replay them, or tell who is in the group.
+- *Radar:* each member privately shares its name, speed and lane; Relay's lidar positioning
+  of those messages gives every member a table of the others: ahead or behind, distance,
+  cars in between.
+- *Built on it:* `convoy`, an app where the lead car sends private orders and sees which
+  members acknowledged. It runs as an ordinary user and can never send a safety message.
+
 **The decision layer** (`car/src/decide.c`, `car/src/advisor.c`): how each car answers,
 in two parts.
 - *Rules*, in the driving program: hard limits from the car's own sensors (never closer
@@ -138,7 +149,9 @@ cars answer "I'm in that lane"). A pothole hidden under rainwater: 6 cars hit it
 without Relay, 1 with it (the first car's wheel feels it; the rest cross at 30). Every number
 is from 3 runs on the 8 QNX cars, and each feature has a switch to turn it off and measure it.
 
-Convoy in fog behind a slow truck that asks FOLLOW ME, then KEEP DISTANCE, then STOP:
+A private convoy group of 4 cars with a stranger driving between them: every member found
+the other three and placed them on its radar, both private orders were acknowledged by all,
+and the stranger saw about 400 private messages and opened none (3 runs). Convoy in fog behind a slow truck that asks FOLLOW ME, then KEEP DISTANCE, then STOP:
 6 of 7 cars crash without Relay, 0 with it (every car answers what it will do and stops behind the truck). The risk advisor, with a car maker's app burning the CPU above it: every
 answer within the 2 ms deadline (9,975 of 9,975, worst 706 µs); with priority inheritance off, 79% came late (worst 16.3 ms),
 and the car drove on its rules. It does not reduce the fog pile-up without Relay
@@ -204,6 +217,8 @@ earlier code was reused.
   be there but not where; busy multi-lane traffic is future work.
 - Each result is from 3 runs. The "crash everything at once" test gives 1 crash with Relay
   and 2 without: too close to claim a difference.
+- Private groups are keyed from a shared code that must be long and random; production
+  would use a password-authenticated key exchange or per-vehicle certificates to join.
 - The risk advisor is small and trained only on simulated runs. It helps the car answer
   requests with more caution and flags most crashes about 2.5 s ahead on held-out runs,
   but it does not cut the number of crashes in our scenarios. Relay does that.

@@ -1,6 +1,6 @@
 # Codelab: build a car-to-car app on Relay
 
-**Time:** about 45 minutes. **You need:** four QNX 8.0 cars from the first codelab
+**Time:** about 60 minutes. **You need:** five QNX 8.0 cars from the first codelab
 ([run a fleet of QNX 8.0 computers on an Apple Silicon Mac](codelab-qnx-fleet-on-apple-silicon.md)),
 and the QNX SDP 8.0. The second codelab
 ([a safety message service on QNX](codelab-safety-service-on-qnx.md)) explains the QNX
@@ -17,6 +17,7 @@ answer, grouped by car: who accepted, what each one is doing, who refused and wh
 | 3 | A request the cars refuse, and why no answer is never a yes |
 | 4 | The decision layer that answers: rules, and a small neural network as a separate QNX process |
 | 5 | Why only root may send requests: QNX custom abilities |
+| 6 | Go private: pair cars into a convoy group only they can read, with a radar of the members |
 
 Every output below comes from a real run on our fleet of QNX 8.0 virtual machines (one CPU
 each). Yours will differ a little: the radio drops 5% of frames, and the cars' radio ids are random.
@@ -24,7 +25,7 @@ each). Yours will differ a little: the radio drops 5% of frames, and the cars' r
 ## Step 0: build and copy
 
 ```bash
-./fleet/fleet.sh up 4
+./fleet/fleet.sh up 5
 ./fleet/run.sh --deploy                       # builds car/ (relayd, librelay, the driving program) and copies it
 source ~/qnx800/qnxsdp-env.sh
 make -C codelab/relay-app                     # builds ask against car/build/aarch64le/librelay.a
@@ -231,6 +232,83 @@ relayd's report for that run counts them: `safety refused 3`.
 A car maker's app (an infotainment app, say) runs as an ordinary user, so it can share data
 over Relay but can never tell other cars to stop.
 
+## Step 6: go private (pairing, convoy groups, radar)
+
+Everything so far was a broadcast: any car in range can read a request and its answers.
+Some things are only for your own convoy: where you're stopping for fuel, who is in it.
+`relay_group` ([`car/include/relay_group.h`](../car/include/relay_group.h)) gives cars that
+know the same **code** a private link on the same radio:
+
+```c
+relay_group_t *g = relay_group_open(r, code, "trailer");
+relay_group_tick(g, now, speed, lane, 0);                    /* a few times a second */
+relay_group_send(g, RELAY_GM_APP, "fuel stop at the next services", 30);
+if (relay_group_take(g, &m, now, &kind, data, &len, &from) == 2) ...   /* a private message */
+int n = relay_group_radar(g, now, rows);                     /* where the members are */
+```
+
+The scenario [`private_convoy.json`](../sim/scenarios/private_convoy.json) has five cars in
+a lane. Cars 1, 2, 4 and 5 run the example app [`convoy`](../car/src/convoy.c) with the
+same code; car 3, in the middle of them, runs it with a different code. The lead car sends
+two private orders.
+
+```bash
+./fleet/fleet.sh up 5
+RELAY_OPTS="-k /tmp/relay/fleet.key" ./fleet/run.sh sim/scenarios/private_convoy.json private human+relay
+grep -h '^convoy' runs/private/car*.log
+```
+
+The trailer's radar (car 4), from its own log:
+
+```
+convoy trailer: t=16 s radar, 3 members
+convoy trailer:     last          32.0 m behind, 0 between       52 km/h  lane 0  heard 0.4 s ago
+convoy trailer:     van           62.9 m ahead , 1 between       52 km/h  lane 0  heard 0.1 s ago
+convoy trailer:     lead          83.6 m ahead , 2 between       50 km/h  lane 0  heard 0.3 s ago
+```
+
+Nobody sent a position. Each member privately shares its name, speed and lane once a
+second; *where* it is comes from Relay's lidar positioning of that message (step 2). The
+orders, and who read them:
+
+```
+convoy lead: t=6.0 s private order 1 to the group: "fuel stop at the next services"
+convoy van: t=6.0 s private order from lead: "fuel stop at the next services"
+convoy lead: order 1 "fuel stop at the next services" acknowledged by 3: trailer, last, van
+```
+
+And car 3, the stranger between them. Its relayd passed the convoy's messages on, and its
+app saw every one of them:
+
+```
+convoy stranger: 0 members found; private messages seen 398, opened 0, ...
+```
+
+How it works, in three message kinds: each car announces a fresh X25519 public key with a
+tag that proves it knows the code (HELLO); each pair of members derives a key from the two
+public keys and the code; each member hands its own random AES-256 sending key to the
+others under those pair keys (KEY); private messages go out once, under the sender's key
+(DATA, AES-256-GCM). A private message carries no member or group id, and a counter makes
+a recorded copy useless. `convoy -T` on a QNX car runs the library's self-test:
+
+```
+  two cars with the same code find each other                                ok
+  a private message arrives, decrypted, at the other member                  ok
+  a car with another code opens nothing (and joins nobody)                   ok
+  the message on the air doesn't contain its text                            ok
+  the same message replayed is dropped                                       ok
+  a message changed by one bit is dropped                                    ok
+  two messages that overtake each other both arrive, each once               ok
+  the same text sent twice looks different on the air                        ok
+  a car that joins later is found by every member                            ok
+  a sealed group stops announcing itself, and still talks                    ok
+```
+
+Two things to know. The code must be long and random (`convoy -g` makes one): a short PIN
+could be guessed by a car that is there while the group forms. And `convoy` runs as an
+ordinary user (`on -u qnxuser`): private messages are NORMAL urgency, so a private group
+can never send a safety message or delay one (step 5).
+
 ## What you've built, and where it goes next
 
 | In this codelab | In Relay |
@@ -238,6 +316,7 @@ over Relay but can never tell other cars to stop.
 | `ask keep / stop / follow` | the lead car's request plan, `driver -Q "2:follow:20,12:keep:40,22:stop:90"` ([`sim/scenarios/convoy.json`](../sim/scenarios/convoy.json)) |
 | the rows `ask` prints | the replay page's event list: "cars 2-7 accept car 1's FOLLOW ME: keeping 33 m" |
 | the answering cars | `car/src/manoeuvre.c` (receive, answer) and `car/src/decide.c` (decide) |
+| `convoy` | `car/src/relay_group.c`: private groups, in `librelay.a` |
 
 The full message rules are in [relay-protocol.md](relay-protocol.md), and the API in the
 [developer guide](relay-developer-guide.md).

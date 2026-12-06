@@ -75,6 +75,7 @@ each time, so old and new ids can't be linked.
 | `0x0001` | `HAZARD` | a car whose own lidar sees danger, that has crashed, or whose wheel felt a pothole | every 200 ms while it lasts (pothole: for 5 s) | 8 |
 | `0x0003` | `MANOEUVRE` | a car changing lane, and the cars answering it | requests every 200 ms; answers when something changes | 0 (direct range) |
 | `0x0100` | `BEACON` | relayd itself | 10 per second | 0, never relayed |
+| `0x0101` | `PRIVATE` | any app, through `relay_group_*` | as the app needs (NORMAL urgency) | 4 |
 | `0x8000+` | car maker's own | car-maker apps (ordinary users) | their own | their own (NORMAL or BULK only) |
 
 ### HAZARD (`struct relay_hazard`)
@@ -236,6 +237,51 @@ requesting car                               each car behind it in the same lane
 | ACCEPT `act` / `arg` | KEEPING (4) / gap kept | STOPPING (5) / m to its stop | KEEPING (4) / gap kept |
 | REJECT `why` | never | never | TOO_FAST (6), RISK (7), BRAKING (3) |
 
+### PRIVATE: pairing and convoy groups (`relay_group.h`)
+
+Every other Relay message is a broadcast any car can read. A **private group** is two or
+more cars that know the same code (shown on the lead car's dashboard, printed on a trailer,
+sent by a fleet office). The library `relay_group_*` does all of this inside `PRIVATE`
+messages, so relayd carries them like any app data and cars outside the group pass them on
+without being able to read them.
+
+```
+first byte   rest of the payload
+1 HELLO      X25519 public key (32) | tag (8) = HMAC-SHA256(code key, "hello" | public key)
+2 KEY        counter (8) | AES-256-GCM(link key: my sending key, 32) | tag (16)
+3 DATA       counter (8) | AES-256-GCM(sending key: kind (2) | message) | tag (16)
+```
+
+- **Finding each other.** A member sends HELLO every 0.5 s for its first 5 s, then every
+  2 s for late joiners, until the app seals the group (`relay_group_seal`). A HELLO whose
+  tag doesn't match the receiver's code is another group's: ignored.
+- **Link key, per pair of members.** X25519 between the two fresh public keys, then
+  HKDF-SHA256 with both public keys as salt and the code's key mixed in. A car that doesn't
+  know the code can't compute it, even if it sends its own HELLO.
+- **Sending key, per member.** A random AES-256 key made when the app starts. The member
+  sends it to each other member in a KEY message under their link key, whenever it hears
+  that member's HELLO.
+- **Private messages.** DATA under the sender's sending key: one copy for the whole group.
+  It carries **no member id and no group id**: a receiver tries the sending keys it holds
+  (at most 8) and the one whose tag verifies names the sender. So an outsider can't tell
+  which cars are in a group from its messages, and rotating radio ids stay unlinkable.
+- **Replays.** Each counter is accepted once: it must be newer than any seen, or among the
+  last 64 and not yet seen (messages take different paths and overtake each other).
+- **New keys every start.** Public keys and sending keys are made fresh each time, so
+  recording the traffic and learning the code later opens nothing.
+- **Radar.** DATA kind 1 is a member's status (speed, lane, name), sent once a second.
+  relayd's position for that message (ahead or behind, distance, cars in between, from
+  lidar) gives every member a table of where the others are. Nothing about position is
+  sent: it is measured.
+- **Limits.** The code must be long and random (`relay_group_make_code`: 16 characters,
+  80 bits). With a short PIN, a car present while the group forms could guess it from one
+  HELLO and join; production would use a password-authenticated key exchange (SPAKE2) or
+  per-vehicle certificates for that step. HELLOs carry a public key that stays the same
+  for the app's run, so an announcing car can be followed until the group is sealed. A
+  member that leaves still holds the keys: to remove it, start a new group with a new code.
+  Private messages are NORMAL urgency and can never be safety messages; a private message,
+  like any message, may only make a car more careful.
+
 ## What an attacker can do, and what stops it
 
 The results are medians over 3 runs on 8 QNX cars; see [results.md](results.md).
@@ -250,6 +296,7 @@ The results are medians over 3 runs on 8 QNX cars; see [results.md](results.md).
 | A hacked car **with the key** sends fake ACCEPTs to lane-change requests | own-lidar rule: ACCEPT never moves anyone | no effect; a naive "move on ACCEPT" design caused a side collision |
 | An app floods ordinary messages to fill the shared channel | per-car rate limit on NORMAL and BULK | no effect on safety (before the limit: 8 crashes of 8) |
 | Jam the radio | resend every 200 ms, several paths; each car's own lidar always works | half the messages lost: no change. All lost: the same as having no Relay, never worse |
+| Read, change or replay a private group's messages (a car outside the group, even one holding the fleet key) | per-group keys (X25519 + the group's code), AES-256-GCM, counter window | 0 of about 400 opened per run; changed and replayed copies dropped (self-test) |
 | Extract the shared key from one car | none in this demo | production: per-vehicle certificates (IEEE 1609.2) and revocation |
 
 ## Timings
