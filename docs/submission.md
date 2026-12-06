@@ -9,7 +9,7 @@ Video rules: under 3 minutes, public on YouTube, no copyrighted music, no third-
 logos or trademarks on screen. Use plain screen recordings of our own terminal and replay
 page; no music or royalty-free music you have rights to; voice-over in your own voice.
 
-## Video script (target 2:45)
+## Video script (target 2:50)
 
 | Time | On screen | Voice-over |
 |---|---|---|
@@ -19,8 +19,9 @@ page; no music or royalty-free music you have rights to; voice-over in your own 
 | 0:55–1:10 | Simple diagram: two cars, front lidar of car 2 and rear lidar of car 1 measuring the same gap | "Each car beacons the gap it measures ahead and behind. The car in front sees the same gap with its rear lidar that I see with my front lidar. Matching those numbers tells every car exactly who is ahead, and how far, down the whole line." |
 | 1:10–1:35 | Terminal: `./demo.sh` — 8 QEMU consoles/`fleet up in 12 s`, a `pidin` on a car showing relayd, carlink, driver, then the replay page with both panels: 8 crashed vs 1 | "Every car here is a real QNX 8.0 computer, eight of them on one laptop. The car that sees the truck warns the cars behind. The message reaches the back in milliseconds, hop by hop, and each car brakes to its own slot in the queue. Eight crashes become one." |
 | 1:35–2:15 | Terminal: `./demo.sh busy` output: trace reports side by side, highlight "priority 30" vs "priority 10", "never held up" vs "400 ms" | "Now make the cars busy. A car maker's app takes 80 percent of every CPU and floods the radio. With QNX, Relay serves the safety app at the safety app's priority — priority inheritance through message passing. The kernel trace shows the safety app was never held up. Change one channel flag to turn inheritance off, and the same trace shows 400 milliseconds of waiting, with the car's control loop frozen. Then I crash everything at once on every car: Relay is killed and crashes, and a car maker's app hogs the CPU, grabs memory, tries the car's controls and floods the radio. Still one crash. That test found four holes in a stock setup, each closed with a QNX tool: a kernel priority cap, device permissions, thread priorities and a message-send timeout." |
-| 2:15–2:35 | Terminal: `relay_selftest -r` output "send works again 11 ms after relayd was killed"; then security run: "bad signatures dropped 20" | "If Relay crashes, it restarts and every app reconnects in about 11 milliseconds. And a hacked car forging warnings makes five to seven cars brake for nothing — unless Relay's signing is on, which drops every forgery." |
-| 2:35–2:45 | README results table, repo URL, codelab title | "Relay, ChainBreak, and a codelab for running a QNX fleet at full speed on a laptop. All open source. Thank you." |
+| 2:15–2:28 | 3D replay of the overtaking recordings (`./demo.sh replay-overtake`), chase camera behind car 2, from 0.5 s: top, car 2 pulls out and headlights come out of the fog; bottom, blue rings, car 2 waits, then passes | "Overtaking in fog: the driver sees only 35 metres of the oncoming lane. Before pulling out, the car asks that lane through Relay. Oncoming cars answer: I'm here. It waits, then passes. Four crashes become none." |
+| 2:28–2:40 | Terminal: `relay_selftest -r` output "send works again 11 ms after relayd was killed"; then security run: "bad signatures dropped 20" | "If Relay crashes, it restarts and apps reconnect in 11 milliseconds. And forged warnings are dropped by Relay's signing." |
+| 2:40–2:50 | README results table, repo URL, codelab title | "Relay, ChainBreak, and a codelab for running a QNX fleet at full speed on a laptop. All open source. Thank you." |
 
 Recording tips: keep the Mac otherwise idle; run `./demo.sh` once beforehand so the
 image and builds are warm; record the replay at 1440 px wide or more; use 0.5× playback

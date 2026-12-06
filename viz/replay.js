@@ -85,8 +85,22 @@ function parseRun(text, name) {
  * lane is reported blocked (or that then changes lane) is asking; the others are answering.
  *   run.moves[id]  = [{t0, t1, from, to, swerve}]   lateral moves between lanes
  *   run.signals[id] = [{t0, t1, side}]               turn signal on (side: +1 towards +y)
- *   run.mnv = { asker: Set, firstAsk: {id: t}, sends: {id: [t]}, askedFor: {id: lane} } */
+ *   run.mnv = { asker: Set, firstAsk: {id: t}, sends: {id: [t]}, askedFor: {id: lane} }
+ * Overtaking (newer logs decode the manoeuvre bytes): a car that sends REQUEST PASS or
+ * PASSING asks the oncoming lane; cars that send REJECT ONCOMING answer "I'm in that lane".
+ *   run.pass = { asks: {id: [t]}, answers: {id: [t]}, target: {id: car id being passed} } */
 const T_MANOEUVRE = 3, T_BEACON = 0x100;
+const MNV_REQUEST = 1, MNV_REJECT = 3, MNV_PASS = 2, MNV_PASSING = 3, MNV_R_ONCOMING = 5;
+const isPassMsg = e => e && e.mnv && ((e.mnv.op === MNV_REQUEST && (e.mnv.what === MNV_PASS || e.mnv.what === MNV_PASSING)) ||
+                                      (e.mnv.op === MNV_REJECT && e.mnv.what === MNV_R_ONCOMING));
+const ids = l => l.length > 1 ? `cars ${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}` : `car ${l[0]}`;
+// the car directly ahead of car c in its lane, going its way
+function carAhead(run, f, c) {
+  let best = null;
+  for (const o of f.cars) if (o.id !== c.id && o.dir === c.dir && laneOf(run, o.y) === laneOf(run, c.y) &&
+                             (o.x - c.x) * c.dir > 0 && (!best || Math.abs(o.x - c.x) < Math.abs(best.x - c.x))) best = o;
+  return best;
+}
 function laneOf(run, y) {
   const lanes = run.head.lanes || [0, 3.5];
   return lanes.reduce((b, ly, i) => Math.abs(ly - y) < Math.abs(lanes[b] - y) ? i : b, 0);
@@ -121,11 +135,22 @@ function analyseMoves(run) {
   }
   // manoeuvre messages
   const mnv = run.mnv = { asker: new Set(), firstAsk: {}, sends: {}, askedFor: {} };
+  const pass = run.pass = { asks: {}, answers: {}, target: {} }, passNonces = new Set();
+  for (const f of run.frames) for (const r of f.radio || [])
+    if (r.env && r.env.type === T_MANOEUVRE && isPassMsg(r.env)) passNonces.add(r.env.mnv.nonce);
   for (const f of run.frames) for (const r of f.radio || []) {
     if (!r.env || r.env.type !== T_MANOEUVRE) continue;
+    if (r.env.mnv && passNonces.has(r.env.mnv.nonce) && !isPassMsg(r.env)) continue;    // a pass's DONE
+    if (isPassMsg(r.env)) {
+      const k = r.env.mnv.op === MNV_REQUEST ? "asks" : "answers";
+      (pass[k][r.from] = pass[k][r.from] || []).push(r.t);
+      continue;
+    }
     (mnv.sends[r.from] = mnv.sends[r.from] || []).push(r.t);
   }
-  const at = (id, tt) => { for (const f of run.frames) if (f.t >= tt) return f.cars.find(c => c.id === id); return null; };
+  const frameT = tt => run.frames.find(f => f.t >= tt) || run.frames[run.frames.length - 1];
+  const at = (id, tt) => frameT(tt).cars.find(c => c.id === id) || null;
+  analysePass(run, frameT);
   for (const id of Object.keys(mnv.sends).map(Number)) {
     const t0 = mnv.sends[id][0], c = at(id, t0), mv = (run.moves[id] || []).find(m => !m.swerve && m.t0 >= t0 - 0.5);
     if ((c && c.caution) || mv) {
@@ -147,6 +172,7 @@ function analyseMoves(run) {
   // turn signals and lane-change events
   for (const [id, list] of Object.entries(run.moves)) for (const m of list) {
     const side = Math.sign(lanes[m.to] - lanes[m.from]);
+    if (m.pass) { (run.signals[id] = run.signals[id] || []).push({ t0: m.t0 - 1.0, t1: m.t1, side }); continue; }
     const ask = mnv.firstAsk[id];
     const from = m.swerve ? m.t0 - 0.15 : ask !== undefined && ask < m.t0 && m.t0 - ask < 10 ? ask : m.t0 - 1.0;
     (run.signals[id] = run.signals[id] || []).push({ t0: from, t1: m.t1, side });
@@ -168,9 +194,64 @@ function analyseMoves(run) {
     run.events.push({ t: f.t, cls: "", text: `${ids}: told not to overtake, the other lane is blocked ahead` });
   }
 }
+/* Overtaking: moves out into a lane whose traffic comes the other way (and back), the
+ * Relay requests before them and the oncoming cars' answers. */
+function analysePass(run, frameT) {
+  const pass = run.pass, ev = run.events;
+  const dirOf = id => (run.frames[0].cars.find(c => c.id === id) || {}).dir || 1;
+  for (const [sid, list] of Object.entries(run.moves)) {
+    const id = +sid;
+    for (const m of list) {
+      if (m.swerve) continue;
+      const out = run.laneDir[m.to] === -dirOf(id), back = run.laneDir[m.from] === -dirOf(id);
+      if (!out && !back) continue;
+      m.pass = out ? "out" : "back";
+      const f = frameT(m.t0), c = f.cars.find(c => c.id === id);
+      if (out) {
+        const a = c && carAhead(run, f, c);
+        if (a) pass.target[id] = a.id;
+        const asked = (pass.asks[id] || []).some(t => t < m.t0);
+        ev.push({ t: m.t0, cls: asked ? "mnv" : "warn", text: `car ${id} pulls out to overtake` +
+          (a ? ` car ${a.id}` : "") + (asked ? ": its own lidar sees the oncoming lane clear and no oncoming car has answered for 1 s"
+                                             : `: its lidar sees the oncoming lane clear, but in fog only ${Math.round(run.head.lidar_range || 35)} m of it`) });
+      } else ev.push({ t: m.t0, cls: "ok", text: `car ${id} is past car ${pass.target[id] ?? "?"}: back into ${laneName(run, m.to)}` });
+    }
+  }
+  for (const [sid, ts] of Object.entries(pass.asks))
+    ev.push({ t: ts[0], cls: "mnv", text: `car ${sid} is stuck behind slower traffic: asks the oncoming lane through Relay before overtaking` });
+  // answers: one line per moment for the first answers, and when each oncoming car goes quiet
+  const firsts = Object.entries(pass.answers).map(([id, ts]) => [+id, ts[0], ts[ts.length - 1]]).sort((a, b) => a[1] - b[1]);
+  const asker = Object.keys(pass.asks)[0] ?? "?";
+  for (let i = 0; i < firsts.length;) {
+    let j = i; while (j < firsts.length && firsts[j][1] - firsts[i][1] < 0.5) j++;
+    const who = firsts.slice(i, j).map(a => a[0]);
+    ev.push({ t: firsts[i][1], cls: "mnv", text: `${ids(who)} (oncoming) answer${who.length > 1 ? "" : "s"} car ${asker}: ` +
+              `"I'm in that lane, coming towards you" → car ${asker} waits` });
+    i = j;
+  }
+  for (const [id, , last] of firsts)
+    ev.push({ t: last, cls: "", text: `car ${id} (oncoming) has gone past car ${asker}: stops answering` });
+}
 // what a car is doing about lane changes at time tt, or null
 function moveStatus(run, c, tt) {
-  const lanes = run.head.lanes || [0, 3.5], mnv = run.mnv;
+  const lanes = run.head.lanes || [0, 3.5], mnv = run.mnv, pass = run.pass;
+  const recentIn = (l, w) => (l || []).some(s => s <= tt && tt - s < w);
+  for (const m of run.moves[c.id] || []) if (m.pass && tt >= m.t0 - 0.05 && tt <= m.t1 + 0.05)
+    return m.pass === "out" ? { cls: "warn", text: `pulling out into the oncoming lane to overtake car ${pass.target[c.id] ?? "?"}` }
+                            : { cls: "ok", text: `past car ${pass.target[c.id] ?? "?"}: pulling back into ${laneName(run, m.to)}` };
+  const out = (run.moves[c.id] || []).find(m => m.pass === "out" && tt > m.t1);
+  const back = (run.moves[c.id] || []).find(m => m.pass === "back" && tt > m.t0);
+  if (out && !back && !c.crashed) return { cls: "warn", text: `overtaking car ${pass.target[c.id] ?? "?"} in the oncoming lane` +
+    (recentIn(pass.asks[c.id], 0.6) ? ": telling the oncoming lane through Relay" : "") };
+  if (recentIn(pass.asks[c.id], 0.6)) {
+    const who = Object.entries(pass.answers).filter(([, ts]) => recentIn(ts, 1.0)).map(([id]) => +id);
+    return { cls: "mnv", text: who.length ? `wants to overtake: asked the oncoming lane through Relay; ${ids(who)} answered ` +
+      `"coming towards you", so it waits` : "wants to overtake: asked the oncoming lane through Relay; no answer, waits for its own lidar" };
+  }
+  if (recentIn(pass.answers[c.id], 0.6)) {
+    const a = Object.keys(pass.asks)[0] ?? "?";
+    return { cls: "mnv", text: `coming the other way: tells car ${a} through Relay "I'm in that lane", so it won't pull out` };
+  }
   for (const m of run.moves[c.id] || [])
     if (tt >= m.t0 - 0.05 && tt <= m.t1 + 0.05)
       return { cls: "warn", text: m.swerve ? `can't stop in time: swerving onto ${laneName(run, m.to)}`
@@ -198,8 +279,11 @@ function decodeEnv(hex) {
   const b = new Uint8Array(hex.match(/../g).map(h => parseInt(h, 16)));
   const v = new DataView(b.buffer);
   if (v.getUint16(0, true) !== 0x5952) return null;
-  return { urgency: b[3], type: v.getUint16(4, true), origin: v.getUint32(8, true),
-           msg: v.getUint32(12, true), sender: v.getUint32(16, true), hops: b[20], hopLimit: b[21] };
+  const e = { urgency: b[3], type: v.getUint16(4, true), origin: v.getUint32(8, true),
+              msg: v.getUint32(12, true), sender: v.getUint32(16, true), hops: b[20], hopLimit: b[21] };
+  // newer logs keep the start of a manoeuvre message: op, what, from lane, to lane, nonce
+  if (e.type === 3 && b.length >= 50) e.mnv = { op: b[42], what: b[43], from: b[44], to: b[45], nonce: v.getUint32(46, true) };
+  return e;
 }
 
 function frameAt(run, tt) {

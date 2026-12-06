@@ -10,6 +10,8 @@
 #   ./demo.sh replay-crash bundled crash-site recordings
 #   ./demo.sh merge        blocked lane: no manoeuvres vs the manoeuvre protocol (lane changes)
 #   ./demo.sh replay-merge bundled merge recordings
+#   ./demo.sh overtake     overtaking in fog on a two-way road: lidar alone vs asking the oncoming lane
+#   ./demo.sh replay-overtake bundled overtaking recordings
 #   ./demo.sh chaos        crash everything on every car just before the danger (relay_chaos)
 #   ./demo.sh replay-chaos bundled: an app at priority 63 on stock QNX vs everything crashed, locked down
 #
@@ -52,6 +54,11 @@ if [ "$WHAT" = replay-merge ]; then
         "Blocked lane, no manoeuvres" "Blocked lane, manoeuvre protocol"
 fi
 
+if [ "$WHAT" = replay-overtake ]; then
+  serve viz/sample/overtake-without-relay.jsonl viz/sample/overtake-with-relay.jsonl \
+        "Overtaking in fog, lidar alone" "Overtaking in fog, asking the oncoming lane through Relay"
+fi
+
 N="$(./fleet/fleet.sh list | wc -l | tr -d ' ')"
 if [ "$N" -lt 8 ]; then
   ./fleet/fleet.sh down >/dev/null 2>&1 || true
@@ -87,6 +94,15 @@ case "$WHAT" in
     RELAY_OPTS="$K" ./fleet/run.sh "$MS" "demo-$STAMP-merge-with" human+relay | grep -E 'cars crashed|manoeuvre'
     serve "runs/demo-$STAMP-merge-without/world.jsonl" "runs/demo-$STAMP-merge-with/world.jsonl" \
           "Blocked lane, no manoeuvres" "Blocked lane, manoeuvre protocol"
+    ;;
+  overtake)
+    OS=sim/scenarios/overtake.json
+    echo "== 1/2 car 2 overtakes slow car 1 in fog when its own lidar sees the oncoming lane clear"
+    ./fleet/run.sh "$OS" "demo-$STAMP-overtake-without" human | grep -E 'cars crashed|hit|overtaking'
+    echo "== 2/2 same, but it asks the oncoming lane through Relay first"
+    RELAY_OPTS="$K" ./fleet/run.sh "$OS" "demo-$STAMP-overtake-with" human+relay | grep -E 'cars crashed|overtaking'
+    serve "runs/demo-$STAMP-overtake-without/world.jsonl" "runs/demo-$STAMP-overtake-with/world.jsonl" \
+          "Overtaking in fog, lidar alone" "Overtaking in fog, asking the oncoming lane through Relay"
     ;;
   chaos)
     FOG=sim/scenarios/fog_pileup.json

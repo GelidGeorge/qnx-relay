@@ -376,9 +376,10 @@ def main():
                         _, payload = wire.parse_radio(body)
                         radio_stats["tx"] += 1
                         # for the replay view only: the first bytes of each transmission, as an
-                        # over-the-air sniffer would see them (cars never get this)
+                        # over-the-air sniffer would see them (cars never get this): the envelope,
+                        # plus the start of a manoeuvre message (signed, not encrypted)
                         radio_log.append({"t": round(w.t, 3), "from": cid, "bytes": len(payload),
-                                          "hdr": payload[:42].hex()})
+                                          "hdr": payload[:54 if payload[4:6] == b"\x03\x00" else 42].hex()})
                         on_air = w.airtime(len(payload), time.monotonic())
                         for tgt, rssi, delay in w.radio_targets(c):
                             delay += on_air

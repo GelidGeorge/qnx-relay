@@ -68,6 +68,11 @@ run merge-no-manoeuvres    "$MERGE" human+relay RELAY_OPTS="$K" DRIVER_OPTS=-M
 run merge                  "$MERGE" human+relay RELAY_OPTS="$K"
 run merge-fake-accept-naive "$MERGE" human+relay RELAY_OPTS="$K" FAKE_CAR=7 FAKE_S=0 DRIVER_OPTS=-N
 run merge-fake-accept      "$MERGE" human+relay RELAY_OPTS="$K" FAKE_CAR=7 FAKE_S=0
+echo "== overtaking in fog on a two-way road: car 2 passes slow car 1 through the oncoming lane"
+OVT=sim/scenarios/overtake.json
+run overtake-no-relay        "$OVT" human
+run overtake-relay           "$OVT" human+relay RELAY_OPTS="$K"
+run overtake-old-oncoming    sim/scenarios/overtake_old_oncoming.json human+relay RELAY_OPTS="$K"
 echo "== crash everything: on every car, 0.6 s before the danger, a car maker's app goes wrong"
 echo "   (CPU hog, steering hijack, crash, memory grab, peeking, message flood) and relayd is killed, then crashes"
 run chaos-all              "$FOG" human+relay   RELAY_OPTS="$K" CHAOS_CARS=all CHAOS_S=3.0

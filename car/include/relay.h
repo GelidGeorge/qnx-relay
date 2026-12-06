@@ -151,10 +151,15 @@ struct __attribute__((packed)) relay_hazard {
  * Sent as SAFETY, direct radio range only (hop limit 0). The nonce is random per request
  * (the requester does not know its own rotating id); answers repeat it. */
 enum { MNV_REQUEST = 1, MNV_ACCEPT = 2, MNV_REJECT = 3, MNV_CANCEL = 4, MNV_DONE = 5 };
-enum { MNV_MAKE_GAP = 1 };                                       /* REQUEST: what for */
+/* REQUEST: what for. PASS: "I want to overtake through your lane, the oncoming lane";
+ * PASSING: "I am in your lane now, overtaking". Only cars coming the other way in to_lane
+ * answer, with REJECT ONCOMING ("I am in that lane, coming towards you"), until they have
+ * gone past the requester. A pass needs no ACCEPT: silence is not permission either, the
+ * requester still passes only when its own lidar sees the lane clear. */
+enum { MNV_MAKE_GAP = 1, MNV_PASS = 2, MNV_PASSING = 3 };
 enum { MNV_ACT_SPEED_UP = 1, MNV_ACT_SLOW_DOWN = 2 };            /* ACCEPT: what the helper does */
 enum { MNV_R_NO_ROOM_AHEAD = 1, MNV_R_TRAFFIC_BEHIND = 2,         /* REJECT: why */
-       MNV_R_BRAKING = 3, MNV_R_NOT_SAFE_NOW = 4 };
+       MNV_R_BRAKING = 3, MNV_R_NOT_SAFE_NOW = 4, MNV_R_ONCOMING = 5 };
 struct __attribute__((packed)) relay_manoeuvre {
     uint8_t  op;              /* MNV_REQUEST .. MNV_DONE */
     uint8_t  what;            /* REQUEST: MNV_MAKE_GAP; ACCEPT: MNV_ACT_*; REJECT: MNV_R_* */

@@ -13,6 +13,10 @@
  *     (in thick fog it never can, and the warning stands), the claim was
  *     false (a hacked car lying): the car drops it and drives on (driving_sense_check).
  *     Only the car's own sensors can withdraw a warning, never another message.
+ *   - overtaking (driver -P, driving_pass): a driver stuck behind slower traffic on a
+ *     two-way road pulls out into the oncoming lane when its own lidar sees that lane
+ *     clear. In fog it sees only 35 m of it. With Relay it first asks the oncoming lane
+ *     (manoeuvre.h); an oncoming car's answer holds the pass. Silence never allows one.
  */
 #ifndef DRIVING_H
 #define DRIVING_H
@@ -38,6 +42,16 @@
 #define SIDE_MARGIN_M      6.0f      /* lane change: room to leave ahead of and behind this car */
 #define REAR_SAFE_S        1.5f      /* ... and a car coming up behind must be this many seconds away */
 #define HELP_SPEED_MS      4.0f      /* a helper speeds up or slows down by at most this much */
+#define FOLLOW_GAP_M       15.0f     /* overtaking driver: follows slower traffic this far back */
+#define PASS_SLOWER_MS     3.0f      /* ... and passes traffic this much slower than it wants */
+#define PASS_AFTER_S       1.0       /* ... after following it this long */
+#define PASS_LOOK_M        30.0f     /* ... when it is this close ahead */
+#define PASS_ACCEL         2.5f      /* accelerating while passing */
+#define PASS_RETURN_M      12.0f     /* back into its own lane once the passed car is this far behind */
+#define PASS_ASK_S         0.5       /* with Relay: ask the oncoming lane this long before pulling out */
+#define PASS_HOLD_S        1.0       /* an oncoming car's answer holds the pass this long */
+#define PASS_SETTLE_S      1.3       /* lane change half done to fully across (3.5 m at 1.5 m/s):
+                                        the lidar's lanes are only right once the car is centred */
 
 struct driving {
     float reaction_s;
@@ -81,6 +95,22 @@ struct driving {
     int lane_target;                  /* lane change under way to this lane, -1 none */
     float speed_bias;                 /* helping another car: cruise this much faster/slower */
     double bias_until;
+    /* overtaking (driver -P) */
+    float pass_speed;                 /* the speed this driver wants; 0 = never overtakes */
+    float lead_v;                     /* speed of the vehicle ahead, from the lidar */
+    int pass_lane, pass_home;         /* oncoming lane used to pass, own lane */
+    int passing;                      /* 0 no, 1 pulling out and passing, 2 pulling back in */
+    int pass_want;                    /* stuck behind slower traffic, wants to pass */
+    double slow_since;                /* behind slower traffic since; <0 = not */
+    double pass_in_since;             /* reached the oncoming lane at; <0 = not yet */
+    float pass_ref_x, pass_lead_v;    /* the car being passed: where the lidar last saw it
+                                         (m ahead of this car, at pass_ref_t) and its speed */
+    double pass_ref_t;
+    int pass_ask;                     /* Relay on: ask the oncoming lane before pulling out */
+    double pass_asked_at;             /* first ask for this pass (manoeuvre.c), <0 = none */
+    double pass_veto_until;           /* an oncoming car answered: no pass before this */
+    double first_pass_t, first_veto_t;
+    unsigned passes, pass_aborts;
 };
 
 #define SLOT_SPACING_M   3.0f   /* gap to leave to each stopped car ahead */
@@ -91,7 +121,9 @@ static inline void driving_init(struct driving *d, float reaction_s) {
     *d = (struct driving){ .reaction_s = reaction_s, .v0 = -1, .gap = NAN, .prev_gap = NAN,
                            .prev_t = -1, .hazard_since = -1, .warned_at = -1,
                            .last_t = -1, .stop_at = NAN, .car_len = 4.5f, .shoulder = -1,
-                           .caution_until = -1, .hazard_odo = NAN, .lane_target = -1 };
+                           .caution_until = -1, .hazard_odo = NAN, .lane_target = -1,
+                           .pass_lane = -1, .pass_home = -1, .slow_since = -1, .pass_asked_at = -1,
+                           .pass_veto_until = -1, .pass_in_since = -1, .first_pass_t = -1, .first_veto_t = -1 };
     for (int i = 0; i < CAR_MAX_LANES; i++) d->lane_near[i] = d->side_x[i] = d->rear_near[i] = NAN;
 }
 
@@ -170,6 +202,7 @@ static inline void driving_on_scan(struct driving *d, const struct car_lidar *l,
     d->prev_gap = d->gap;
     d->gap = g;
     d->prev_t = t;
+    d->lead_v = d->tracking ? d->speed - d->closing : d->speed;
 }
 
 /* Is something ahead about to be hit? (from this car's own lidar) */
@@ -250,6 +283,75 @@ static inline int driving_no_overtake(const struct driving *d) {
     return (d->warned_at >= 0 || d->caution_until >= 0) && others != 0;
 }
 
+/* Overtaking: the lane beside this car whose traffic comes the other way. */
+static inline int driving_pass_lane(const struct driving *d) {
+    int best = -1;
+    for (int i = 0; i < d->lanes; i++) {
+        if (i == d->lane || i == d->shoulder || d->same_way[i] || fabsf(d->lane_dy[i]) > 4.5f) continue;
+        if (best < 0 || fabsf(d->lane_dy[i]) < fabsf(d->lane_dy[best])) best = i;
+    }
+    return best;
+}
+
+/* Overtaking, once per vehicle update (driver -P). Pull out only when this car's own lidar
+ * sees the oncoming lane clear ahead and beside it, and (with Relay) after asking that lane
+ * and hearing no oncoming car answer. Messages can only hold a pass back or end it early:
+ * an answer that arrives before this car has drawn level with the car it is passing sends
+ * it back behind that car. */
+static inline void driving_pass(struct driving *d, double t) {
+    if (d->pass_speed <= 0) return;
+    int slow = !isnan(d->gap) && d->gap < PASS_LOOK_M && d->lead_v > 1.0f &&
+               d->lead_v < d->pass_speed - PASS_SLOWER_MS;
+    if (d->passing == 0) {
+        d->pass_want = 0;
+        if (!slow) { d->slow_since = -1; d->pass_asked_at = -1; return; }
+        if (d->slow_since < 0) d->slow_since = t;
+        int pl = driving_pass_lane(d);
+        int calm = !d->braking && !d->escape && d->warned_at < 0 && t >= d->caution_until &&
+                   d->hazard_since < 0 && d->lane_target < 0;
+        if (pl < 0 || !calm || t - d->slow_since < PASS_AFTER_S || (d->lanes_blocked & (1u << pl))) return;
+        d->pass_want = 1;
+        d->pass_lane = pl;
+        if (!isnan(d->lane_near[pl]) || !d->side_clear[pl]) return;      /* own lidar: not clear */
+        if (t < d->pass_veto_until) return;                               /* an oncoming car answered */
+        if (d->pass_ask && (d->pass_asked_at < 0 || t - d->pass_asked_at < PASS_ASK_S)) return;
+        d->passing = 1; d->pass_want = 0; d->pass_home = d->lane; d->lane_target = pl; d->pass_in_since = -1;
+        d->pass_ref_x = d->gap + d->car_len; d->pass_ref_t = t; d->pass_lead_v = d->lead_v;
+        if (d->first_pass_t < 0) d->first_pass_t = t;
+        return;
+    }
+    int home = d->pass_home;
+    if (d->passing == 1) {
+        /* an oncoming car answered while this car is still behind the one it is passing:
+         * drop back in behind it */
+        int behind = !isnan(d->lane_near[home]) && d->side_clear[home];
+        if (t < d->pass_veto_until && behind) {
+            d->passing = 2; d->lane_target = home; d->pass_aborts++;
+            return;
+        }
+        /* where the car being passed is: the lidar's latest sighting, carried forward at
+         * the speed difference (fog can blank a whole scan; that must not look like "past") */
+        if (d->lane == d->pass_lane) {
+            float x = !isnan(d->side_x[home]) ? d->side_x[home] : d->lane_near[home];
+            if (!isnan(x)) { d->pass_ref_x = x; d->pass_ref_t = t; }
+        }
+        float est = d->pass_ref_x - (d->speed - d->pass_lead_v) * (float)(t - d->pass_ref_t);
+        /* past it: reckoned far enough behind, and the lidar agrees: nothing ahead in the own
+         * lane any more, nothing beside, and nothing close behind */
+        if (d->lane == d->pass_lane && d->pass_in_since < 0) d->pass_in_since = t;
+        if (d->pass_in_since >= 0 && t - d->pass_in_since >= PASS_SETTLE_S &&
+            est < -(d->car_len + PASS_RETURN_M) &&
+            d->side_clear[home] && isnan(d->lane_near[home]) &&
+            (isnan(d->rear_near[home]) || d->rear_near[home] > PASS_RETURN_M)) {
+            d->passing = 2; d->lane_target = home; d->passes++;
+        }
+        return;
+    }
+    if (d->lane == home) {                                                /* back in */
+        d->passing = 0; d->lane_target = -1; d->slow_since = -1; d->pass_asked_at = -1;
+    }
+}
+
 /* One decision per vehicle update: the acceleration to command (negative = brake).
  * lidar_range_m sets caution's safe speed; when d->escape is set, steer to d->shoulder. */
 
@@ -257,8 +359,9 @@ static inline float driving_decide(struct driving *d, double t, float v, int cra
     if (d->last_t >= 0) d->odo += v * (t - d->last_t);
     d->last_t = t;
     if (crashed) return 0;
-    if (d->v0 < 0) d->v0 = v;
+    if (d->v0 < 0) d->v0 = d->pass_speed > 0 ? d->pass_speed : v;
     driving_sense_check(d, lidar_range_m);
+    driving_pass(d, t);
     int hazard = driving_hazard(d, v);
     if (hazard && d->hazard_since < 0) d->hazard_since = t;
     if (!hazard && !d->braking) d->hazard_since = -1;
@@ -298,13 +401,18 @@ static inline float driving_decide(struct driving *d, double t, float v, int cra
     }
     float want = d->v0;
     if (t < d->bias_until) want += d->speed_bias;      /* helping another car change lane */
+    if (d->pass_speed > 0 && d->passing != 1 && !isnan(d->gap)) {
+        float follow = d->lead_v + 0.5f * (d->gap - FOLLOW_GAP_M);   /* stay behind slower traffic */
+        if (follow < want) want = follow;
+    }
     if (t < d->caution_until) {
         float safe = driving_safe_speed(d, lidar_range_m);
         if (safe < want) want = safe;
         if (v > want + 0.5f) return -CAUTION_DECEL;
     }
     float a = CRUISE_GAIN * (want - v);
-    return a > 1 ? 1 : a < -1 ? -1 : a;
+    float hi = d->passing == 1 ? PASS_ACCEL : 1, lo = d->pass_speed > 0 ? -3 : -1;
+    return a > hi ? hi : a < lo ? lo : a;
 }
 
 #endif

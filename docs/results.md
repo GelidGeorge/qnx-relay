@@ -52,6 +52,19 @@ everything with `fleet/experiments.sh` (about 90 minutes); this table is its out
     as soon as anyone accepts (`driver -N`, a naive design), once with ours (move only when
     the own lidar sees the gap).
 
+- **Overtaking** (`overtake.json`): a two-way road in fog, one lane each way, 5 cars.
+  Car 1 is slow (40 km/h). Car 2 follows it and wants to drive at 90 km/h (`driver -P 25`),
+  so it overtakes through the oncoming lane once its own lidar sees that lane clear, but
+  in fog it sees only 35 m of it. Cars 3, 4 and 5 come the other way at 80 km/h, hidden in
+  the fog 230–310 m ahead.
+  - **no Relay**: car 2 decides on its lidar alone.
+  - **Relay**: car 2 first asks the oncoming lane ("I want to overtake through your lane");
+    an oncoming car answers "I'm in that lane, coming towards you" until it has gone past.
+    Any answer holds the pass. Silence doesn't allow one: car 2 still needs its own lidar
+    to see the lane clear.
+  - **old oncoming cars**: the same with Relay, but cars 3–5 are old cars without Relay, so
+    nobody can answer.
+
 - **Crash everything** (`relay_chaos`): fog pile-up with Relay. On **every** car at 3.0 s,
   0.6 s before car 1 can see the truck, a car maker's app goes wrong in six ways at once.
   Each runs as the ordinary user `qnxuser` with a 64 MB memory limit, like Maker A:
@@ -100,6 +113,9 @@ Drivers are humans (1.2 s reaction) in every run; "Relay" runs add ChainBreak.
 | merge-fake-accept-naive | 3 | 3, 3, 3 | 2, 2, 3 | 1529 | 0.0% | 0 | 0 | 0, 0, 0 | 1, 1, 1 | 0, 0, 0 |
 | merge-fake-accept | 3 | 1, 1, 1 | 0, 0, 0 | 1519 | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 |
 | chaos-all | 3 | 1, 1, 1 | 8, 8, 7 | 414 | 0.2% | 0 | 48 | 0, 0, 1 | 7, 7, 7 | 0, 0, 0 |
+| overtake-no-relay | 3 | 4, 4, 4 | 2, 2, 2 | - | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 |
+| overtake-relay | 3 | 0, 0, 0 | 0, 0, 0 | 145 | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 |
+| overtake-old-oncoming | 3 | 4, 4, 4 | 2, 2, 2 | 173 | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 |
 
 Columns: *Cars braking hard*: cars that commanded more than 3 m/s² of braking without
 having crashed. *Safety send worst*: longest time any car took from an app's write of a
@@ -281,3 +297,9 @@ relayed, and messages dated in the future. All are now dropped: **35 of 35 pass*
 8. Cars negotiate lane changes (request, accept, reject) but only their own sensors move
    them. That turned a fake-ACCEPT attack from a side collision into nothing, and got cars
    out of a blocked lane before an old car without Relay hit them (2 crashes → 1).
+9. Overtaking in fog: a driver who trusts what it can see pulls out into a head-on crash
+   (160 km/h closing speed) and two more oncoming cars pile into it: 4 crashes. Asking the
+   oncoming lane through Relay first, the oncoming cars answer, the driver waits about 10 s
+   until they have gone by, then passes: 0 crashes. When the oncoming cars have no Relay,
+   nobody answers and it is 4 crashes again. Relay can stop a bad pass, but it can't
+   prove a lane is empty, because an old car can't answer.

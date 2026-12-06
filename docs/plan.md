@@ -7,7 +7,8 @@ Deadline: Dec 15, 2026, 2:00 pm Eastern = Dec 16, 00:30 India time. Target submi
 **Direction (decided Dec 2):** Relay, the open car-to-car communication layer car makers
 build on, is the product. ChainBreak (fog pile-up prevention) is the safety app that
 proves it. The "why QNX" proof: a busy car maker's app can never delay a safety warning,
-shown with QNX kernel traces. No object detection or overtaking: they would not show QNX.
+shown with QNX kernel traces. No object detection: it would not show QNX. (Overtaking was
+left out too, then added on Dec 6 as a Relay message use: asking the oncoming lane.)
 
 ## Done (Dec 1–2)
 
@@ -81,6 +82,15 @@ shown with QNX kernel traces. No object detection or overtaking: they would not 
 - [x] Second codelab: a safety service on QNX (`codelab/safety-bus/`, every step run on QNX)
 - [x] All experiments rerun on the fixed system
 - [x] 3D replay (`viz/3d.html`): same recordings, chase / driver's seat / overview cameras, lidar-range fog
+
+## Done (Dec 6): overtaking
+
+- [x] Driver `-P SPEED`: follows slower traffic, overtakes through the oncoming lane when
+      its own lidar sees it clear (dead-reckons the passed car through fog dropouts)
+- [x] Manoeuvre protocol: REQUEST PASS / PASSING, REJECT ONCOMING (oncoming cars answer
+      until their signal strength shows they have gone past); an answer holds the pass
+- [x] Overtake scenario, 3 experiments x 3 seeds: 4 crashes → 0; old oncoming cars: 4
+- [x] Replay pages show the pass, the requests and the answers; `./demo.sh overtake`
 
 ## Next
 

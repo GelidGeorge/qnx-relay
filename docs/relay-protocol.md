@@ -126,9 +126,9 @@ requester (its lane blocked ahead)            cars in the lane it wants
 
 | `op` | `what` |
 |---|---|
-| `REQUEST` | `MAKE_GAP` |
+| `REQUEST` | `MAKE_GAP`, `PASS` or `PASSING` (overtaking, below) |
 | `ACCEPT` | `SPEED_UP` or `SLOW_DOWN` (a helper changes its cruise speed by at most 4 m/s, gently) |
-| `REJECT` | `NO_ROOM_AHEAD`, `TRAFFIC_BEHIND`, `BRAKING` or `NOT_SAFE_NOW` |
+| `REJECT` | `NO_ROOM_AHEAD`, `TRAFFIC_BEHIND`, `BRAKING`, `NOT_SAFE_NOW` or `ONCOMING` |
 | `CANCEL`, `DONE` | none |
 
 When the requester may move: the lane is empty beside it (its own length plus 6 m, ahead
@@ -136,6 +136,31 @@ and behind), nothing is coming up behind in that lane within 1.5 s plus 6 m, not
 in that lane is less than 3 s away, and the lane goes the same way and isn't reported
 blocked. **An ACCEPT is never enough.** If something appears beside the car while it
 moves, it stays in its lane.
+
+### MANOEUVRE: overtaking through the oncoming lane
+
+```
+overtaking car (stuck behind slower traffic)   cars in the lane it wants
+  REQUEST  PASS, from lane, to lane, nonce ──▶   only cars coming the OTHER way in to_lane:
+                                                   REJECT ONCOMING ("I'm in that lane,
+  ◀── REJECT ONCOMING                               coming towards you"), on every request
+                                                   until its signal strength has peaked and
+                                                   fallen 6 dB: they have gone past each other
+  any answer: no pass for the next 1 s
+  asked at least 0.5 s, no answer for 1 s, own lidar sees the lane clear → pulls out
+  REQUEST  PASSING (every 200 ms while out) ──▶   an oncoming car that hears it also slows
+                                                   down: a car may be in its lane ahead
+  an answer arrives before it has drawn level with the car it is passing → drops back
+  DONE ──▶
+```
+
+Messages can only hold a pass back, end it early, or slow an oncoming car. They can never
+start one. **Silence is not permission**: an old car without Relay can't answer, so the
+overtaking car still needs its own lidar to see the lane clear, exactly as without Relay.
+In fog that is only 35 m, so Relay removes the head-on crashes with cars that have it and
+changes nothing about cars that don't. The radio reaches about 300 m, about what a pass at
+these speeds needs; a longer pass would need the oncoming car's distance, which a
+signal-strength reading can't give reliably.
 
 **Why this protocol isn't for the last second.** An emergency, such as a car directly
 ahead crashing, leaves well under a second. Messages cross in a few milliseconds, but

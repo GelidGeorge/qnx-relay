@@ -42,7 +42,27 @@ void manoeuvre_on_msg(struct manoeuvre *mv, struct driving *d, const struct car_
     if (m->in.env.len < sizeof q) return;
     memcpy(&q, m->payload, sizeof q);
     switch (q.op) {
-    case MNV_REQUEST: {                                      /* someone wants into my lane? */
+    case MNV_REQUEST: {
+        if (q.what == MNV_PASS || q.what == MNV_PASSING) {   /* someone wants to overtake */
+            /* answer only if I am in the lane it wants and coming the other way */
+            if (mv->off || q.to_lane != s->lane || q.from_lane >= d->lanes || d->same_way[q.from_lane]) return;
+            float rssi = m->in.rssi_dbm;
+            if (q.nonce != mv->onc_nonce) {
+                mv->onc_nonce = q.nonce; mv->onc_gone = 0; mv->onc_rssi = mv->onc_max = rssi;
+            }
+            mv->onc_rssi = 0.7f * mv->onc_rssi + 0.3f * rssi;
+            if (mv->onc_rssi > mv->onc_max) mv->onc_max = mv->onc_rssi;
+            if (mv->onc_rssi < mv->onc_max - MNV_PASSED_DB) mv->onc_gone = 1;
+            if (mv->onc_gone) return;                        /* we have gone past each other */
+            send(rl, MNV_REJECT, MNV_R_ONCOMING, q.from_lane, q.to_lane, q.nonce, s->speed);
+            mv->onc_answered++;
+            if (q.what == MNV_PASSING && !s->crashed) {      /* it is in my lane: slow down */
+                driving_caution(d, t, (uint8_t)(1u << s->lane));
+                mv->onc_cautioned++;
+            }
+            return;
+        }
+        /* someone wants into my lane? */
         if (mv->off || q.to_lane != s->lane || q.from_lane >= d->lanes || !d->same_way[q.from_lane]) return;
         float x = d->side_x[q.from_lane];
         if (isnan(x) || fabsf(x) > MNV_NEAR_M) return;       /* not near me */
@@ -67,6 +87,13 @@ void manoeuvre_on_msg(struct manoeuvre *mv, struct driving *d, const struct car_
     }
     case MNV_ACCEPT:
     case MNV_REJECT:                                         /* an answer to my request? */
+        if (q.op == MNV_REJECT && q.what == MNV_R_ONCOMING && mv->pass_nonce && q.nonce == mv->pass_nonce) {
+            /* a car is coming the other way in the lane I want to pass in: hold the pass */
+            d->pass_veto_until = t + PASS_HOLD_S;
+            if (d->first_veto_t < 0) d->first_veto_t = t;
+            mv->pass_answers++;
+            return;
+        }
         if (mv->want < 0 || q.nonce != mv->nonce) return;
         if (q.op == MNV_ACCEPT) {
             mv->accepts++;
@@ -100,9 +127,30 @@ static int pick_lane(const struct driving *d) {
     return best;
 }
 
+/* Overtaking: ask the oncoming lane while this car wants to pass or is passing. */
+static void pass_update(struct manoeuvre *mv, struct driving *d, const struct car_sense *s,
+                        relay_t *rl, double t) {
+    int out = d->passing == 1;
+    if (!d->pass_want && !out) {
+        if (mv->pass_nonce && d->passing == 0) {             /* finished, or no longer wanted */
+            send(rl, MNV_DONE, 0, s->lane, d->pass_lane < 0 ? 0 : d->pass_lane, mv->pass_nonce, s->speed);
+            mv->pass_nonce = 0;
+        }
+        return;
+    }
+    if (!mv->pass_nonce) { mv->pass_nonce = (uint32_t)random() | 1u; mv->pass_last_tx = -1; }
+    if (t - mv->pass_last_tx < MNV_REQUEST_EVERY_S) return;
+    int home = out ? d->pass_home : s->lane;
+    send(rl, MNV_REQUEST, out ? MNV_PASSING : MNV_PASS, home, d->pass_lane, mv->pass_nonce, s->speed);
+    if (d->pass_asked_at < 0) d->pass_asked_at = t;
+    mv->pass_requests++;
+    mv->pass_last_tx = t;
+}
+
 void manoeuvre_update(struct manoeuvre *mv, struct driving *d, const struct car_sense *s,
                       relay_t *rl, double t) {
     if (mv->off) return;
+    pass_update(mv, d, s, rl, t);
 
     /* helper: keep helping only while asked and while still safe */
     if (mv->helping) {
@@ -166,6 +214,12 @@ void manoeuvre_report(const struct manoeuvre *mv) {
         if (mv->merges) printf("CHANGED LANE at t=%.2f s\n", mv->merged_t);
         else printf("gave up (no gap seen), stayed in lane\n");
     }
+    if (mv->pass_requests)
+        printf("manoeuvre: overtaking: asked the oncoming lane %u times, %u answers from oncoming cars\n",
+               mv->pass_requests, mv->pass_answers);
+    if (mv->onc_answered)
+        printf("manoeuvre: oncoming car: told a car wanting to overtake towards me %u times that I am in "
+               "that lane%s\n", mv->onc_answered, mv->onc_cautioned ? ", slowed down while it was out in my lane" : "");
     if (mv->helped || mv->refused)
         printf("manoeuvre: helped %u lane changes, refused %u, stopped helping %u (no longer safe)\n",
                mv->helped, mv->refused, mv->stopped_helping);

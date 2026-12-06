@@ -60,6 +60,9 @@ Every row ran 3 times (3 simulator seeds). Full table, method and kernel traces:
 | Same, with the **manoeuvre protocol** (request, accept, reject; move only when the own lidar sees the gap) | **1**: both cars merge out; only the old car crashes, into the wreck |
 | Same, a hacked car sends fake "I'm making room" answers, cars that trust them | 3: a side collision |
 | Same fake answers, our rule | **1**: no effect |
+| **Overtaking in fog** on a two-way road (5 cars): a driver passes a slow car when its lidar sees the oncoming lane clear, but only 35 m of it | **4**: head-on crash, two more oncoming cars pile in |
+| Same, asking the oncoming lane through Relay first ("I'm in that lane, coming towards you" holds the pass) | **0**: waits ~10 s for the oncoming cars, then passes |
+| Same, but the oncoming cars are old cars without Relay | 4: nobody can answer. Relay can stop a pass, never allow one |
 
 ## Why QNX: the evidence
 
@@ -150,7 +153,9 @@ it can see or for danger hidden in the fog that Relay warned it about. It also s
 moves: turn signals while a car waits for a gap and changes lane, the swerve onto the hard
 shoulder, oncoming traffic with its headlights in the fog, Relay's "please make me a gap"
 messages and the answers (blue rings), and which cars were told to slow down or not to
-overtake.
+overtake. In the overtaking recordings (`./demo.sh replay-overtake`) you see a car pull out
+into the oncoming lane and meet headlights in the fog, and, with Relay, the oncoming cars
+answering "I'm in that lane" while the driver waits.
 
 ### Run it on QNX
 

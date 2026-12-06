@@ -113,7 +113,7 @@ Defined types:
 |---|---|---|---|
 | `0x0001` | `RELAY_T_HAZARD` | `struct relay_hazard` (kind, severity, gap to hazard, closing speed, speed, lanes blocked, sender's lane and direction) | Sent by ChainBreak when a car's lidar sees danger, every 200 ms, hop limit 8. See *Hazard warnings* below |
 | `0x0002` | `RELAY_T_HARD_BRAKE` | `struct relay_hazard` | Reserved |
-| `0x0003` | `RELAY_T_MANOEUVRE` | `struct relay_manoeuvre` (op, what, lanes, nonce, speed) | Lane-change requests and answers, direct radio range only. See [docs/relay-protocol.md](relay-protocol.md) |
+| `0x0003` | `RELAY_T_MANOEUVRE` | `struct relay_manoeuvre` (op, what, lanes, nonce, speed) | Lane-change and overtaking requests and answers, direct radio range only. See [docs/relay-protocol.md](relay-protocol.md) |
 | `0x0100` | `RELAY_T_BEACON` | `struct relay_beacon` (cars ahead, distances) | relayd only, 10 per second, never relayed; apps get `EPERM` |
 
 ## Hazard warnings (`struct relay_hazard`)

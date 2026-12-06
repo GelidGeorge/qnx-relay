@@ -14,6 +14,9 @@
  *   -S  experiment: no sense check (believe every signed warning)
  *   -M  experiment: no manoeuvres (never ask other cars for a gap, never change lane)
  *   -N  experiment: naive manoeuvres (change lane as soon as any car ACCEPTs)
+ *   -P SPEED  this driver wants to drive at SPEED m/s: follows slower traffic and overtakes
+ *       it through the oncoming lane when its own lidar sees that lane clear (with -r it
+ *       first asks the oncoming lane through Relay, see manoeuvre.h)
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -29,17 +32,19 @@
 
 int main(int argc, char **argv) {
     const char *model = "human";
+    float pass_speed = 0;
     int prio = 30, verbose = 0, use_relay = 0, no_escape = 0, no_check = 0, no_mnv = 0, naive = 0, opt;
-    while ((opt = getopt(argc, argv, "m:rESMNp:v")) != -1) {
+    while ((opt = getopt(argc, argv, "m:rESMNP:p:v")) != -1) {
         if (opt == 'm') model = optarg;
         else if (opt == 'r') use_relay = 1;
         else if (opt == 'E') no_escape = 1;
         else if (opt == 'S') no_check = 1;
         else if (opt == 'M') no_mnv = 1;
         else if (opt == 'N') naive = 1;
+        else if (opt == 'P') pass_speed = (float)atof(optarg);
         else if (opt == 'p') prio = atoi(optarg);
         else if (opt == 'v') verbose = 1;
-        else { fprintf(stderr, "usage: driver [-m human|aeb] [-r] [-E] [-S] [-M] [-N] [-p PRIORITY] [-v]\n"); return 1; }
+        else { fprintf(stderr, "usage: driver [-m human|aeb] [-r] [-E] [-S] [-M] [-N] [-P SPEED] [-p PRIORITY] [-v]\n"); return 1; }
     }
     struct sched_param sp = { .sched_priority = prio };
     if (sched_setscheduler(0, SCHED_FIFO, &sp) == -1) perror("sched_setscheduler");
@@ -53,6 +58,8 @@ int main(int argc, char **argv) {
     driving_init(&d, strcmp(model, "aeb") == 0 ? REACTION_AEB_S : REACTION_HUMAN_S);
     d.no_escape = no_escape;
     d.no_check = no_check;
+    d.pass_speed = pass_speed;
+    d.pass_ask = use_relay && pass_speed > 0;
     struct chainbreak cb;
     if (use_relay && chainbreak_open(&cb) != 0) { perror("chainbreak: relay"); return 1; }
     if (use_relay) { cb.mv.off = no_mnv; cb.mv.naive = naive; }
@@ -91,6 +98,14 @@ int main(int argc, char **argv) {
                    s.t_ns / 1e9, s.speed, d.gap, d.closing, c.accel_cmd);
     }
     if (use_relay) chainbreak_report(&cb);
+    if (pass_speed > 0) {
+        if (d.first_veto_t >= 0)
+            printf("driver: overtaking: an oncoming car answered through Relay at t=%.2f s: waited\n", d.first_veto_t);
+        if (d.first_pass_t >= 0)
+            printf("driver: overtaking: pulled out into the oncoming lane at t=%.2f s (own lidar saw it clear); "
+                   "passed %u, dropped back %u\n", d.first_pass_t, d.passes, d.pass_aborts);
+        else printf("driver: overtaking: never pulled out\n");
+    }
     if (escaped_at) printf("driver: could not stop in time: steered onto the hard shoulder at t=%.2f s\n", escaped_at);
     printf("driver (%s%s): %u decisions, update-to-decision mean %.1f us, worst %.1f us, %s\n",
            model, use_relay ? " + chainbreak" : "", ticks, ticks ? sum_ns / 1e3 / ticks : 0.0, worst_ns / 1e3,

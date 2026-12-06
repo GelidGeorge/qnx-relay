@@ -12,6 +12,13 @@
  * ACCEPT with what it does, or REJECT with why not, and stops helping the moment it is no
  * longer safe (REJECT NOT_SAFE_NOW), on DONE or CANCEL, or after MNV_HELP_S.
  *
+ * Overtaking (driver -P, driving.h): before pulling out into the oncoming lane, the car
+ * asks that lane (REQUEST PASS every 200 ms, PASSING once it is out). A car coming the
+ * other way in that lane answers REJECT ONCOMING until it has gone past the requester (it
+ * tells from the requester's signal strength, which peaks as they pass and then falls).
+ * An answer holds the pass for PASS_HOLD_S; a car that hears PASSING while coming the
+ * other way also slows down (caution), as a car may be in its lane ahead.
+ *
  * Never less careful: no message makes a car change lane, speed up into something or
  * brake with someone close behind. Messages only ask; each car's own sensors decide.
  */
@@ -28,6 +35,7 @@
 #define MNV_ROOM_AHEAD_M    30.0f     /* a helper speeds up only with this much room ahead */
 #define MNV_ROOM_BEHIND_M   20.0f     /* ... and slows down only with nothing this close behind */
 #define MNV_NEAR_M          25.0f     /* a car this close beside the requester may help */
+#define MNV_PASSED_DB       6.0f      /* requester's signal this far below its peak: gone past it */
 
 struct manoeuvre {
     int off;                          /* experiment: no manoeuvres (driver -M) */
@@ -48,6 +56,15 @@ struct manoeuvre {
     unsigned helped, refused, stopped_helping;
     double first_ask_t, merged_t, first_accept_t;
     unsigned accepts_without_gap;     /* ACCEPTs heard while the own lidar saw no gap */
+    /* overtaking: asking the oncoming lane */
+    uint32_t pass_nonce;
+    double pass_last_tx;
+    unsigned pass_requests, pass_answers;
+    /* overtaking: answering as a car coming the other way */
+    uint32_t onc_nonce;               /* the request being answered */
+    float onc_rssi, onc_max;          /* smoothed signal strength of the requester, its peak */
+    int onc_gone;                     /* gone past the requester: stop answering */
+    unsigned onc_answered, onc_cautioned;
 };
 
 void manoeuvre_init(struct manoeuvre *mv, int off);
