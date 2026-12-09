@@ -78,10 +78,24 @@ each time, so old and new ids can't be linked.
 | `0x0101` | `PRIVATE` | any app, through `relay_group_*` | as the app needs (NORMAL urgency) | 4 |
 | `0x8000+` | car maker's own | car-maker apps (ordinary users) | their own | their own (NORMAL or BULK only) |
 
+### BEACON (`struct relay_beacon`)
+
+Besides the list of cars the sender hears ahead, a beacon carries:
+- `sensors`: which forward sensors the sender has: lidar, radar, camera (one bit each)
+- `sight_m`: how far those sensors see right now, in metres (short in fog)
+
+Relay carries these so that cars with different sensors can tell each other what they can
+and cannot see. The cars in this repository all report lidar and their current lidar range.
+No app here acts on another car's `sight_m` yet.
+
 ### HAZARD (`struct relay_hazard`)
 
 Fields:
-- `kind`: stopped object, hard braking, collision, or pothole
+- `kind`: stopped object, hard braking, collision, pothole, or breakdown
+- `source`: the evidence behind the report: lidar, radar, camera, wheel sensor, the
+  sender's own state (crashed or broken down), its driver, or not stated. Relay does not
+  rank them; the receiving app does. Only lidar, wheel and own state are produced here;
+  radar and camera are defined for perception software that this repository does not contain
 - `severity`: caution, danger or critical
 - the sender's gap to the hazard and how fast it is closing
 - the sender's speed
@@ -297,7 +311,58 @@ The results are medians over 3 runs on 8 QNX cars; see [results.md](results.md).
 | An app floods ordinary messages to fill the shared channel | per-car rate limit on NORMAL and BULK | no effect on safety (before the limit: 8 crashes of 8) |
 | Jam the radio | resend every 200 ms, several paths; each car's own lidar always works | half the messages lost: no change. All lost: the same as having no Relay, never worse |
 | Read, change or replay a private group's messages (a car outside the group, even one holding the fleet key) | per-group keys (X25519 + the group's code), AES-256-GCM, counter window | 0 of about 400 opened per run; changed and replayed copies dropped (self-test) |
-| Extract the shared key from one car | none in this demo | production: per-vehicle certificates (IEEE 1609.2) and revocation |
+| Extract the shared key from one car (`relayd -k`) | none in shared-key mode | use certificate mode, below |
+
+### Per-vehicle certificates (`relayd -c CERTDIR`)
+
+The shared key above is one secret on every car. Certificate mode removes it: each car holds
+its own ECDSA P-256 private key and a certificate (its public key, signed by the fleet's
+certificate authority). Code: `car/src/relay_cert.c`, `car/include/relay_cert.h`,
+`fleet/make-certs.py`.
+
+After the payload, in place of the two 8-byte tags:
+
+| Bytes | Field | Meaning |
+|---|---|---|
+| 64 | originator's signature | ECDSA P-256 over SHA-256 of what the originator's tag covers (the parts no relay changes, and the send time). Flag `CERT` |
+| 105 | originator's certificate | number (4), last valid second (4), public key (33, compressed), the authority's signature (64) |
+| 64 | transmitter's signature | over `hop` and the whole frame before it |
+| 105 | transmitter's certificate | only on relayed copies (flag `HOPCERT`); a frame sent by its originator needs one certificate |
+
+A car drops a frame when: a certificate is not signed by the authority or is out of date
+(*bad signature*); a signature does not match (*bad signature*, or *changed on the way* for
+the transmitter's); a certificate's number is on the car's revocation list (*revoked*); the
+send time is more than 1 s off (*replay*); or the Relay id it uses was heard in the last 2 s
+with a different certificate (*id clash*: a car speaking under another car's id).
+
+Measured on 8 QNX cars, 7 December 2026 (one run each; `runs/sec-cert-*`):
+
+| Attack | Result |
+|---|---|
+| Forged warnings with a guessed tag | 132 dropped as bad signature; 0 cars brake |
+| Forged warnings, correctly signed with a key pair and certificate the attacker made itself | 132 dropped as bad signature; 0 cars brake |
+| A real car, with its own valid certificate, sends warnings under the lead car's id | 114 dropped as id clash; 0 cars brake |
+| Genuine messages re-sent with the fields cars fill in changed | 252 dropped as changed on the way; the run ends as without the attack |
+| A real car lies under its own id ("stopped object ahead", clear road) | accepted, as it must be: 5 cars brake, the sense check ends it |
+| The same car, after its certificate number is put on the revocation list | 799 of its messages dropped; 0 cars brake |
+
+Cost on the QNX cars: one signature takes about 19 µs and one check about 54 µs (`openssl
+speed ecdsap256` on a car). Worst safety send, app to radio, over three fog runs: 0.26 to
+0.63 ms, the same range as shared-key mode. Frames grow by 233 bytes (sent by the
+originator) or 338 bytes (relayed), so the radio channel was busy 14.7% of the time
+instead of 6.1%. Every scenario gave the same crash counts as in shared-key mode.
+
+This follows the approach of IEEE 1609.2 (ECDSA P-256, certificates from an authority,
+revocation). It is not an implementation of that standard, and these are its limits:
+- The certificate format is our own, not the standard's.
+- One certificate per car, so its number links a car's messages even though its Relay id
+  rotates. The standard uses many short-lived pseudonym certificates for privacy.
+- The revocation list is a file each car reads at start (`CERTDIR/revoked`); nothing
+  distributes it on the air, and ChainBreak's sense check does not yet report a liar.
+- The authority is a key file on the laptop (`runs/certs/ca.key`), not a hardware module.
+- The id rule protects an id only while its owner is being heard; a car out of range for
+  2 s can have its old id reused by someone else (its old messages are past replay by then).
+- All other results in this repository were measured in shared-key mode.
 
 ## Timings
 

@@ -13,6 +13,16 @@ everything with `fleet/experiments.sh` (about 90 minutes); this table is its out
   in the lane. Radio reaches 300 m.
 - **Multi-hop** (`fog_pileup_multihop.json`): the same, but the radio reaches only 50 m
   (about two cars), so warnings must be relayed car to car.
+- **Broken-down vehicle** (`fog_breakdown.json`): the multi-hop fog scene, but what stands
+  in the lane is a Relay car that has broken down (`"broken_down": true`: it cannot move, its
+  computer and radio work). It sends `HAZARD_BREAKDOWN` every 200 ms. The seven cars behind
+  cannot place it yet (it is beyond their lidar), so the warning is advice: each car slows to
+  a speed it can stop from within what it sees, and its own lidar decides the rest. Measured
+  on the QNX cars, 7 December 2026: without Relay 8 of 8 crash (the vehicle is hit too); with
+  Relay 0 of 8 in 7 of 7 runs. Car 2 hears the warning at 3.54 s, 50 m away, and car 8, about
+  180 m away, 20 ms later; car 2 still cannot stop in the 35 m it sees and takes the hard
+  shoulder. With the stalled truck of the other scenes, which has no radio, the first car
+  cannot be warned by anyone and crashes: that is why those scenes end at 1.
 - **Crash site** (`crash_site.json`): a two-way road in fog, one lane each way plus a hard
   shoulder on the eastbound side. At 4 s a car hidden in the fog crashes 18 m in front of
   car 1: the wreck blocks the eastbound lane and debris lies in the oncoming lane. Car 2

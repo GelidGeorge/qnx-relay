@@ -1,0 +1,21 @@
+[sim] done in 15.0 s wall time; out: runs/video-capture-bd2
+[sim] cars crashed: 0 of 8 []
+[sim] control replies: worst 99th percentile 6.52 ms, late ticks 17 of 12008; radio tx 3463 rx 16198
+car-side summaries:
+  [car 1] carlink 1: run over. controls written 1501, late 2 (decision missed its tick), radio sent 448, radio frames received 1752
+  [car 1] driver (human + chainbreak): 1501 decisions, update-to-decision mean 52.3 us, worst 3756.7 us, broken down, not hit
+  [car 2] carlink 2: run over. controls written 1501, late 2 (decision missed its tick), radio sent 431, radio frames received 1693
+  [car 2] driver: could not stop in time: steered onto the hard shoulder at t=4.43 s
+  [car 2] driver (human + chainbreak): 1501 decisions, update-to-decision mean 52.8 us, worst 2271.2 us, no crash
+  [car 3] carlink 3: run over. controls written 1501, late 2 (decision missed its tick), radio sent 431, radio frames received 2270
+  [car 3] driver (human + chainbreak): 1501 decisions, update-to-decision mean 56.8 us, worst 7794.8 us, no crash
+  [car 4] carlink 4: run over. controls written 1501, late 2 (decision missed its tick), radio sent 432, radio frames received 2421
+  [car 4] driver (human + chainbreak): 1501 decisions, update-to-decision mean 46.4 us, worst 2139.9 us, no crash
+  [car 5] carlink 5: run over. controls written 1501, late 2 (decision missed its tick), radio sent 431, radio frames received 2459
+  [car 5] driver (human + chainbreak): 1501 decisions, update-to-decision mean 53.1 us, worst 4606.0 us, no crash
+  [car 6] carlink 6: run over. controls written 1501, late 2 (decision missed its tick), radio sent 431, radio frames received 2351
+  [car 6] driver (human + chainbreak): 1501 decisions, update-to-decision mean 50.3 us, worst 4718.3 us, no crash
+  [car 7] carlink 7: run over. controls written 1501, late 2 (decision missed its tick), radio sent 431, radio frames received 1862
+  [car 7] driver (human + chainbreak): 1501 decisions, update-to-decision mean 43.2 us, worst 876.4 us, no crash
+  [car 8] carlink 8: run over. controls written 1501, late 2 (decision missed its tick), radio sent 431, radio frames received 1390
+  [car 8] driver (human + chainbreak): 1501 decisions, update-to-decision mean 46.5 us, worst 2613.7 us, no crash

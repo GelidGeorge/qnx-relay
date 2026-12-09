@@ -1,0 +1,76 @@
+{
+ "name": "fog_breakdown",
+ "description": "Dense fog on an expressway section (one lane plus a hard shoulder). A broken-down vehicle stands in the lane 120 m ahead, hidden by fog until about 35 m away. It is itself a Relay car (car 1) and says so by radio. Seven cars follow at 80 km/h, 15.5-21 m apart. Radio range only 50 m (about two cars).",
+ "tick_hz": 100,
+ "lidar_hz": 20,
+ "lidar_beams": 72,
+ "duration_s": 15,
+ "lanes": [
+  0.0,
+  3.5
+ ],
+ "fog": {
+  "lidar_range_m": 35.0,
+  "dropout_at_max_range": 0.3,
+  "noise_m": 0.03
+ },
+ "radio": {
+  "range_m": 50.0,
+  "delay_ms": 2.0,
+  "jitter_ms": 3.0,
+  "loss": 0.05,
+  "rssi_noise_db": 1.5
+ },
+ "cars": [
+  {
+   "id": 1,
+   "x": 124.5,
+   "v": 0.0,
+   "lane": 0,
+   "broken_down": true
+  },
+  {
+   "id": 2,
+   "x": 0.0,
+   "v": 22.2,
+   "lane": 0
+  },
+  {
+   "id": 3,
+   "x": -22.5,
+   "v": 22.2,
+   "lane": 0
+  },
+  {
+   "id": 4,
+   "x": -42.5,
+   "v": 22.2,
+   "lane": 0
+  },
+  {
+   "id": 5,
+   "x": -67.0,
+   "v": 22.2,
+   "lane": 0
+  },
+  {
+   "id": 6,
+   "x": -88.5,
+   "v": 22.2,
+   "lane": 0
+  },
+  {
+   "id": 7,
+   "x": -112.5,
+   "v": 22.2,
+   "lane": 0
+  },
+  {
+   "id": 8,
+   "x": -133.0,
+   "v": 22.2,
+   "lane": 0
+  }
+ ],
+ "obstacles": []
+}

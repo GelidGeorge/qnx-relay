@@ -1,6 +1,6 @@
 """Message format between the world simulator (on the host) and each QNX car.
 
-The same layout is defined for C in car/include/relay_wire.h; keep the two in step.
+The same layout is defined for C in car/include/sim_wire.h; keep the two in step.
 All fields are little-endian. Every message is one UDP datagram:
 
     header (24 bytes) + body
@@ -41,6 +41,7 @@ NO_SHOULDER = 0xFF
 SENSE_B = struct.Struct("<ffBBHH")
 SENSE_CRASHED = 0x01                    # flag: this car has collided and is stopped
 SENSE_WESTBOUND = 0x02                  # flag: this car drives towards -x (compass heading)
+SENSE_BROKEN_DOWN = 0x08               # flag: this car has broken down and stands in its lane
 SENSE_JOLT = 0x04                       # flag: a wheel dropped into a hole this tick (suspension
                                         # sensor: lidar can't see a pothole, a wheel feels it)
 

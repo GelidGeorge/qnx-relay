@@ -33,8 +33,10 @@
   .hud.follow .big { font: 700 20px var(--mono); }
   .hud.follow .st { margin-top: 2px; }
   .st.warn { color: var(--hazard); } .st.crash { color: #ff8a80; } .st.ok { color: #7be09a; } .st.dim { color: var(--muted); }
-  .hud.events { right: 10px; bottom: 10px; max-width: 40%; font: 12px/1.55 var(--mono); text-align: right;
-                text-shadow: 0 1px 2px #000, 0 0 6px #000; }
+  .hud.events { right: 10px; bottom: 10px; max-width: 40%; font: 12px/1.5 var(--mono); text-align: right; padding: 7px 10px; border-radius: 8px;
+                background: rgba(13,16,20,.8); border: 1px solid rgba(255,255,255,.08); }
+  .hud.events:empty { display: none; }
+  .hud.events div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .hud.events .crash { color: #ff8a80; } .hud.events .warn { color: #ffc9a8; } .hud.events .ok { color: #7be09a; }
   .hud.events .t { color: var(--muted); } .hud.events .mnv { color: #8fe3ff; }
   .st.mnv { color: #8fe3ff; } .st2 { color: #ff9f97; font-size: 12px; margin-top: 2px; }
@@ -57,6 +59,15 @@
   .time { font: 600 15px var(--mono); min-width: 80px; text-align: right; }
   label.tog { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; user-select: none; }
   .legend { color: var(--muted); font-size: 12.5px; display: flex; gap: 16px; flex-wrap: wrap; }
+  /* ?embed=1: only the views, filling the window (used by the film pages in viz/video/) */
+  body.embed header, body.embed .controls, body.embed .legend, body.embed .drop { display: none; }
+  body.embed main { padding: 0; gap: 0; } body.embed .views { gap: 8px; }
+  body.embed .view { border-radius: 14px; }
+  body.embed .hud { zoom: 1.45; } body.embed .lbl { font-size: 15px; padding: 2px 7px; border-radius: 6px; }
+  body.embed .hud.follow { max-width: 44%; }
+  /* in the film the event list sits top right, in the fog above the road, clear of the cars */
+  body.embed .hud.events { max-width: 40%; bottom: auto; top: 34px; text-align: left; font-size: 11.5px; }
+  body.embed .hud.events div { white-space: normal; }
   .drop { border: 1px dashed var(--line); border-radius: 10px; padding: 18px; color: var(--muted); text-align: center; }
   .drop code { font-family: var(--mono); color: var(--text); }
   .err { color: #ff8a80; }
@@ -184,7 +195,34 @@ const COL = {
   post: hex("#d8dade"), reflector: hex("#ffb347"), safety: hex("#ff4a3d"), crashGlow: hex("#ff2d20"),
   meMark: hex("#4ea3ff"), sky: hex("#121820"), fog: hex("#8e979f"), mnv: hex("#3fcfff"), beacon: hex("#7fa8ff"),
   beam: hex("#fff0c0"), hatch: hex("#b8a060"),
+  trim: hex("#1b1f25"), hub: hex("#8d949d"), cargo: hex("#d9dde2"), cab: hex("#8a5a34"), shadow: hex("#05070a"),
 };
+/* paint by car number; none is red, amber or green, which mean crash, hazard and safe here */
+const PAINT = ["#c3ccd6", "#e6e9ed", "#56606c", "#5c7fa3", "#b9ae9a", "#6f8d8c", "#8f97a3", "#3f4a58"].map(hex);
+
+/* ---------- vehicles ----------
+ * Every car in the simulator is the same size (the collisions depend on it), so the models
+ * differ in shape only: saloon, hatchback, SUV, van, pickup, and a light lorry for a slow
+ * vehicle at the head of its lane. `cab` is the glazed part: x of its centre, length,
+ * height, and how far its top is set in at the front, the rear and each side (fractions). */
+const STYLES = {
+  saloon: { body: 0.50, cab: { x: -0.20, len: 2.50, h: 0.50, f: 0.30, r: 0.24, s: 0.10 } },
+  hatch:  { body: 0.52, cab: { x: -0.50, len: 2.90, h: 0.52, f: 0.28, r: 0.09, s: 0.10 } },
+  suv:    { body: 0.66, cab: { x: -0.45, len: 3.10, h: 0.56, f: 0.22, r: 0.07, s: 0.07 } },
+  van:    { body: 0.70, cab: { x: 1.05, len: 1.80, h: 0.82, f: 0.36, r: 0.0, s: 0.05 }, box: { x: -1.02, len: 2.34, h: 0.82 } },
+  pickup: { body: 0.60, cab: { x: 0.25, len: 1.90, h: 0.54, f: 0.30, r: 0.06, s: 0.08 }, bed: { x: -1.45, len: 1.55 } },
+  lorry:  { body: 0.30, lorry: true },
+};
+const STYLE_ORDER = ["saloon", "suv", "hatch", "saloon", "van", "pickup", "hatch", "suv"];
+function vehicleStyles(run) {
+  const cars = run.frames[0].cars, vs = cars.map(c => c.v).sort((a, b) => a - b), med = vs[vs.length >> 1] || 0, out = {};
+  for (const c of cars) out[c.id] = { style: STYLE_ORDER[(c.id * 3 + 1) % STYLE_ORDER.length], paint: PAINT[(c.id * 5 + 2) % PAINT.length] };
+  for (const d of [1, -1]) {                          /* a slow vehicle at the head of its lane is a lorry */
+    const g = cars.filter(c => (c.dir < 0 ? -1 : 1) === d && !run.wrecked.has(c.id)).sort((a, b) => (b.x - a.x) * d);
+    if (g.length >= 2 && g[0].v < 0.9 * med) { out[g[0].id].style = "lorry"; out[g[0].id].paint = PAINT[3]; }
+  }
+  return out;
+}
 
 /* ---------- one view: a WebGL canvas showing one run ---------- */
 class View {
@@ -222,6 +260,9 @@ class View {
       this.u[k] = gl.getUniformLocation(pr, k);
     this.cube = this.mesh(...cubeMesh());
     this.disc = this.mesh(...discMesh(48));
+    this.wheel = this.mesh(...cylMesh(20));
+    this.tapers = {};
+    this.styles = vehicleStyles(run);
     this.mm = new Float32Array(16);
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -239,6 +280,10 @@ class View {
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idx), gl.STATIC_DRAW);
     gl.bindVertexArray(null);
     return { vao, count: idx.length };
+  }
+  taper(f, r, s) {            // a box whose top is set in at the front, the rear and the sides: cabins and windscreens
+    const k = f + "," + r + "," + s;
+    return this.tapers[k] || (this.tapers[k] = this.mesh(...taperMesh(f, r, s)));
   }
   // the static scene: road surface, lane lines, roadside posts (positions only; drawn each frame)
   buildRoad() {
@@ -336,28 +381,60 @@ class View {
     for (const o of f.obstacles) {
       const id = String(o.id), tall = /truck/.test(id) ? 3.4 : /debris/.test(id) ? 0.4 : 1.4;
       const col = /truck/.test(id) ? COL.truck : /debris/.test(id) ? COL.debris : COL.wreck;
-      this.draw(this.cube, o.x, tall / 2 + 0.05, -o.y, 0, o.l, tall, o.w, col);
-      if (/truck/.test(id) && blink) for (const s of [-1, 1])     // stalled truck's hazard lights
-        this.draw(this.cube, o.x - o.l / 2 - 0.02, 0.9, -o.y + s * (o.w / 2 - 0.2), 0, 0.06, 0.18, 0.3, COL.hazard, 1);
+      if (!/truck/.test(id)) { this.draw(this.cube, o.x, tall / 2 + 0.05, -o.y, 0, o.l, tall, o.w, col); continue; }
+      // the stalled truck: trailer, cab (at the far end: it faces the way the lane runs), wheels, hazard lights
+      const cabL = Math.min(2.4, o.l * 0.24), trL = o.l - cabL - 0.35, x0 = o.x - o.l / 2, zc = -o.y;
+      this.draw(this.cube, o.x, 0.62, zc, 0, o.l - 0.3, 0.3, o.w * 0.7, COL.trim);
+      this.draw(this.cube, x0 + trL / 2, 0.8 + (tall - 0.8) / 2, zc, 0, trL, tall - 0.8, o.w, COL.truck);
+      this.draw(this.cube, x0 + trL + 0.35 + cabL / 2, 1.5, zc, 0, cabL, 1.9, o.w * 0.96, COL.cab);
+      this.draw(this.taper(0.3, 0, 0.04), x0 + trL + 0.35 + cabL / 2 + 0.02, 2.05, zc, 0, cabL, 0.8, o.w * 0.9, COL.glass);
+      for (const wx of [0.9, 2.1, trL - 0.2, trL + 0.35 + cabL * 0.6]) for (const s of [-1, 1])
+        this.draw(this.wheel, x0 + wx, 0.5, zc + s * (o.w / 2 - 0.16), 0, 1.0, 1.0, 0.3, COL.wheel);
+      for (const s of [-1, 1]) this.draw(this.cube, x0 - 0.02, 0.95, zc + s * (o.w / 2 - 0.25), 0, 0.06, 0.2, 0.34, blink ? COL.hazard : COL.tail, blink ? 1 : 0.5);
+      glows.push({ x: o.x, z: zc, rx: o.l * 0.56, rz: o.w * 0.7, col: COL.shadow, a: 0.4, emis: 0 });
     }
     for (const c of f.cars) {
       const isMe = c.id === me.id && cam !== "driver";
       const braking = !c.crashed && c.cmd < -1.5 && c.v > 0.1;
       const yaw = c.yaw + (c.crashed ? 0.35 * Math.sin(c.id * 2.3) : 0);
       const cs = Math.cos(yaw), sn = Math.sin(yaw), X = c.x, Z = -c.y;
-      const part = (ox, oy, oz, lx, ly, lz, col, emis = 0) =>
-        this.draw(this.cube, X + cs * ox + sn * oz, oy, Z - sn * ox + cs * oz, yaw, lx, ly, lz, col, emis);
+      const part = (ox, oy, oz, lx, ly, lz, col, emis = 0, mesh = this.cube) =>
+        this.draw(mesh, X + cs * ox + sn * oz, oy, Z - sn * ox + cs * oz, yaw, lx, ly, lz, col, emis);
       if (cam === "driver" && c.id === me.id) {                // own car: only the bonnet in view
         part(L / 2 - 0.2, 0.72, 0, 1.0, 0.06, CW * 0.9, COL.glass);
         continue;
       }
-      part(0, 0.62, 0, L, 0.62, CW, c.crashed ? COL.crashed : isMe ? COL.me : COL.body);
-      part(-0.25, 1.17, 0, 2.3, 0.5, CW * 0.86, COL.glass);
-      for (const sx of [-1.4, 1.4]) for (const sz of [-1, 1]) part(sx, 0.32, sz * (CW / 2 - 0.06), 0.66, 0.64, 0.22, COL.wheel);
-      for (const sz of [-1, 1]) {
-        part(-L / 2 - 0.01, 0.82, sz * 0.62, 0.05, 0.16, 0.4, braking ? COL.brake : COL.tail, braking ? 1 : 0.55);
-        part(L / 2 + 0.01, 0.74, sz * 0.62, 0.05, 0.14, 0.36, COL.head, c.crashed ? 0.2 : 1);
+      const vs = this.styles[c.id] || { style: "saloon", paint: COL.body }, S = STYLES[vs.style];
+      const paint = c.crashed ? COL.crashed : vs.paint, y0 = 0.28, top = y0 + S.body;      // sill and waistline heights
+      let lightY = y0 + S.body * 0.72;
+      if (S.lorry) {                       // chassis, a cab at the front, a cargo box behind it
+        part(0, 0.55, 0, L, 0.3, CW * 0.72, COL.trim);
+        part(L / 2 - 0.62, 1.2, 0, 1.24, 1.3, CW, paint);
+        part(L / 2 - 0.5, 1.58, 0, 1.02, 0.5, CW * 1.01, COL.glass, 0, this.taper(0.34, 0.2, 0));
+        part(-0.66, 1.62, 0, L - 1.36, 1.85, CW * 1.04, c.crashed ? COL.crashed : COL.cargo);
+        lightY = 0.72;
+      } else {
+        part(0, y0 + S.body / 2, 0, L, S.body, CW, paint);
+        part(0, y0 + 0.05, 0, L + 0.08, 0.16, CW * 0.99, COL.trim);                        // bumpers and sills
+        const k = S.cab, gw = CW * 0.92;
+        part(k.x, top + k.h / 2, 0, k.len, k.h, gw, COL.glass, 0, this.taper(k.f, k.r, k.s));
+        part(k.x + k.len * (k.r - k.f) / 2, top + k.h + 0.015, 0, k.len * (1 - k.f - k.r) * 0.97, 0.05, gw * (1 - 2 * k.s) * 0.98, paint);   // roof
+        if (S.box) part(S.box.x, top + S.box.h / 2 + 0.01, 0, S.box.len, S.box.h + 0.04, CW * 0.985, paint);   // a van's load space
+        if (S.bed) {                       // a pickup's open bed: two sides and a tailgate
+          for (const sz of [-1, 1]) part(S.bed.x, top + 0.13, sz * (CW / 2 - 0.05), S.bed.len, 0.26, 0.09, paint);
+          part(S.bed.x - S.bed.len / 2 + 0.04, top + 0.13, 0, 0.08, 0.26, CW, paint);
+        }
       }
+      for (const sx of [-1.38, 1.4]) for (const sz of [-1, 1]) {
+        part(sx, 0.34, sz * (CW / 2 - 0.08), 0.68, 0.68, 0.24, COL.wheel, 0, this.wheel);
+        part(sx, 0.34, sz * (CW / 2 - 0.07), 0.36, 0.36, 0.25, COL.hub, 0, this.wheel);
+      }
+      for (const sz of [-1, 1]) {
+        part(-L / 2 - 0.045, lightY, sz * 0.62, 0.05, 0.14, 0.42, braking ? COL.brake : COL.tail, braking ? 1 : 0.55);
+        part(L / 2 + 0.045, lightY - 0.04, sz * 0.62, 0.05, 0.13, 0.38, COL.head, c.crashed ? 0.2 : 1);
+      }
+      glows.push({ x: X, z: Z, rx: L * 0.6, rz: CW * 0.72, yaw, col: COL.shadow, a: 0.38, emis: 0 });   // contact shadow
+      if (isMe && cam === "chase") glows.push({ x: X, z: Z, rx: 3.3, rz: 2.0, yaw, col: COL.meMark, a: 0.5, inner: 0.9 });
       if (c.hazard && blink && !c.crashed)
         for (const sx of [-1, 1]) for (const sz of [-1, 1]) part(sx * (L / 2 - 0.12), 0.97, sz * (CW / 2 + 0.01), 0.24, 0.1, 0.05, COL.hazard, 1);
       // turn signal: front and rear corner on the side it is moving to (side is in the sim's y)
@@ -376,7 +453,7 @@ class View {
     }
     // transparent: glows on the road, then Relay safety-message rings
     gl.enable(gl.BLEND); gl.depthMask(false); gl.disable(gl.CULL_FACE);
-    for (const g of glows) this.draw(this.disc, g.x, 0.03, g.z, g.yaw || 0, g.rx, 1, g.rz ?? g.rx, g.col, 1, g.a, g.inner ?? -1);
+    for (const g of glows) this.draw(this.disc, g.x, 0.03, g.z, g.yaw || 0, g.rx, 1, g.rz ?? g.rx, g.col, g.emis ?? 1, g.a, g.inner ?? -1);
     // radio: safety warnings (red, reach 60 m), manoeuvre requests and answers (blue, direct
     // range only), beacons if asked for (faint, small)
     const beacons = $("beacons").checked;
@@ -417,12 +494,15 @@ class View {
       const sigTxtR = scr < 0 ? (cam === "drone" ? " ↓" : " ▶") : "";
       const marks = c.crashed ? "" : (c.caution ? ` <span class="ca">▼</span>` : "") + (c.no_overtake ? ` <span class="no">⊘</span>` : "");
       items.push({ x: c.x, y: 2.1, z: -c.y, cls: c.crashed ? "crash" : c.id === me.id ? "me" : "",
-                   html: c.crashed ? `✕ ${c.id}` : `<span class="sig">${sigTxt}</span>${c.id}${c.dir < 0 && me.dir >= 0 ? "↺" : ""} · ${Math.round(c.v * 3.6)}<span class="sig">${sigTxtR}</span>${marks}` });
+                   html: c.crashed ? `✕ ${c.id}` : c.broken_down ? `⚠ ${c.id} broken down${(run._radio ??= run.frames.some(fr => fr.radio && fr.radio.length)) ? " · warning by radio" : ""}` : `<span class="sig">${sigTxt}</span>${c.id}${c.dir < 0 !== me.dir < 0 ? " ↓" : ""} · ${Math.round(c.v * 3.6)}<span class="sig">${sigTxtR}</span>${marks}` });
     }
     for (const o of f.obstacles) items.push({ x: o.x, y: /truck/.test(o.id) ? 4.1 : 2, z: -o.y, text: String(o.id).replace(/_/g, " "), cls: "obs" });
     for (const p of run.potholes || []) items.push({ x: p.x, y: 0.9, z: -p.y, text: "pothole", cls: "obs" });
     let n = 0;
     const seeTo = lidar + (cam === "driver" ? 0 : 13);
+    const taken = [this.follow, this.eventsEl].filter(e => e.offsetWidth).map(e => { const a = e.getBoundingClientRect(), b = this.el.getBoundingClientRect(); return [a.left - b.left - 6, a.top - b.top - 6, a.right - b.left + 6, a.bottom - b.top + 6]; });
+    const hits = (x0, y0, x1, y1) => taken.some(r => x0 < r[2] && x1 > r[0] && y0 < r[3] && y1 > r[1]);
+    items.sort((a, b) => Math.hypot(a.x - eye[0], a.z - eye[2]) - Math.hypot(b.x - eye[0], b.z - eye[2]));
     for (const it of items) {
       if (fogOn && cam !== "drone" && Math.hypot(it.x - eye[0], it.z - eye[2]) > seeTo) continue;
       const w = vp[3] * it.x + vp[7] * it.y + vp[11] * it.z + vp[15];
@@ -435,7 +515,12 @@ class View {
       el.className = "lbl " + it.cls; el.style.display = "";
       if (it.html !== undefined) { if (el._h !== it.html) el.innerHTML = el._h = it.html; }
       else if (el._h !== it.text) { el.textContent = el._h = it.text; }
-      el.style.left = ((sx + 1) / 2 * Wd).toFixed(1) + "px"; el.style.top = ((1 - sy) / 2 * Ht).toFixed(1) + "px";
+      const px = (sx + 1) / 2 * Wd, lw = el.offsetWidth, hh = el.offsetHeight;
+      let py = (1 - sy) / 2 * Ht, tries = 0;
+      while (hits(px - lw / 2, py - hh, px + lw / 2, py) && tries++ < 5) py -= hh + 3;      // step up, clear of what is already placed
+      if (tries > 5 || py - hh < 34) { el.style.display = "none"; n++; continue; }
+      taken.push([px - lw / 2 - 2, py - hh - 2, px + lw / 2 + 2, py + 2]);
+      el.style.left = px.toFixed(1) + "px"; el.style.top = py.toFixed(1) + "px";
       n++;
     }
     for (let i = n; i < this.labels.length; i++) this.labels[i].style.display = "none";
@@ -455,7 +540,7 @@ class View {
       (me.no_overtake && !me.crashed ? `<div class="st2">⊘ told through Relay: don't overtake, the other lane is blocked ahead</div>` : "");
 
     // the last few events
-    const past = run.events.filter(e => e.t <= t).slice(-4);
+    const past = run.events.filter(e => e.t <= t).slice(EMBED ? -3 : -4);
     this.eventsEl.innerHTML = past.map(e => `<div class="${e.cls}"><span class="t">${e.t.toFixed(2)} s</span> ${e.text}</div>`).join("");
   }
 }
@@ -475,7 +560,7 @@ function followStatus(run, f, me, lidar) {
     const g = (c.x - me.x) * dir - L;
     if (g <= -1) continue;
     if (g < gap) { gap = g; what = `car ${c.id}`; }
-    if ((c.crashed || c.v < 0.5) && g < danger) { danger = g; dwhat = c.crashed ? `crashed car ${c.id}` : `stopped car ${c.id}`; }
+    if ((c.crashed || c.v < 0.5) && g < danger) { danger = g; dwhat = c.crashed ? `crashed car ${c.id}` : c.broken_down ? `broken-down car ${c.id}` : `stopped car ${c.id}`; }
   }
   const braking = me.cmd < -1.5 && me.v > 0.1;
   const m = x => `${Math.max(0, Math.round(x))} m`;
@@ -534,6 +619,39 @@ function cubeMesh() {
   }
   return [P, N, I];
 }
+/* A unit box whose top face is set in by f at the front (+x), r at the rear and s at each side. */
+function taperMesh(f, r, s) {
+  const b = [[-0.5, -0.5, -0.5], [0.5, -0.5, -0.5], [0.5, -0.5, 0.5], [-0.5, -0.5, 0.5]];
+  const t = [[-0.5 + r, 0.5, -0.5 + s], [0.5 - f, 0.5, -0.5 + s], [0.5 - f, 0.5, 0.5 - s], [-0.5 + r, 0.5, 0.5 - s]];
+  const P = [], N = [], I = [];
+  for (const q of [[b[0], b[1], b[2], b[3]], [t[0], t[1], t[2], t[3]], [b[0], b[1], t[1], t[0]], [b[1], b[2], t[2], t[1]], [b[2], b[3], t[3], t[2]], [b[3], b[0], t[0], t[3]]]) {
+    let n = norm(cross([q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]], [q[3][0] - q[0][0], q[3][1] - q[0][1], q[3][2] - q[0][2]]));
+    const c = [0, 1, 2].map(k => (q[0][k] + q[1][k] + q[2][k] + q[3][k]) / 4);
+    const flip = dot(n, c) < 0, v = flip ? [q[0], q[3], q[2], q[1]] : q;
+    if (flip) n = n.map(x => -x);
+    const base = P.length / 3;
+    for (const p of v) { P.push(...p); N.push(...n); }
+    I.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+  return [P, N, I];
+}
+/* A wheel: a cylinder of diameter 1 and width 1, its axle along z. */
+function cylMesh(k) {
+  const P = [], N = [], I = [];
+  for (let i = 0; i < k; i++) {
+    const a0 = i / k * Math.PI * 2, a1 = (i + 1) / k * Math.PI * 2, c0 = Math.cos(a0) / 2, s0 = Math.sin(a0) / 2, c1 = Math.cos(a1) / 2, s1 = Math.sin(a1) / 2;
+    let base = P.length / 3;                                  // tread
+    P.push(c0, s0, 0.5, c0, s0, -0.5, c1, s1, -0.5, c1, s1, 0.5);
+    N.push(c0 * 2, s0 * 2, 0, c0 * 2, s0 * 2, 0, c1 * 2, s1 * 2, 0, c1 * 2, s1 * 2, 0);
+    I.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    for (const z of [0.5, -0.5]) {                            // the two faces
+      base = P.length / 3;
+      P.push(0, 0, z, c0, s0, z, c1, s1, z); N.push(0, 0, z * 2, 0, 0, z * 2, 0, 0, z * 2);
+      if (z > 0) I.push(base, base + 1, base + 2); else I.push(base, base + 2, base + 1);
+    }
+  }
+  return [P, N, I];
+}
 function discMesh(k) {        // flat disc of radius 1 in the ground plane, facing up
   const P = [0, 0, 0], N = [0, 1, 0], I = [];
   for (let i = 0; i < k; i++) { const a = i / k * Math.PI * 2; P.push(Math.cos(a), 0, -Math.sin(a)); N.push(0, 1, 0); }
@@ -543,6 +661,8 @@ function discMesh(k) {        // flat disc of radius 1 in the ground plane, faci
 
 /* ---------- state and playback ---------- */
 const q = new URLSearchParams(location.search);
+const EMBED = q.get("embed") === "1";
+if (EMBED) document.body.classList.add("embed");
 let views = [], runs = [], t = 0, playing = false, speed = 1, lastWall = null;
 let cam = ["chase", "driver", "drone"].includes(q.get("cam")) ? q.get("cam") : "chase", followId = null;
 
@@ -567,7 +687,24 @@ function setRuns(list) {
   sizeViews(); setCam(cam);
   t = +(q.get("t") || 0); draw();
 }
+
+/* film pages drive the page from outside: time, and optionally camera and car */
+window.relaySeek = (time, o = {}) => {
+  if (!runs.length) return false;
+  if (o.cam && o.cam !== cam) setCam(o.cam);
+  if (o.car && o.car !== followId) { followId = o.car; $("car").value = o.car; }
+  if (o.fog !== undefined) $("fog").checked = o.fog;
+  t = Math.max(0, Math.min(time, Math.max(...runs.map(r => r.duration))));
+  draw();
+  return true;
+};
 function sizeViews() {
+  if (EMBED) {
+    const cols = Math.max(1, getComputedStyle($("views")).gridTemplateColumns.split(" ").length);
+    const rows = Math.ceil(views.length / cols);
+    for (const v of views) v.el.style.height = Math.floor((window.innerHeight - 8 * (rows - 1)) / rows) + "px";
+    return;
+  }
   for (const v of views) v.el.style.height = Math.round(Math.min(window.innerHeight * 0.66, v.el.clientWidth * 0.64)) + "px";
 }
 function draw() {

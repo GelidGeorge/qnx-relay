@@ -21,8 +21,8 @@ AR      = ntoaarch64-ar
 $(OUT)/carlink: src/carlink.c $(HDRS) | $(OUT)
 	$(CC) $(CFLAGS) -o $@ $< -lsocket
 
-$(OUT)/relayd: src/relayd.c $(HDRS) | $(OUT)
-	$(CC) $(CFLAGS) -o $@ $< -lm -lcrypto
+$(OUT)/relayd: src/relayd.c src/relay_cert.c $(HDRS) | $(OUT)
+	$(CC) $(CFLAGS) -o $@ src/relayd.c src/relay_cert.c -lm -lcrypto
 
 $(OUT)/driver: src/driver.c src/chainbreak.c src/manoeuvre.c src/decide.c $(HDRS) $(OUT)/librelay.a | $(OUT)
 	$(CC) $(CFLAGS) -o $@ src/driver.c src/chainbreak.c src/manoeuvre.c src/decide.c $(OUT)/librelay.a -lm
@@ -34,8 +34,8 @@ $(OUT)/advisor: src/advisor.c $(HDRS) | $(OUT)
 $(OUT)/relay_selftest: src/relay_selftest.c $(HDRS) $(OUT)/librelay.a | $(OUT)
 	$(CC) $(CFLAGS) -o $@ $< $(OUT)/librelay.a
 
-$(OUT)/relay_spoof: src/relay_spoof.c $(HDRS) $(OUT)/librelay.a | $(OUT)
-	$(CC) $(CFLAGS) -o $@ $< $(OUT)/librelay.a -lm
+$(OUT)/relay_spoof: src/relay_spoof.c src/relay_cert.c $(HDRS) $(OUT)/librelay.a | $(OUT)
+	$(CC) $(CFLAGS) -o $@ src/relay_spoof.c src/relay_cert.c $(OUT)/librelay.a -lm -lcrypto
 
 $(OUT)/relay_conformance: src/relay_conformance.c $(HDRS) $(OUT)/librelay.a | $(OUT)
 	$(CC) $(CFLAGS) -o $@ $< $(OUT)/librelay.a -lcrypto

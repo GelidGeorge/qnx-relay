@@ -3,12 +3,17 @@
   run_summary.py runs/LABEL NAME      -> one TSV line
   run_summary.py --table results.tsv  -> Markdown table (median over seeds)
 """
-import glob, json, os, re, statistics, sys
+import glob
+import json
+import os
+import re
+import statistics
+import sys
 
 
 def row(folder, name):
     s = json.load(open(os.path.join(folder, "summary.json")))
-    frames = [json.loads(l) for l in open(os.path.join(folder, "world.jsonl"))][1:]
+    frames = [json.loads(line) for line in open(os.path.join(folder, "world.jsonl"))][1:]
     hard, stopped = set(), set()
     for f in frames:
         for c in f["cars"]:
@@ -17,7 +22,10 @@ def row(folder, name):
             if c["v"] < 1.0 and not c["crashed"]:
                 stopped.add(c["id"])
     logs = "".join(open(p).read() for p in glob.glob(os.path.join(folder, "car*.log")))
-    num = lambda pat: [int(x) for x in re.findall(pat, logs)]
+
+    def num(pat):
+        return [int(x) for x in re.findall(pat, logs)]
+
     send = num(r"safety send worst (\d+) us")
     late = sum(v["late_ticks"] for v in s["control"].values())
     ticks = sum(v["ticks"] for v in s["control"].values())
@@ -32,18 +40,22 @@ def row(folder, name):
 
 
 def table(path):
-    rows = [l.rstrip("\n").split("\t") for l in open(path) if l.strip()]
+    rows = [line.rstrip("\n").split("\t") for line in open(path) if line.strip()]
     order, by = [], {}
     for r in rows:
         if r[0] not in by:
-            order.append(r[0]); by[r[0]] = []
+            order.append(r[0])
+            by[r[0]] = []
         by[r[0]].append(r)
     out = ["| Experiment | Runs | Cars crashed, each run (8 cars unless the scenario says otherwise) | Cars braking hard | "
            "Safety send worst (µs, app → radio) | Control deadlines missed | Forged, tampered or replayed messages dropped | relayd restarts | Took the shoulder | Cars that stopped | Cars that caught a lie | Cars hitting a pothole over 40 km/h |",
            "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for n in order:
         rs = by[n]
-        med = lambda i: statistics.median(float(r[i]) for r in rs if r[i] != "")
+
+        def med(i, rs=rs):
+            return statistics.median(float(r[i]) for r in rs if r[i] != "")
+
         safe = [r[4] for r in rs if r[4]]
         out.append(f"| {n} | {len(rs)} | {', '.join(r[2] for r in rs)} | {', '.join(r[3] for r in rs)} | "
                    f"{max(int(x) for x in safe) if safe else '-'} | {med(5):.1f}% | "

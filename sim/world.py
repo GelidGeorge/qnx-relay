@@ -18,7 +18,17 @@ Usage:
     sim/world.py sim/scenarios/fog_pileup.json [--out runs/NAME] [--seed N]
 Writes world.jsonl (20 frames a second, for replay) and summary.json to the out folder.
 """
-import argparse, heapq, json, math, os, random, select, socket, struct, sys, time
+import argparse
+import heapq
+import json
+import math
+import os
+import random
+import select
+import socket
+import struct
+import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import wire  # noqa: E402
@@ -51,7 +61,8 @@ class Body:
 
 
 def overlap(a, b):
-    ax0, ax1, ay0, ay1 = a.box(); bx0, bx1, by0, by1 = b.box()
+    ax0, ax1, ay0, ay1 = a.box()
+    bx0, bx1, by0, by1 = b.box()
     return ax0 < bx1 and bx0 < ax1 and ay0 < by1 and by0 < ay1
 
 
@@ -107,6 +118,8 @@ class World:
             b = Body("car", c["id"], c["x"], self.lanes[c.get("lane", 0)], CAR_L, CAR_W, c.get("v", 0.0),
                      -1 if c.get("westbound") else 1)
             b.lane = b.target_lane = c.get("lane", 0)
+            if c.get("broken_down"):                   # stands in its lane; its computer and radio still work
+                b.v, b.broken_down = 0.0, True
             if c.get("crashed"):                       # already wrecked when the run starts
                 b.crashed, b.v, b.pre_crashed = True, 0.0, True
             self.cars[c["id"]] = b
@@ -133,6 +146,9 @@ class World:
                 v = max(0.0, c.v - WRECK_DECEL * dt)
                 c.x += c.dir * (c.v + v) / 2 * dt
                 c.v = v
+                continue
+            if getattr(c, "broken_down", False):
+                c.a = c.v = 0.0
                 continue
             cmd = max(-MAX_BRAKE, min(MAX_ACCEL, c.cmd))
             c.a += (cmd - c.a) * min(1.0, dt / BRAKE_LAG)
@@ -276,6 +292,7 @@ class World:
         return {"t": round(self.t, 3),
                 "cars": [{"id": c.id, "x": round(c.x, 2), "y": round(c.y, 2), "v": round(c.v, 2),
                           "a": round(c.a, 2), "cmd": round(c.cmd, 2), "crashed": c.crashed,
+                          "broken_down": getattr(c, "broken_down", False),
                           "hazard": bool(c.flags & wire.CONTROL_HAZARD_LIGHTS), "dir": c.dir,
                           "swerve": bool(c.flags & wire.CONTROL_SWERVE),
                           "caution": bool(c.flags & wire.CONTROL_CAUTION),
@@ -366,7 +383,8 @@ def main():
             t_ns = int(w.t * 1e9)
             for cid, c in w.cars.items():
                 ranges = w.lidar(c) if scan else []
-                flags = (wire.SENSE_CRASHED if c.crashed else 0) | (wire.SENSE_WESTBOUND if c.dir < 0 else 0) | \
+                flags = (wire.SENSE_CRASHED if c.crashed else 0) | \
+                    (wire.SENSE_BROKEN_DOWN if getattr(c, 'broken_down', False) else 0) | (wire.SENSE_WESTBOUND if c.dir < 0 else 0) | \
                     (wire.SENSE_JOLT if getattr(c, "jolt_tick", -1) == w.tick else 0)
                 body = wire.sense_body(c.v, c.a, c.lane, flags,
                                        int(w.lidar_range * 100), ranges)

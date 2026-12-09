@@ -128,12 +128,12 @@ Our results (3,000 wakeups, SCHED_FIFO 50):
 | hvf, fixes 1–3 only | ~1 ms | 6 ms | ~1 ms |
 | **hvf, all four fixes** | 0.3–0.96 ms (QNX 1 ms tick phase) | 0.4–1.1 ms | **~0.1 ms** |
 
-And the fleet round trip (`spike/`: simulator on the Mac → car → simulator, 100 Hz, 10 s):
+And the fleet round trip (`fleet-timing/`: simulator on the Mac → car → simulator, 100 Hz, 10 s):
 
 ```bash
-./env/qnx-env.sh run 'source ~/qnx800/qnxsdp-env.sh && make -C ~/qnxprojects/relay/spike'
-for i in $(seq 1 8); do ./fleet/fleet.sh cp $i spike/build/ping_car /tmp/ping_car; done
-python3 spike/fleet_timing.py 8 10 100 &
+./env/qnx-env.sh run 'source ~/qnx800/qnxsdp-env.sh && make -C ~/qnxprojects/relay/fleet-timing'
+for i in $(seq 1 8); do ./fleet/fleet.sh cp $i fleet-timing/build/ping_car /tmp/ping_car; done
+python3 fleet-timing/fleet_timing.py 8 10 100 &
 for i in $(seq 1 8); do ./fleet/fleet.sh ssh $i "/tmp/ping_car $i" & done; wait
 ```
 

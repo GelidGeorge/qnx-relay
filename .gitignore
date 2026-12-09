@@ -6,12 +6,19 @@ sim/__pycache__/
 runs/
 # never commit keys or licenses
 *.pem
+*.key
 id_ed25519*
 .qnx/
-spike/build/
+fleet-timing/build/
 codelab/jitter
 codelab/safety-bus/busd
 codelab/safety-bus/bus_send
 codelab/safety-bus/noisy
 codelab/safety-bus/guard
 codelab/relay-app/ask
+viz/video/.build/
+# narration recordings and trial takes stay local; the scripts and cut points are kept
+viz/video/voice/*.mp3
+viz/video/voice/*/
+video/*.mp4
+viz/video/*.timeline.json

@@ -67,6 +67,15 @@ run tamper-hop-tags        "$FOG" human+relay   RELAY_OPTS="$K"    TAMPER_CAR=8 
 echo "== security: lead car hacked WITH the key, lying about a stopped object on a clear road"
 run lie-believed           "$CLEAR" human+relay RELAY_OPTS="$K" LIE_CAR=1 LIE_S=3 DRIVER_OPTS=-S
 run lie-sense-check        "$CLEAR" human+relay RELAY_OPTS="$K" LIE_CAR=1 LIE_S=3
+echo "== security, per-vehicle certificates (relayd -c): forgery with a guessed tag, with a self-made certificate,"
+echo "   under another car's id, tampering, an insider's lie, and the same insider after revocation"
+C="-c /tmp/relay/certs"
+run cert-forge-guess       "$CLEAR" human+relay RELAY_OPTS="$C" ATTACK_CAR=8 ATTACK_S=4
+run cert-forge-rogue       "$CLEAR" human+relay RELAY_OPTS="$C" ATTACK_CAR=8 ATTACK_S=4 ATTACK_OPTS="-c /tmp/relay/rogue"
+run cert-forge-stolen-id   "$CLEAR" human+relay RELAY_OPTS="$C" ATTACK_CAR=8 ATTACK_S=4 ATTACK_OPTS="-c /tmp/relay/certs"
+run cert-tamper            "$FOG"   human+relay RELAY_OPTS="$C" TAMPER_CAR=8 TAMPER_S=2
+run cert-lie               "$CLEAR" human+relay RELAY_OPTS="$C" LIE_CAR=1 LIE_S=3
+run cert-lie-revoked       "$CLEAR" human+relay RELAY_OPTS="$C" LIE_CAR=1 LIE_S=3 REVOKED=1001
 echo "== radio jammed for the whole run (share of messages lost)"
 run jam-50                 "$FOG" human+relay   RELAY_OPTS="$K" SIM_OPTS="--jam 0.5,0,15"
 run jam-90                 "$FOG" human+relay   RELAY_OPTS="$K" SIM_OPTS="--jam 0.9,0,15"

@@ -1,6 +1,9 @@
-# Day 2 go/no-go: QNX 8.0 aarch64 on macOS (2026-11-29)
+# QNX 8.0 aarch64 under Apple's Hypervisor: what had to be patched, and the timing (2026-11-29)
 
-**Result: GO.** QNX 8.0 boots under Apple's Hypervisor (hvf) on the Mac using a locally patched QEMU. A 1 kHz loop runs with about 100 µs of period jitter, and kernel tracing works.
+**Result:** QNX 8.0 boots under Apple's Hypervisor (hvf) on the Mac using a locally patched QEMU. A 1 kHz loop runs with about 100 µs of period jitter, and kernel tracing works.
+
+Paths that start with `vm/` are in the working folder beside this repository (the QEMU
+build, the disk image and the SSH key); they are not part of the repository.
 
 Host: Apple Silicon Mac, macOS 27. Build: QNX SDP 8.0 in the `qnx-build` amd64 container (Rosetta).
 
@@ -34,7 +37,7 @@ hvf configurations that fail without the patch:
 - GICv2: `HVF does not support GICv2 emulation`.
 - `virt-8.2` (GICv2): `Assertion failed: (isv)`.
 
-## Timing (`vm/hello/jitter.c`)
+## Timing (`codelab/jitter.c`)
 
 The test runs at SCHED_FIFO priority 50 with absolute `clock_nanosleep`, 3,000 wakeups per run. *Late* is measured from the requested absolute time. *Period jitter* is the largest change in lateness between consecutive wakeups. Host load average was 4–7.
 
@@ -51,5 +54,5 @@ The steady 0.3–1 ms of lateness comes from QNX's 1 ms clock tick. Absolute tim
 ## Remaining risk
 
 There are occasional spikes of 10–25 ms, mostly in longer idle periods (10 ms loop), about 0.3–1% of wakeups. They're probably the host: macOS scheduling while other work runs. Raising the vCPU threads' QoS to user-interactive didn't clearly help, so that change was dropped. Mitigations:
-- For recording the demo, keep the Mac otherwise idle.
+- For recorded runs, keep the Mac otherwise idle.
 - Let the analyzer label a miss with no guest-side cause in the trace as "host/hypervisor interference" rather than blaming a task.

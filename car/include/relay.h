@@ -69,9 +69,19 @@ struct __attribute__((packed)) relay_env {
                                      frame: the fields each car fills in on the way (sender,
                                      gaps, speed, chain, hops, age) cannot be changed either */
 #define RELAY_TAG_LEN     8
+#define RELAY_ENV_CERT    0x04u   /* per-vehicle certificates (relayd -c): in place of the 8-byte
+                                     tags, the originator's ECDSA P-256 signature and its
+                                     certificate follow the payload, then the transmitting
+                                     car's signature over the whole frame (relay_cert.h) */
+#define RELAY_ENV_HOPCERT 0x08u   /* a relayed copy: the transmitting car is not the originator,
+                                     so its own certificate follows its signature */
+#define RELAY_SIG_LEN     64      /* ECDSA P-256 signature, r || s */
+#define RELAY_PUB_LEN     33      /* P-256 public key, compressed point */
+#define RELAY_CERT_LEN    (8 + RELAY_PUB_LEN + RELAY_SIG_LEN)
+#define RELAY_TRAILER_MAX (2 * (RELAY_SIG_LEN + RELAY_CERT_LEN))   /* the most that follows a payload */
 
 #define RELAY_FRAME_MAX   1024
-#define RELAY_MAX_PAYLOAD (RELAY_FRAME_MAX - (int)sizeof(struct relay_env) - 2 * RELAY_TAG_LEN)
+#define RELAY_MAX_PAYLOAD (RELAY_FRAME_MAX - (int)sizeof(struct relay_env) - RELAY_TRAILER_MAX)
 #define RELAY_HOP_LIMIT_MAX 16       /* no message may ask to be relayed further */
 #define RELAY_GAP_NONE    (-1)
 #define RELAY_CHAIN_NONE  0xFFFFu
@@ -108,17 +118,28 @@ struct __attribute__((packed)) relay_in {
 /* payload of RELAY_T_BEACON: the cars this car knows to be ahead of it, nearest first */
 #define RELAY_AHEAD_MAX 16
 struct __attribute__((packed)) relay_ahead { uint32_t id; uint32_t dist_dm; };
+/* Relay is a message layer, not a perception system: it does not care which sensors a car
+ * has. A car says what it has and how far it can see right now, and each warning says what
+ * kind of evidence is behind it, so cars from different makers, with lidar, radar, cameras
+ * or none of them, can weigh each other's messages. */
+#define RELAY_HAS_LIDAR   0x01u
+#define RELAY_HAS_RADAR   0x02u
+#define RELAY_HAS_CAMERA  0x04u
 struct __attribute__((packed)) relay_beacon {
     uint8_t n;
-    uint8_t reserved[3];
+    uint8_t sensors;          /* RELAY_HAS_*: the forward sensors this car has; 0 = not stated */
+    uint16_t sight_m;         /* how far those sensors see ahead right now (fog, rain, night
+                                 shorten it), metres; 0 = not stated */
     struct relay_ahead ahead[RELAY_AHEAD_MAX];
 };
 
 /* payload of RELAY_T_HAZARD */
 enum { HAZARD_STOPPED_OBJECT = 1, HAZARD_HARD_BRAKING = 2, HAZARD_COLLISION = 3,
-       HAZARD_POTHOLE = 4 };      /* felt by a wheel (lidar can't see it); severity CAUTION;
+       HAZARD_POTHOLE = 4,        /* felt by a wheel (lidar can't see it); severity CAUTION;
                                      gap_dm is how far BEHIND the origin's front bumper it is,
                                      lanes_blocked has the lane it is in (still drivable) */
+       HAZARD_BREAKDOWN = 5 };    /* the sender itself has broken down and stands in its lane;
+                                     severity DANGER, gap 0: the sender is the hazard */
 /* How serious, so receivers can decide how far to react (see the developer guide):
  *   CAUTION   traffic ahead braking hard; the road is still moving
  *   DANGER    something stopped in a lane
@@ -133,8 +154,18 @@ struct __attribute__((packed)) relay_hazard {
     uint8_t  lanes_blocked;   /* bit n: lane n blocked at the hazard (road lane numbers) */
     uint8_t  origin_lane;     /* lane the origin is in */
     uint8_t  origin_westbound;/* origin's direction of travel (compass) */
-    uint8_t  reserved;
+    uint8_t  source;          /* RELAY_SRC_*: what the origin knows this from */
 };
+/* The evidence behind a warning. Receivers decide what each is worth to them; Relay only
+ * carries it. (This demo's cars produce LIDAR, WHEEL and SELF. CAMERA, RADAR and DRIVER are
+ * defined so a maker's perception software can report through the same message.) */
+enum { RELAY_SRC_UNSTATED = 0,
+       RELAY_SRC_LIDAR = 1,     /* measured by lidar */
+       RELAY_SRC_RADAR = 2,     /* measured by radar */
+       RELAY_SRC_CAMERA = 3,    /* recognised in a camera image */
+       RELAY_SRC_WHEEL = 4,     /* felt by the wheels or suspension (a pothole) */
+       RELAY_SRC_SELF = 5,      /* the origin's own state: it has crashed or broken down */
+       RELAY_SRC_DRIVER = 6 };  /* a person in the car reported it */
 
 /* payload of RELAY_T_MANOEUVRE: asking nearby cars to help with a lane change.
  *
@@ -207,11 +238,14 @@ struct relay_stats {
     uint32_t denied;                             /* refused: app lacks the safety ability */
     uint32_t expired;                            /* relayed copies not sent: already too old */
     uint32_t tampered;                           /* dropped: changed on the way (hop tag wrong) */
+    uint32_t revoked;                            /* dropped: signed by a revoked certificate */
+    uint32_t id_clash;                           /* dropped: a Relay id in use by another certificate */
 };
 #define RELAY_MODE_NO_INHERIT  0x1u   /* -I: priority inheritance off (experiment) */
 #define RELAY_MODE_ONE_QUEUE   0x2u   /* -n: no urgency levels, one queue (experiment) */
 #define RELAY_MODE_SIGNED      0x4u   /* -k: messages signed and checked */
 #define RELAY_MODE_ORIGIN_ONLY 0x8u   /* -O: no hop tag, originator's tag only (experiment) */
+#define RELAY_MODE_CERTS      0x10u   /* -c: per-vehicle certificates and ECDSA signatures */
 #define RELAY_DCMD_SUBSCRIBE  __DIOT(_DCMD_MISC, 0x51, struct relay_sub)
 #define RELAY_DCMD_CLEAR_SUBS __DION(_DCMD_MISC, 0x52)
 #define RELAY_DCMD_STATS      __DIOF(_DCMD_MISC, 0x53, struct relay_stats)

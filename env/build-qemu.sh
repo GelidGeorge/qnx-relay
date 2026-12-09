@@ -3,7 +3,7 @@
 # Hypervisor.framework (hvf) on Apple Silicon. The result goes to vm/qemu-src/build/.
 #
 # Why: stock QEMU (Homebrew 11.1.3 and v11.2.0-rc2) can't run the QNX aarch64
-# QEMU image under hvf. See qemu-hvf-qnx.patch and docs/go-no-go.md. The patch:
+# QEMU image under hvf. See qemu-hvf-qnx.patch and docs/hvf-on-apple-silicon.md. The patch:
 #   1. advertises ID_AA64PFR0_EL1.GIC=1 with QEMU's userspace GICv3, which QNX
 #      startup-qemu-virt requires,
 #   2. emulates LDR/STR with pre/post-index writeback on MMIO (ISV=0 data aborts),

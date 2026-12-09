@@ -40,6 +40,7 @@ struct car_sense {
     float    accel;           /* m/s^2, measured */
     uint8_t  lane;            /* lane number across the road (the same for every car) */
     uint8_t  crashed;
+    uint8_t  broken_down;     /* 1 = this car has broken down and stands in its lane (it can still talk) */
     uint8_t  lanes;           /* lanes on this road section */
     uint8_t  westbound;       /* compass: 1 = driving towards -x, so left and right swap */
     uint16_t car_length_cm, car_width_cm;

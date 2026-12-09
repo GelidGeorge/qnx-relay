@@ -110,8 +110,8 @@ int main(int argc, char **argv) {
         if (ai && t >= next_ask) {                           /* the risk advisor, 10 times a second */
             float f[ADVISOR_NIN];
             decide_features(&d, s.speed, s.lidar_max_cm / 100.0f, f);
-            float sp = -1, r = advisor_ask(&adv, f, t, &sp);
-            if (r >= 0) decide_risk(&d, t, r, sp); else d.risk = NAN;   /* late or gone: rules alone */
+            float safe_v = -1, r = advisor_ask(&adv, f, t, &safe_v);
+            if (r >= 0) decide_risk(&d, t, r, safe_v); else d.risk = NAN;   /* late or gone: rules alone */
             next_ask = t + ADVISOR_PERIOD_S;
         }
         if (self_stop_t >= 0 && t >= self_stop_t) {          /* this car's own planned stop */
@@ -121,7 +121,7 @@ int main(int argc, char **argv) {
         struct car_control c = {
             .accel_cmd = driving_decide(&d, t, s.speed, s.crashed, s.lidar_max_cm / 100.0f),
             .target_lane = (int8_t)(d.escape ? d.shoulder : d.lane_target >= 0 ? d.lane_target : s.lane),
-            .flags = (uint8_t)((d.braking ? CAR_HAZARD_LIGHTS : 0) | (d.escape ? CAR_SWERVE : 0) |
+            .flags = (uint8_t)((d.braking || s.broken_down ? CAR_HAZARD_LIGHTS : 0) | (d.escape ? CAR_SWERVE : 0) |
                                (t < d.caution_until && !d.braking ? CAR_CAUTION : 0) |
                                (t < d.ai_speed_until && d.ai_speed < d.v0 - 0.5f && !d.braking ? CAR_ADVISOR : 0) |
                                ((t < d.req_gap_until || t < d.follow_until || t < d.req_stop_until) && !d.braking ? CAR_REQUEST : 0) | (driving_no_overtake(&d) ? CAR_NO_OVERTAKE : 0) |
@@ -163,6 +163,6 @@ int main(int argc, char **argv) {
     if (escaped_at) printf("driver: could not stop in time: steered onto the hard shoulder at t=%.2f s\n", escaped_at);
     printf("driver (%s%s): %u decisions, update-to-decision mean %.1f us, worst %.1f us, %s\n",
            model, use_relay ? " + chainbreak" : "", ticks, ticks ? sum_ns / 1e3 / ticks : 0.0, worst_ns / 1e3,
-           s.crashed ? "CRASHED" : "no crash");
+           s.crashed ? "CRASHED" : s.broken_down ? "broken down, not hit" : "no crash");
     return 0;
 }

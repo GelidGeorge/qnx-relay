@@ -1,0 +1,27 @@
+Relay is a message layer between cars. This video is about building on it: what a car maker's app can do, how cars negotiate and decide, where the neural network sits, and how to try it yourself.
+
+A car maker's app needs four calls. Open Relay, and subscribe to the message types it cares about. Send: here, a road grip report that two cars will pass on. And receive: every message arrives with where its sender is, ahead or behind, in metres.
+
+What an app can never do is send a safety message. Maker apps run as ordinary users, and the QNX kernel refuses them. Even burning the CPU and flooding the radio, this app delayed no warning.
+
+Cars also negotiate. Before overtaking, a car asks the oncoming lane. An oncoming car answers: I'm in that lane. The car behind answers that it will hold back. The rule throughout: a message can only make a car more careful, and silence is never permission.
+
+In fog, on the left, a driver trusts thirty-five metres of sight and pulls out into headlights. On the right, the oncoming cars answer, the driver waits ten seconds, and then passes. Four crashes become none.
+
+A car can also ask the cars behind it: keep your distance, stop, or follow me. One call sends the request down the queue. A second files every answer under the car that sent it. A third ends it.
+
+On the QNX cars, three cars accept, each with its distance and what it will do. Ask for something unsafe, and every car refuses, with the reason.
+
+A slow truck leads a convoy through fog, then stops at a level crossing. Without Relay, six cars crash. With it, every car has agreed to follow, to keep its distance, and to stop. Nobody crashes.
+
+Who decides those answers? Each car's decision layer, in two parts. Rules, from the car's own sensors, have the final say. Beside them, a small neural network scores the risk of a crash. It runs as its own QNX process. The driving program asks it by message passing, with a two millisecond kernel timeout. And it can only add caution, never remove it.
+
+In the code: find the advisor by name, set a kernel timeout, and send. While it answers, QNX runs it at the driver's priority. An answer that comes after the deadline is ignored.
+
+Measured under load: with priority inheritance, all ten thousand answers arrived in time. Without it, four in five came late, and the cars drove on their rules, with no crash. And honestly: the network alone does not prevent the pile-up. Relay does.
+
+Last: pairing. Cars that know the same code form a private convoy on the same radio. They exchange fresh keys, and from then on their messages are encrypted for the group alone. A stranger driving between them passes every message on, and can open none. Each member also gets a radar of the others, with no position ever sent.
+
+Here is the trailer's radar, a private order from the lead car, acknowledged by all three members, and the stranger's count: four hundred messages seen, none opened.
+
+Three codelabs take you through it: run a fleet of QNX computers on a Mac, build a safety service that a busy app cannot delay, and write a car-to-car app on Relay. Every output in them comes from a real run. It is all open source.

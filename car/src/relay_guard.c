@@ -22,8 +22,6 @@
 #include <time.h>
 #include <unistd.h>
 
-extern char **environ;
-
 #define QUICK_DEATH_MS  1000.0    /* died sooner than this after starting: back off */
 #define BACKOFF_MAX_MS  1000
 

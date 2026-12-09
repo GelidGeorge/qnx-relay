@@ -52,6 +52,13 @@
   .drop { border: 1px dashed var(--line); border-radius: 10px; padding: 18px; color: var(--muted); text-align: center; }
   .drop code { font-family: var(--mono); color: var(--text); }
   @media (max-width: 900px) { .bottom { grid-template-columns: 1fr; } }
+  /* ?embed=1: only the road views, for the film pages in viz/video (driven by relaySeek) */
+  body.embed header, body.embed .controls, body.embed .bottom, body.embed .legend, body.embed .drop { display: none !important; }
+  body.embed main { padding: 0; gap: 10px; }
+  body.embed .run-head { padding: 7px 14px; font-size: 17px; }
+  body.embed .run-head .file { display: none; }
+  body.embed .badge { font-size: 16px; }
+  body.embed { overflow: hidden; background: transparent; }
 </style>
 </head>
 <body>
@@ -319,6 +326,25 @@ function roundRect(g, x, y, w, h, r) {
   g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
   g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
 }
+
+/* the film pages drive an embedded copy frame by frame */
+if (new URLSearchParams(location.search).get("embed") === "1") document.body.classList.add("embed");
+function fitEmbed() {                       /* shrink the page until every run fits the frame */
+  if (!document.body.classList.contains("embed") || !runs.length) return;
+  const main = document.querySelector("main");
+  let z = 1;
+  for (let k = 0; k < 4; k++) { document.body.style.zoom = z; draw(); z = Math.min(1.4, z * innerHeight / (main.getBoundingClientRect().height || 1)); }
+  document.body.style.zoom = z; draw();
+}
+window.addEventListener("resize", fitEmbed);
+let fitted = false;
+window.relaySeek = time => {
+  if (!runs.length) return false;
+  if (!fitted) { fitted = true; fitEmbed(); }
+  t = Math.max(0, Math.min(time, Math.max(...runs.map(r => r.duration))));
+  draw();
+  return true;
+};
 
 /* ---------- playback ---------- */
 function tick(now) {

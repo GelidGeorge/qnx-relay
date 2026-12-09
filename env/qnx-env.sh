@@ -4,7 +4,8 @@
 #   ./env/qnx-env.sh shell   - open a shell in the container (creates it if needed)
 #   ./env/qnx-env.sh run CMD - run a command in the container
 #
-# All QNX work lives in one Mac folder, ~/Silouza-Ventures/qnx-hackathon (override with QNX_ROOT):
+# All QNX work lives in one folder on the host, the parent of this repository (override with
+# QNX_ROOT):
 #   $QNX_ROOT/qnx800  -> /home/dev/qnx800       SDP install
 #   $QNX_ROOT/.qnx    -> /home/dev/.qnx         QNX license + Software Center state
 #   $QNX_ROOT         -> /home/dev/qnxprojects  source, tools, installers
@@ -14,7 +15,7 @@ set -euo pipefail
 IMAGE=qnx800-lean
 NAME=qnx-build
 HERE="$(cd "$(dirname "$0")" && pwd)"
-QNX_ROOT="${QNX_ROOT:-$(cd "$HERE/../.." && pwd)}"   # the qnx-hackathon folder
+QNX_ROOT="${QNX_ROOT:-$(cd "$HERE/../.." && pwd)}"   # the folder that holds this repository
 
 mounts=(
   -v "$QNX_ROOT/qnx800:/home/dev/qnx800"

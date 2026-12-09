@@ -4,7 +4,7 @@
 # Prompts once for your myQNX credentials; the password is not echoed or saved.
 #
 # Optional: pass a license key from your QNX license email to add it directly:
-#   ./deadline-detective/env/install-sdp.sh XXXX-XXXX-XXXX-XXXX-XXXX
+#   ./env/install-sdp.sh LICENSE-KEY
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 "$HERE/qnx-env.sh" run true   # make sure the container exists and is running
@@ -29,7 +29,7 @@ docker exec -it -e QUSER="$QUSER" -e QPASS="$QPASS" -e QKEY="${1:-}" qnx-build b
   "$CLT" -listLicenseKeys
   if [ -z "$(ls -A ~/.qnx/license 2>/dev/null)" ]; then
     echo "!! No license key was stored. Re-run with the key from your QNX license email:"
-    echo "!!   ./deadline-detective/env/install-sdp.sh <license-key>   (run from ~/Silouza-Ventures/qnx-hackathon)"
+    echo "!!   ./env/install-sdp.sh <license-key>"
     exit 2
   fi
   # -mirrorBaseline only fetches the baseline catalog, not the target/host

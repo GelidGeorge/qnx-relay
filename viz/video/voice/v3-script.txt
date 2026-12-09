@@ -1,0 +1,31 @@
+This video shows how Relay runs on QNX, and then every demo, in three D and from above. All the terminal text you see is real output from the running cars.
+
+First, the build. The QNX toolchain lives in a Docker container. Q C C, the QNX compiler, builds the car software for sixty-four bit ARM. The result is a real QNX program.
+
+Here are the cars: eight QNX virtual machines, all running. On car one, Relay appears as a file, dev relay, because it is a QNX resource manager. Look at the process list. Relay's request thread runs at priority thirty, the driver's priority. That is priority inheritance, live on the car.
+
+And a live run: a vehicle has broken down in fog, and warns through Relay. Nobody crashes. The first car behind slows on that advice, then chooses the hard shoulder. Each car decides in about fifty microseconds.
+
+Now the demos. One: a fog pile-up behind a stalled truck with no radio. Without Relay, all eight cars crash. With it, one: the first car, which nobody could warn.
+
+Two: the same fog, but the broken-down vehicle runs Relay and says so by radio. Each car decides for itself to slow down. Eight crashes become none.
+
+Three: a crash site on a two-way road. Again, eight crashes become one.
+
+Four: a blocked lane. Cars ask before they merge. Two crashes become one.
+
+Five: overtaking in fog. On lidar alone, four of five crash. When the car asks the oncoming lane first, nobody does.
+
+Six: overtaking past a queue. Five of six crash without Relay, and none with it, because the car behind keeps room.
+
+Seven: a pothole hidden under water. Without Relay, six cars hit it at full speed. With it, only the first.
+
+Eight: a convoy in fog behind a slow truck. Six of seven crash without Relay. With follow me, keep distance and stop, nobody crashes.
+
+Nine: a busy car. An app hogs the CPU. With priority inheritance off, two cars crash. With QNX as designed, one.
+
+Ten: everything breaks. Relay is killed and crashed on every car during the run. The result is the same: one crash.
+
+Eleven: a private convoy. Four members find each other and share orders. The stranger between them sees four hundred messages, and opens none.
+
+It is all open source. Three codelabs in the repository show how to build each part.

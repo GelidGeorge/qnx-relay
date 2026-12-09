@@ -1,0 +1,347 @@
+<!doctype html>
+<!-- Film pages: the two project videos, rendered from code.
+     film.html?v=1   architecture and the communication layer
+     film.html?v=2   building on Relay: car makers, decisions, AI, private convoys, codelabs
+     Open through the web server (./demo.sh replay, or the relay-viz preview). Space plays,
+     arrows step scenes. tools/make_video.mjs renders each one to an mp4, frame by frame. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Relay · film</title>
+<style>
+  /* Colour code, the same in every scene:
+       blue   = QNX and Relay: the names, the active step, the line being explained
+       amber  = a measurement, or the part of real output to look at
+       red    = the bad outcome (a crash, a refusal, the run without Relay)
+       green  = the good outcome
+       grey   = context */
+  :root {
+    --bg: #0a0d12; --panel: #121821; --panel2: #18212d; --line: #263140; --text: #f2f5f9; --soft: #c6cfdb; --muted: #8a98ac; --faint: #56637a;
+    --red: #ff6b61; --amber: #ffb938; --green: #45dd8e; --blue: #62d2ff; --violet: #b9a2ff;
+    --font: "SF Pro Display", "Inter", ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; color: var(--text);
+           background: radial-gradient(1400px 700px at 50% -10%, #111a26 0%, var(--bg) 62%);
+           font-family: var(--font); transform-origin: 0 0; overflow: hidden; -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; }
+  #scene { position: absolute; left: 0; top: 0; width: 1920px; height: 930px; }
+  /* the spoken sentence */
+  #cap { position: absolute; left: 0; right: 0; bottom: 30px; height: 112px; display: flex; align-items: center; justify-content: center; }
+  #cap span.box { display: inline-block; max-width: 1560px; padding: 15px 34px 17px; border-radius: 18px; text-align: center; text-wrap: balance;
+         font: 500 32px/1.3 var(--font); letter-spacing: .003em; color: #e9eef5; background: rgba(18,24,33,.92); border: 1px solid var(--line);
+         box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+  #cap .b { color: var(--blue); font-weight: 600; } #cap .a { color: var(--amber); font-weight: 600; }
+  #cap .r { color: var(--red); font-weight: 600; } #cap .g { color: var(--green); font-weight: 600; }
+  /* header: the film, the section, the scene number */
+  #chip { position: absolute; left: 44px; right: 44px; top: 24px; height: 38px; display: flex; align-items: center; gap: 16px;
+          font: 600 19px var(--font); letter-spacing: .13em; text-transform: uppercase; color: var(--soft); }
+  #chip b { color: #06131b; background: var(--blue); padding: 7px 14px 6px; border-radius: 8px; font-weight: 800; letter-spacing: .1em; }
+  #chip i { font-style: normal; margin-left: auto; color: var(--faint); font: 600 18px var(--mono); letter-spacing: .04em; }
+  #bar { position: absolute; left: 0; bottom: 0; height: 5px; background: linear-gradient(90deg, #2b8fc0, var(--blue)); width: 0; }
+  .pad { position: absolute; left: 120px; right: 120px; top: 96px; bottom: 0; }
+  h1 { font: 800 80px/1.04 var(--font); margin: 0 0 28px; letter-spacing: -.022em; }
+  h2 { font: 800 52px/1.1 var(--font); margin: 0 0 26px; letter-spacing: -.015em; }
+  .kicker { font: 700 22px var(--font); letter-spacing: .17em; text-transform: uppercase; color: var(--blue); margin-bottom: 24px; display: flex; align-items: center; gap: 16px; }
+  .kicker::before { content: ""; width: 44px; height: 4px; border-radius: 2px; background: var(--blue); }
+  .lead { font: 400 37px/1.38 var(--font); color: var(--soft); max-width: 1420px; }
+  ul.pts { list-style: none; padding: 0; margin: 38px 0 0; font: 400 33px/1.34 var(--font); color: var(--soft); max-width: 1480px; }
+  ul.pts li { margin: 0 0 16px; padding: 16px 24px 17px 26px; border-left: 4px solid var(--blue); background: rgba(24,33,45,.72); border-radius: 0 14px 14px 0; }
+  ul.pts li b { color: #fff; font-weight: 700; } .dim { color: var(--muted); }
+  ul.pts li .dim { font-size: 27px; }
+  .r { color: var(--red); } .g { color: var(--green); } .a { color: var(--amber); } .b { color: var(--blue); } .v { color: var(--violet); }
+  [data-at] { opacity: 0; }
+  /* code */
+  .code { position: absolute; left: 60px; top: 132px; width: 1210px; bottom: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; box-shadow: 0 14px 40px rgba(0,0,0,.35); }
+  .file { font: 600 19px var(--mono); color: var(--muted); padding: 13px 22px 13px 86px; border-bottom: 1px solid var(--line); background: #0e141b; position: relative; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .file::before { content: ""; position: absolute; left: 22px; top: 50%; width: 11px; height: 11px; margin-top: -6px; border-radius: 50%; background: #3a4658; box-shadow: 18px 0 0 #3a4658, 36px 0 0 #3a4658; }
+  .code pre { margin: 0; padding: 14px 0; font: 21.5px/1.5 var(--mono); white-space: pre; }
+  .code .ln { display: block; padding: 0 22px 0 0; border-left: 5px solid transparent; color: #b7c2d0; }
+  .code .ln .n { display: inline-block; width: 64px; text-align: right; margin-right: 22px; color: #4a566b; }
+  .code .ln.on { background: rgba(98,210,255,.13); border-left-color: var(--blue); color: #fff; }
+  .code .ln.on .n { color: var(--blue); }
+  .code .c { color: #66768d; font-style: italic; } .code .k { color: #ff9d6c; } .code .s { color: #9be29b; } .code .f { color: #8fd3ff; }
+  /* the notes beside code and terminals: numbered, the current one lit */
+  .notes { position: absolute; left: 1300px; right: 60px; top: 132px; }
+  .notes h3 { font: 800 38px/1.14 var(--font); margin: 4px 0 26px; letter-spacing: -.012em; }
+  .notes .eyebrow { font: 700 18px var(--font); letter-spacing: .16em; text-transform: uppercase; color: var(--blue); margin: 6px 0 10px; }
+  .note { display: flex; gap: 16px; align-items: flex-start; font: 400 25.5px/1.4 var(--font); color: var(--muted); margin: 0 0 14px; padding: 16px 20px 17px 16px;
+          border-radius: 14px; border: 1px solid var(--line); border-left: 4px solid var(--line); background: rgba(18,24,33,.55); }
+  .note .num { flex: none; width: 34px; height: 34px; border-radius: 50%; font: 800 18px/34px var(--font); text-align: center; color: var(--muted); background: #222c3a; margin-top: 1px; }
+  .note b { color: var(--soft); font-weight: 700; }
+  .note.on { color: #eef2f7; background: var(--panel2); border-color: #2f4a5f; border-left-color: var(--blue); box-shadow: 0 8px 24px rgba(0,0,0,.3); }
+  .note.on .num { color: #06131b; background: var(--blue); }
+  .note.on b { color: var(--blue); }
+  /* terminal */
+  .term { position: absolute; left: 60px; top: 132px; right: 60px; bottom: 16px; background: #05070a; border: 1px solid var(--line); border-radius: 18px; overflow: hidden; box-shadow: 0 14px 40px rgba(0,0,0,.35); }
+  .term.half { right: 700px; }
+  .term pre { margin: 0; padding: 20px 26px; font: 22px/1.56 var(--mono); color: #aab6c6; white-space: pre-wrap; }
+  .term .cmd { color: #fff; font-weight: 700; } .term .cmd .ps { color: var(--blue); }
+  .term .hl { color: var(--amber); background: rgba(255,185,56,.15); box-shadow: inset 0 -2px 0 var(--amber); padding: 1px 6px 2px; border-radius: 5px; font-weight: 700; }
+  .term .ok { color: var(--green); font-weight: 700; } .term .bad { color: var(--red); font-weight: 700; } .term .dimt { color: #6d7b92; font-style: italic; }
+  /* replay */
+  .replay { position: absolute; left: 40px; right: 40px; top: 78px; bottom: 6px; display: grid; gap: 14px; }
+  .replay iframe { width: 100%; height: 100%; border: 0; border-radius: 14px; background: #000; }
+  .replay .cell { position: relative; min-height: 0; border: 1px solid var(--line); border-radius: 15px; overflow: hidden; }
+  .tag { position: absolute; left: 50%; transform: translateX(-50%); top: 22px; font: 800 30px var(--font); padding: 10px 22px; border-radius: 999px;
+         background: rgba(11,14,19,.86); border: 1px solid var(--line); white-space: nowrap; }
+  /* the reason for an outcome, over the seam between the 3D views and the top-down view */
+  .why { position: absolute; left: 62px; width: 860px; font: 500 24px/1.36 var(--font); padding: 12px 22px 14px; border-left: 4px solid var(--amber) !important;
+         border-radius: 14px; background: rgba(11,14,19,.93); border: 1px solid var(--line); box-shadow: 0 10px 34px rgba(0,0,0,.5); text-wrap: pretty; }
+  .why b { color: var(--amber); font-weight: 700; } .why .g { color: var(--green); font-weight: 700; } .why .r { color: var(--red); font-weight: 700; }
+  .why .ey { display: block; font: 700 15px var(--font); letter-spacing: .16em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+  /* tables */
+  table.res { border-collapse: separate; border-spacing: 0; width: 100%; font: 400 29px/1.3 var(--font); margin-top: 4px; }
+  table.res td, table.res th { padding: 14px 20px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+  table.res th { color: var(--muted); font-weight: 700; font-size: 20px; letter-spacing: .14em; text-transform: uppercase; padding-bottom: 12px; }
+  table.res td:first-child { color: var(--soft); }
+  table.res td.n { font: 700 28px var(--font); white-space: nowrap; color: var(--muted); }
+  table.res td.n .r, table.res td.n .g { display: inline-block; padding: 5px 16px 6px; border-radius: 10px; font-weight: 800; }
+  table.res td.n .r { background: rgba(255,107,97,.14); } table.res td.n .g { background: rgba(69,221,142,.14); }
+  .foot { font: 400 24px/1.4 var(--font); color: var(--muted); margin-top: 22px; padding-left: 18px; border-left: 3px solid var(--line); }
+  svg text { font-family: var(--font); }
+  svg .mono { font-family: var(--mono); }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="scene"></div>
+  <div id="chip"></div>
+  <div id="cap"></div>
+  <div id="bar"></div>
+</div>
+<script src="diagrams.js"></script>
+<script>
+const Q = new URLSearchParams(location.search);
+const V = Q.get("v") || "1";
+const $ = id => document.getElementById(id);
+const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const raf = () => new Promise(r => requestAnimationFrame(r));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function fit() {
+  const s = Math.min(innerWidth / 1920, innerHeight / 1080);
+  $("stage").style.transform = `scale(${s})`;
+}
+addEventListener("resize", fit); fit();
+
+/* ---------- scene kinds: each returns { update(p, tLocal) } after putting itself in `el` ---------- */
+function reveal(el, p, dur) {
+  for (const n of el.querySelectorAll("[data-at]")) {
+    const at = +n.dataset.at, until = n.dataset.until ? +n.dataset.until : 2;
+    const a = clamp((p - at) * dur / 0.45, 0, 1) * clamp((until - p) * dur / 0.35, 0, 1);
+    n.style.opacity = a;
+    if (!n.ownerSVGElement && n.tagName !== "svg") n.style.transform = `translateY(${(1 - a) * 14}px)`;
+  }
+  for (const n of el.querySelectorAll("[data-hl]")) {
+    const [a, b] = n.dataset.hl.split("-").map(Number);
+    n.classList.toggle("on", p >= a && p < b);
+  }
+}
+
+const KIND = {
+  card(el, sc) {
+    el.innerHTML = `<div class="pad" style="top:${sc.top || 150}px">
+      ${sc.kicker ? `<div class="kicker" data-at="0">${sc.kicker}</div>` : ""}
+      <h1 data-at="0.02" style="${sc.small ? "font-size:62px" : ""}">${sc.title}</h1>
+      ${sc.lead ? `<div class="lead" data-at="${sc.leadAt ?? 0.1}">${sc.lead}</div>` : ""}
+      ${sc.points ? `<ul class="pts">${sc.points.map((x, i) => `<li data-at="${x.at ?? (0.18 + i * 0.6 / sc.points.length)}">${x.t || x}</li>`).join("")}</ul>` : ""}
+      ${sc.html || ""}</div>`;
+    return { update: (p, t, dur) => reveal(el, p, dur) };
+  },
+  table(el, sc) {
+    el.innerHTML = `<div class="pad" style="top:110px"><h2 data-at="0">${sc.title}</h2>
+      <table class="res"><tr>${sc.head.map(h => `<th>${h}</th>`).join("")}</tr>
+      ${sc.rows.map((r, i) => `<tr data-at="${r.at ?? (0.06 + i * 0.8 / sc.rows.length)}">${r.c.map((c, k) => `<td class="${k ? "n" : ""}">${c}</td>`).join("")}</tr>`).join("")}
+      </table>${sc.foot ? `<p class="foot" data-at="0.9">${sc.foot}</p>` : ""}</div>`;
+    return { update: (p, t, dur) => reveal(el, p, dur) };
+  },
+  async code(el, sc) {
+    const src = (await (await fetch("../../" + sc.file)).text()).split("\n");
+    let i0 = src.findIndex(l => l.includes(sc.find));
+    if (i0 < 0) i0 = 0;
+    i0 += sc.offset || 0;
+    const keep = sc.skip ? new Set(sc.skip) : null;
+    const rows = [];
+    for (let i = i0; i < src.length && rows.length < sc.lines; i++) {
+      if (keep && keep.has(i - i0)) continue;
+      rows.push([i + 1, src[i]]);
+    }
+    const paint = l => {
+      let h = esc(l.length > (sc.wrap || 88) ? l.slice(0, (sc.wrap || 88) - 1) + "…" : l);
+      const m = h.match(/^(.*?)(\/\*.*|\/\/.*|^\s*\*.*)$/);
+      let code = m ? m[1] : h, com = m ? m[2] : "";
+      code = code.replace(/(&quot;|")(.*?)(&quot;|")/g, '<span class="s">"$2"</span>')
+                 .replace(/\b(static|const|struct|int|void|if|else|return|for|while|uint8_t|uint16_t|uint32_t|uint64_t|float|double|char|size_t|sizeof|case|break|continue|enum|typedef|unsigned)\b/g, '<span class="k">$1</span>')
+                 .replace(/\b([A-Za-z_][A-Za-z0-9_]*)(?=\()/g, '<span class="f">$1</span>');
+      return code + (com ? `<span class="c">${com}</span>` : "");
+    };
+    const hl = sc.hl || [];
+    el.innerHTML = `<div class="code"><div class="file">${sc.file}${sc.where ? " · " + sc.where : ""}</div><pre>${rows.map(([n, l]) =>
+      `<span class="ln" data-line="${esc(l)}"><span class="n">${n}</span>${paint(l) || " "}</span>`).join("")}</pre></div>
+      <div class="notes"><div class="eyebrow" data-at="0">In the code</div><h3 data-at="0">${sc.title}</h3>${hl.map((h, i) => `<div class="note" data-at="${Math.max(0, h.at - 0.02)}" data-k="${i}"><span class="num">${i + 1}</span><div>${h.note}</div></div>`).join("")}</div>`;
+    const lines = [...el.querySelectorAll(".ln")], notes = [...el.querySelectorAll(".note")];
+    el.querySelector("pre").style.fontSize = Math.min(21.5, 21.5 * 21 / rows.length).toFixed(1) + "px";
+    return { update(p, t, dur) {
+      reveal(el, p, dur);
+      let cur = -1;
+      hl.forEach((h, i) => { if (p >= h.at) cur = i; });
+      notes.forEach((n, i) => n.classList.toggle("on", i === cur));
+      const m = cur >= 0 ? [].concat(hl[cur].match) : [];
+      for (const l of lines) l.classList.toggle("on", m.some(x => l.dataset.line.includes(x)));
+    } };
+  },
+  term(el, sc) {
+    const paint = l => {
+      let h = esc(l);
+      if (l.startsWith("$ ")) return `<span class="cmd"><span class="ps">$</span>${h.slice(1)}</span>`;
+      if (l.startsWith("#")) return `<span class="dimt">${h}</span>`;
+      for (const x of sc.hl || []) h = h.split(esc(x)).join(`<span class="hl">${esc(x)}</span>`);
+      for (const x of sc.ok || []) h = h.split(esc(x)).join(`<span class="ok">${esc(x)}</span>`);
+      for (const x of sc.bad || []) h = h.split(esc(x)).join(`<span class="bad">${esc(x)}</span>`);
+      return h;
+    };
+    el.innerHTML = `<div class="term ${sc.notes ? "half" : ""}"><div class="file">${sc.title}</div><pre></pre></div>
+      ${sc.notes ? `<div class="notes" style="left:1250px"><div class="eyebrow" data-at="0">Real output</div><h3 data-at="0">${sc.head || ""}</h3>${sc.notes.map((n, i) => `<div class="note" data-at="${n.at}"><span class="num">${i + 1}</span><div>${n.t}</div></div>`).join("")}</div>` : ""}`;
+    const tnotes = [...el.querySelectorAll(".note")];
+    const pre = el.querySelector("pre"), html = sc.text.map(paint);
+    const wide = (sc.notes ? 1110 : 1750) / (Math.max(...sc.text.map(l => l.length)) * 0.602), tall = 640 / (sc.text.length * 1.52);
+    pre.style.fontSize = clamp(Math.min(wide, tall), 18, 32).toFixed(1) + "px";
+    const end = sc.revealBy ?? 0.7;
+    return { update(p, t, dur) {
+      reveal(el, p, dur);
+      let curNote = -1; (sc.notes || []).forEach((x, i) => { if (p >= x.at) curNote = i; });
+      tnotes.forEach((x, i) => x.classList.toggle("on", i === curNote));
+      const n = Math.max(1, Math.ceil(clamp(p / end, 0, 1) * html.length));
+      if (pre.dataset.n != n) { pre.innerHTML = html.slice(0, n).join("\n"); pre.dataset.n = n; }
+    } };
+  },
+  async replay(el, sc) {
+    const cols = sc.stack ? 1 : sc.runs.length;
+    const url = r => encodeURIComponent("sample/" + r.run + ".jsonl");
+    /* flat: the 2D top-down view of the same runs under the 3D views */
+    const flat = sc.flat ? `<div class="cell flat" style="grid-column:1/-1"><iframe src="../index.html?embed=1&a=${url(sc.runs[0])}&la=${encodeURIComponent(sc.runs[0].label)}${
+      sc.runs[1] ? `&b=${url(sc.runs[1])}&lb=${encodeURIComponent(sc.runs[1].label)}` : ""}"></iframe></div>` : "";
+    const rows = sc.flat ? `;grid-template-rows:1fr ${sc.flatH || (sc.runs.length > 1 ? 400 : 215)}px` : sc.stack ? `;grid-template-rows:repeat(${sc.runs.length},1fr)` : "";
+    el.innerHTML = `<div class="replay" style="grid-template-columns:repeat(${cols},1fr)${rows}">${sc.runs.map(r =>
+      `<div class="cell"><iframe src="../3d.html?embed=1&a=${url(r)}&la=${encodeURIComponent(r.label)}&car=${sc.car || ""}&cam=${sc.cam || "chase"}"></iframe></div>`).join("")}${flat}</div>
+      ${sc.tag ? `<div class="tag" data-at="${sc.tagAt ?? 0.05}">${sc.tag}</div>` : ""}
+      ${sc.why ? `<div class="why" data-at="${sc.whyAt ?? 0.5}" style="bottom:${sc.flat ? (sc.flatH || (sc.runs.length > 1 ? 400 : 215)) - 190 : 30}px"><span class="ey">${sc.whyHead || "Why"}</span>${sc.why}</div>` : ""}`;
+    const frames = [...el.querySelectorAll("iframe")];
+    await Promise.all(frames.map(f => new Promise(async res => {
+      for (let k = 0; k < 400; k++) {
+        try { if (f.contentWindow.relaySeek && f.contentWindow.relaySeek(sc.t0, {})) return res(); } catch (e) {}
+        await sleep(50);
+      }
+      res();
+    })));
+    return { update(p, t, dur) {
+      reveal(el, p, dur);
+      const sim = sc.t0 + (sc.t1 - sc.t0) * clamp((p - (sc.hold0 || 0)) / (1 - (sc.hold0 || 0) - (sc.hold1 || 0)), 0, 1);
+      let cam = sc.cam || "chase", car = sc.car;
+      for (const c of sc.cuts || []) if (p >= c.at) { cam = c.cam || cam; car = c.car || car; }
+      for (const f of frames) try { f.contentWindow.relaySeek(sim, { cam, car, fog: sc.fog !== false }); } catch (e) {}
+    } };
+  },
+  diagram(el, sc) {
+    const d = DIAGRAMS[sc.name](sc);
+    el.innerHTML = `<div style="position:absolute;left:0;top:70px;width:1920px;height:860px">${d.html}</div>`;
+    return { update(p, t, dur) { reveal(el, p, dur); if (d.update) d.update(el, p, t, dur); } };
+  },
+};
+
+/* ---------- the film ---------- */
+const film = { scenes: [], total: 0, cur: -1, live: null, t: 0 };
+window.film = film;
+
+async function load() {
+  await new Promise((res, rej) => { const s = document.createElement("script"); s.src = `v${V}.js`; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+  let timing = null;
+  try { timing = await (await fetch(`v${V}.timeline.json?` + Date.now())).json(); } catch (e) {}
+  let at = 0;
+  film.scenes = FILM.scenes.map((sc, i) => {
+    const say = sc.say || "";
+    const words = say.split(/\s+/).filter(Boolean).length;
+    const voice = timing && timing[i] ? timing[i].voice : words / 2.75;          /* estimate until audio exists */
+    const dur = timing && timing[i] ? timing[i].dur : Math.max(sc.min || 3, voice + (sc.pad ?? 0.7));
+    const o = { ...sc, i, start: at, dur, voice, leadIn: timing && timing[i] ? timing[i].lead || 0 : 0, ends: timing && timing[i] ? timing[i].ends : null };
+    at += dur;
+    return o;
+  });
+  film.total = at;
+  film.title = FILM.title;
+  document.title = FILM.title;
+  film.ready = true;
+}
+
+/* one seek at a time: mounting a scene waits for its replays to load */
+let seekQueue = Promise.resolve();
+film.seek = function (t) { return seekQueue = seekQueue.then(() => seekNow(t), () => seekNow(t)); };
+async function seekNow(t) {
+  t = clamp(t, 0, film.total - 0.001);
+  film.t = t;
+  let i = film.scenes.findIndex(s => t < s.start + s.dur);
+  if (i < 0) i = film.scenes.length - 1;
+  const sc = film.scenes[i];
+  if (i !== film.cur) {
+    film.cur = i;
+    const el = $("scene");
+    el.innerHTML = "";
+    film.live = await KIND[sc.kind](el, sc);
+    $("chip").innerHTML = `<b>${FILM.short}</b><span>${sc.chip || ""}</span><i>${String(i + 1).padStart(2, "0")} / ${String(film.scenes.length).padStart(2, "0")}</i>`;
+  }
+  if (i !== film.cur) return;
+  const tl = t - sc.start, p = tl / sc.dur;
+  film.live.update(p, tl, sc.dur);
+  /* caption: the sentence being spoken */
+  const parts = (sc.say || "").match(/[^.!?]+[.!?]+["”]?\s*|[^.!?]+$/g) || [];
+  const tot = parts.reduce((a, s) => a + s.length, 0) || 1;
+  let acc = 0, capt = parts[parts.length - 1] || "";
+  if (sc.ends && sc.ends.length === parts.length) { const k = sc.ends.findIndex(e => tl <= e); capt = parts[k < 0 ? parts.length - 1 : k]; }   /* measured in the recording */
+  else for (const s of parts) { acc += s.length; if ((tl - sc.leadIn) / Math.max(sc.voice, 0.1) <= acc / tot) { capt = s; break; } }
+  capt = capt.trim();
+  if ($("cap").dataset.s !== capt) { $("cap").dataset.s = capt; $("cap").innerHTML = capt ? `<span class="box">${tint(capt)}</span>` : ""; }
+  $("bar").style.width = (t / film.total * 100) + "%";
+  await raf(); await raf();
+}
+
+/* colour code for the spoken sentence: names blue, measurements amber, bad outcome red, good outcome green */
+const TINT = [
+  [/\b(QNX|Relay|ChainBreak|relayd|Carlink|priority inheritance|resource manager)\b/, "b"],
+  [/\b(?:[a-z]+[- ])?(?:\d[\d,.]*|[a-z]+) (?:milliseconds?|microseconds?|metres|kilometres an hour|percent)\b/i, "a"],
+  [/\b(?:nobody crashes|nobody does|no crash|none|in time)\b/i, "g"],
+  [/\b(?:pile-up|crash(?:es|ed)?)\b/i, "r"],
+];
+const TINT_RE = new RegExp(TINT.map(([r]) => "(" + r.source.replace(/\((?!\?)/g, "(?:") + ")").join("|"), "gi");
+function tint(s) {
+  let out = "", last = 0;
+  for (const m of s.matchAll(TINT_RE)) {
+    const k = m.slice(1).findIndex(x => x !== undefined);
+    out += esc(s.slice(last, m.index)) + `<span class="${TINT[k][1]}">${esc(m[0])}</span>`;
+    last = m.index + m[0].length;
+  }
+  return out + esc(s.slice(last));
+}
+
+/* interactive preview */
+let playing = false, last = null;
+async function loop(now) {
+  if (playing) { film.t += (now - (last ?? now)) / 1000; if (film.t >= film.total) { film.t = 0; playing = false; } await film.seek(film.t); }
+  last = now;
+  requestAnimationFrame(loop);
+}
+addEventListener("keydown", e => {
+  if (e.code === "Space") { e.preventDefault(); playing = !playing; }
+  const sc = film.scenes[Math.max(film.cur, 0)];
+  if (e.code === "ArrowRight") film.seek(sc.start + sc.dur + 0.01);
+  if (e.code === "ArrowLeft") film.seek(Math.max(0, (film.scenes[film.cur - 1] || sc).start));
+});
+load().then(async () => {
+  await film.seek(+(Q.get("t") || 0));
+  if (Q.get("play") === "1") playing = true;
+  if (Q.get("capture") !== "1") requestAnimationFrame(loop);
+});
+</script>
+</body>
+</html>

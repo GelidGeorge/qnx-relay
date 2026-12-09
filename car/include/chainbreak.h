@@ -36,6 +36,11 @@ struct chainbreak {
     double last_tx;                  /* sim time of the last hazard message sent */
     /* what happened, for the end-of-run report */
     uint32_t sent, heard, heard_unknown;
+#define CB_SOURCES 7
+#define CB_WITNESS_MAX 16
+    uint32_t by_source[CB_SOURCES];   /* warnings heard, by RELAY_SRC_* */
+    uint32_t witness[CB_WITNESS_MAX]; /* the different cars that reported a hazard */
+    unsigned nwitness;
     uint64_t send_worst_ns, first_send_ns;
     double first_hazard_t, first_t;
     unsigned first_hops, first_between;
@@ -43,6 +48,7 @@ struct chainbreak {
     uint64_t first_age_us;
     float first_rx_latency_us;
     struct relay_hazard first_hazard;  /* first warning this car sent */
+    uint8_t broken_down;              /* this car warned of its own breakdown */
     uint8_t lanes_seen;               /* lanes this car has seen blocked during its hazard */
     double first_caution_t;
     uint32_t cautioned;

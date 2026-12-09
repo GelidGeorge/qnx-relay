@@ -8,6 +8,9 @@
 #                          a scenario car's "driver_opts" are added, e.g. -P 25: overtakes)
 #              MAKER_OPTS  if set, also run Maker A's app with these options ("-" = defaults)
 #              ATTACK_S    if set, this car is hacked: relay_spoof forges warnings after ATTACK_S s
+#              ATTACK_OPTS extra relay_spoof options for that (e.g. -c /tmp/relay/rogue: forge with
+#                          a self-made certificate, against cars running relayd -c)
+#              REVOKED     certificate numbers every car stops trusting (relayd -c), e.g. 1008
 #              RECORD      if set, relay_spoof records a genuine signed warning to /tmp/relay/recorded.bin
 #              REPLAY_S    if set, relay_spoof replays that recording after REPLAY_S s
 #              TAMPER_S    if set, relay_spoof re-sends genuine messages with changed fields after TAMPER_S s
@@ -31,6 +34,7 @@ if [ -n "${TRACE_SECS:-}" ]; then
   rm -f /dev/shmem/relay.kev
   tracelogger -w -k 32 -b 1024 -s "$TRACE_SECS" -f /dev/shmem/relay.kev >/dev/null 2>&1 &
 fi
+[ -d certs ] && echo "${REVOKED:-}" | tr ', ' '\n\n' > certs/revoked     # the revocation list for this run
 ./carlink -i "$ID" -s "$SIM" &
 waitfor /dev/vehicle/control 5 >/dev/null || { echo "carlink did not start"; exit 1; }
 # the risk advisor (decide.h): its own process at a low priority; the driver uses it with -A
@@ -53,7 +57,7 @@ case "$MODEL" in
       # it lacks the QNX ability "relay/safety", so it can never send a safety message
       on -u qnxuser ./maker_a $MAKER_OPTS &
     fi
-    [ -n "${ATTACK_S:-}" ] && ./relay_spoof "$ATTACK_S" &
+    [ -n "${ATTACK_S:-}" ] && ./relay_spoof ${ATTACK_OPTS:-} "$ATTACK_S" &
     [ -n "${RECORD:-}" ] && ./relay_spoof -w /tmp/relay/recorded.bin &
     [ -n "${REPLAY_S:-}" ] && ./relay_spoof -p /tmp/relay/recorded.bin "$REPLAY_S" &
     [ -n "${TAMPER_S:-}" ] && ./relay_spoof -t "$TAMPER_S" &
@@ -63,9 +67,10 @@ case "$MODEL" in
     [ -n "${APP:-}" ] && (eval "$APP") &
     [ -n "${KILL_RELAYD_S:-}" ] && (sleep "$KILL_RELAYD_S"; slay -s KILL -f relayd) &
     ./driver -m "${MODEL%+relay}" -r ${DRIVER_OPTS:-}
-    sleep 1; slay -f maker_a >/dev/null 2>&1; slay -f convoy >/dev/null 2>&1; slay -f advisor >/dev/null 2>&1 ;;
+    sleep 1; slay -f maker_a >/dev/null 2>&1; slay -f convoy >/dev/null 2>&1 ;;
   *)
     ./driver -m "$MODEL" ${DRIVER_OPTS:-}
-    slay -f advisor >/dev/null 2>&1 ;;
+    ;;
 esac
+slay -f advisor >/dev/null 2>&1      # in every mode: a helper left running would keep this script waiting
 wait

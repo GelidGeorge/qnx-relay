@@ -4,7 +4,9 @@
 
 Usage: python3 busd_priorities.py trace.txt [PROCESS_NAME]
 """
-import collections, re, sys
+import collections
+import re
+import sys
 
 path = sys.argv[1]
 name = sys.argv[2] if len(sys.argv) > 2 else "busd"
@@ -13,7 +15,7 @@ lines = open(path, errors="replace").read().splitlines()
 pids = set()                                  # processes with that name (from the trace header)
 for i, line in enumerate(lines):
     if "PROCCREATE_NAME" in line:
-        kv = dict(m.groups() for m in (re.match(r"\s+(\w+):(.*)", l) for l in lines[i + 1:i + 6]) if m)
+        kv = dict(m.groups() for m in (re.match(r"\s+(\w+):(.*)", ln) for ln in lines[i + 1:i + 6]) if m)
         if kv.get("name", "").strip().split("/")[-1] == name:
             pids.add(kv.get("pid", "").strip())
 

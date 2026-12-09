@@ -2,10 +2,10 @@
 # Install extra QNX packages into the existing ~/qnx800 SDP install.
 # Prompts once for your myQNX credentials; the password is not echoed or saved.
 #
-# With no arguments it installs what the aarch64 QEMU go/no-go image needs:
+# With no arguments it installs what the aarch64 QEMU image needs:
 #   startup-qemu-virt, virtio block and network drivers.
 # Or pass package ids yourself:
-#   ./deadline-detective/env/install-pkgs.sh com.qnx.qnx800.target.foo,com.qnx.qnx800.target.bar
+#   ./env/install-pkgs.sh com.qnx.qnx800.target.foo,com.qnx.qnx800.target.bar
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 "$HERE/qnx-env.sh" run true   # make sure the container exists and is running

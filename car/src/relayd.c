@@ -21,6 +21,11 @@
  *               so the fields it fills in on the way (its id, lidar gaps, speed, the
  *               distance along the chain) cannot be changed by anyone without the key.
  *               (Production would use per-vehicle certificates, IEEE 1609.2.)
+ *   -c CERTDIR  per-vehicle certificates in place of the shared key (relay_cert.h): every
+ *               message carries its originator's ECDSA P-256 signature and certificate, and
+ *               the transmitting car's signature over the whole frame. Messages from an
+ *               unknown authority, a revoked certificate, or with a Relay id that another
+ *               certificate is using are dropped. No secret is shared between cars.
  *   -O          EXPERIMENT: originator's tag only, no hop tag (how Relay signed before).
  *
  * Who may send what (checked on every write to /dev/relay):
@@ -59,6 +64,8 @@ struct r_ocb;
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
 
+#include "relay_cert.h"
+
 /* ---------- tunables ---------- */
 #define BEACON_EVERY_TICKS  10         /* 100 Hz updates -> beacon at 10 Hz */
 #define NEIGH_FRESH_NS      300000000ull
@@ -96,7 +103,7 @@ static int verbose;
 /* this car */
 static uint32_t my_id;
 static uint32_t msg_ctr;
-static float my_speed, gap_ahead = NAN, gap_behind = NAN, car_len = 4.5f;
+static float my_speed, gap_ahead = NAN, gap_behind = NAN, car_len = 4.5f, sight_m;
 static int radio_fd = -1;
 static int safety_ability = -1;                /* QNX custom ability id for "relay/safety" */
 
@@ -126,7 +133,7 @@ struct txq_item {
     struct relay_env env;
     uint64_t queued_ns;
     int has_tag;                               /* relayed copy: forward the originator's tag */
-    uint8_t tag[RELAY_TAG_LEN];
+    uint8_t tag[RELAY_SIG_LEN + RELAY_CERT_LEN];
     uint8_t payload[RELAY_MAX_PAYLOAD];
 };
 static struct txq_item txq[2][TXQ_LEN];        /* [0] NORMAL, [1] BULK */
@@ -141,6 +148,24 @@ static int normal_per_s = 100, bulk_per_s = 50;
 static unsigned mode;                           /* RELAY_MODE_* */
 static uint8_t key[64];
 static unsigned keylen;
+static struct relay_identity ident;             /* -c: this car's key and certificate */
+static int certs;
+#define ORIGIN_BLOCK (RELAY_SIG_LEN + RELAY_CERT_LEN)   /* -c: originator's signature + certificate */
+/* what a relay forwards untouched after the payload: the originator's tag or signature block */
+static size_t origin_len(void) { return certs ? ORIGIN_BLOCK : keylen ? RELAY_TAG_LEN : 0; }
+
+/* -c: which certificate uses which Relay id. Ids rotate and are random, so two honest cars
+ * do not share one; a car that sends under an id another certificate is using (to pose as
+ * a neighbour, or as the car that raised a warning) is dropped. Used by the radio thread. */
+#define ID_OWNERS 64
+#define ID_OWNER_KEEP_NS 2000000000ull
+static struct id_owner { uint32_t id, serial; uint64_t t; } id_owners[ID_OWNERS];
+static int id_owner_ok(uint32_t id, uint32_t serial, uint64_t now) {
+    struct id_owner *o = &id_owners[(id ^ id >> 7 ^ id >> 15) % ID_OWNERS];
+    if (o->id == id && o->serial != serial && now - o->t < ID_OWNER_KEEP_NS) return 0;
+    *o = (struct id_owner){ id, serial, now };
+    return 1;
+}
 
 /* readers blocked on /dev/relay */
 #define MAX_WAIT 32
@@ -163,25 +188,33 @@ static float from_dm(int16_t dm) { return dm < 0 ? NAN : dm / 10.0f; }
 /* ---------- transmit ---------- */
 
 /* Signature over the parts of a message that relays never change. */
-static void make_tag(const struct relay_env *e, const void *payload, uint8_t tag[RELAY_TAG_LEN]) {
+static size_t origin_bytes(const struct relay_env *e, const void *payload, uint8_t *buf) {
     struct relay_env c = *e;
     c.sender = 0; c.hops = 0; c.age_us = 0; c.gap_ahead_dm = 0; c.gap_behind_dm = 0;
     c.speed_cms = 0; c.chain_dm = 0; c.chain_cars = 0; c.flags = 0;
-    uint8_t buf[RELAY_FRAME_MAX], md[EVP_MAX_MD_SIZE];
-    unsigned mdlen = 0;
     memcpy(buf, &c, sizeof c);
     memcpy(buf + sizeof c, payload, e->len);
-    HMAC(EVP_sha256(), key, (int)keylen, buf, sizeof c + e->len, md, &mdlen);
+    return sizeof c + e->len;
+}
+static void make_tag(const struct relay_env *e, const void *payload, uint8_t tag[RELAY_TAG_LEN]) {
+    uint8_t buf[RELAY_FRAME_MAX], md[EVP_MAX_MD_SIZE];
+    unsigned mdlen = 0;
+    size_t n = origin_bytes(e, payload, buf);
+    HMAC(EVP_sha256(), key, (int)keylen, buf, n, md, &mdlen);
     memcpy(tag, md, RELAY_TAG_LEN);
+}
+/* What the transmitting car signs: everything before its signature in the frame. */
+static size_t hop_bytes(const uint8_t *frame, size_t n, uint8_t *buf) {
+    memcpy(buf, "hop", 3);                              /* never equal to what an originator signs */
+    memcpy(buf + 3, frame, n);
+    return 3 + n;
 }
 
 /* Hop tag: the transmitting car's signature over everything before it in the frame. */
 static void make_hop_tag(const uint8_t *frame, size_t n, uint8_t tag[RELAY_TAG_LEN]) {
     uint8_t buf[3 + RELAY_FRAME_MAX], md[EVP_MAX_MD_SIZE];
     unsigned mdlen = 0;
-    memcpy(buf, "hop", 3);                              /* never equal to an origin tag */
-    memcpy(buf + 3, frame, n);
-    HMAC(EVP_sha256(), key, (int)keylen, buf, 3 + n, md, &mdlen);
+    HMAC(EVP_sha256(), key, (int)keylen, buf, (int)hop_bytes(frame, n, buf), md, &mdlen);
     memcpy(tag, md, RELAY_TAG_LEN);
 }
 static int hop_tags(void) { return keylen && !(mode & RELAY_MODE_ORIGIN_ONLY); }
@@ -195,8 +228,10 @@ static void stamp(struct relay_env *e, int first) {
     e->gap_ahead_dm = to_dm(gap_ahead);
     e->gap_behind_dm = to_dm(gap_behind);
     e->speed_cms = (uint16_t)fminf(my_speed * 100.0f, 65535);
-    if (keylen) e->flags |= RELAY_ENV_SIGNED;
-    if (hop_tags()) e->flags |= RELAY_ENV_HOPSIG; else e->flags &= (uint8_t)~RELAY_ENV_HOPSIG;
+    if (keylen || certs) e->flags |= RELAY_ENV_SIGNED;
+    if (hop_tags() || certs) e->flags |= RELAY_ENV_HOPSIG; else e->flags &= (uint8_t)~RELAY_ENV_HOPSIG;
+    e->flags &= (uint8_t)~(RELAY_ENV_CERT | RELAY_ENV_HOPCERT);
+    if (certs) e->flags |= first ? RELAY_ENV_CERT : RELAY_ENV_CERT | RELAY_ENV_HOPCERT;
     if (first) e->time_ms = net_now_ms();
 }
 
@@ -206,7 +241,18 @@ static size_t seal(const struct relay_env *e, const void *payload, const uint8_t
     size_t n = sizeof *e + e->len;
     memcpy(frame, e, sizeof *e);
     memcpy(frame + sizeof *e, payload, e->len);
-    if (keylen) {
+    if (certs) {
+        uint8_t buf[3 + RELAY_FRAME_MAX];
+        if (tag) memcpy(frame + n, tag, ORIGIN_BLOCK);              /* a relayed copy: forward it */
+        else {
+            if (relay_sign(&ident, buf, origin_bytes(e, payload, buf), frame + n) != 0) memset(frame + n, 0, RELAY_SIG_LEN);
+            memcpy(frame + n + RELAY_SIG_LEN, &ident.cert, RELAY_CERT_LEN);
+        }
+        n += ORIGIN_BLOCK;
+        if (relay_sign(&ident, buf, hop_bytes(frame, n, buf), frame + n) != 0) memset(frame + n, 0, RELAY_SIG_LEN);
+        n += RELAY_SIG_LEN;
+        if (tag) { memcpy(frame + n, &ident.cert, RELAY_CERT_LEN); n += RELAY_CERT_LEN; }
+    } else if (keylen) {
         if (tag) memcpy(frame + n, tag, RELAY_TAG_LEN);
         else make_tag(e, payload, frame + n);
         n += RELAY_TAG_LEN;
@@ -232,7 +278,7 @@ static int txq_put(int u, const struct relay_env *e, const void *payload, const 
     it->env = *e;
     it->queued_ns = now_ns();
     it->has_tag = tag != NULL;
-    if (tag) memcpy(it->tag, tag, RELAY_TAG_LEN);
+    if (tag) memcpy(it->tag, tag, origin_len());
     memcpy(it->payload, payload, e->len);
     pthread_cond_signal(&txq_cv);
     return 0;
@@ -455,7 +501,43 @@ static void *rx_thread(void *arg) {
                 st.dup++; pthread_mutex_unlock(&mu); continue;
             }
         }
-        if (keylen) {
+        if (certs) {
+            /* The checks cost about 0.1 ms of elliptic-curve maths: do them without the lock,
+             * so an app's safety send never waits behind them. Only this thread uses the
+             * certificate cache and the id table. */
+            pthread_mutex_unlock(&mu);
+            size_t base = sizeof e + e.len, hop_at = base + ORIGIN_BLOCK;
+            unsigned want_flags = RELAY_ENV_SIGNED | RELAY_ENV_CERT | RELAY_ENV_HOPSIG;
+            int relayed_copy = (e.flags & RELAY_ENV_HOPCERT) != 0, drop = 0;
+            struct relay_cert oc, hc;
+            void *okey = NULL, *hkey = NULL;
+            uint8_t buf[3 + RELAY_FRAME_MAX];
+            if ((e.flags & want_flags) != want_flags ||
+                hop_at + RELAY_SIG_LEN + (relayed_copy ? RELAY_CERT_LEN : 0) > f.len) drop = 1;
+            if (!drop) {
+                memcpy(&oc, payload + e.len + RELAY_SIG_LEN, sizeof oc);
+                int c = relay_cert_check(&ident, &oc, &okey);
+                if (c == RELAY_CERT_OK && relayed_copy) {
+                    memcpy(&hc, f.payload + hop_at + RELAY_SIG_LEN, sizeof hc);
+                    c = relay_cert_check(&ident, &hc, &hkey);
+                } else { hc = oc; hkey = okey; }      /* sent by its originator: one certificate */
+                drop = c == RELAY_CERT_REVOKED ? 4 : c != RELAY_CERT_OK;
+            }
+            /* changed on the way? then: is it the originator's? */
+            if (!drop && !relay_verify(hkey, buf, hop_bytes(f.payload, hop_at, buf), f.payload + hop_at)) drop = 2;
+            if (!drop && !relay_verify(okey, buf, origin_bytes(&e, payload, buf), payload + e.len)) drop = 1;
+            if (!drop && (!id_owner_ok(e.origin, oc.serial, now) || !id_owner_ok(e.sender, hc.serial, now))) drop = 3;
+            uint32_t t_now = net_now_ms();
+            if (!drop && t_now && e.time_ms &&
+                ((int32_t)(t_now - e.time_ms) > FRESH_MS || (int32_t)(e.time_ms - t_now) > FRESH_MS)) drop = 5;
+            pthread_mutex_lock(&mu);
+            if (drop) {
+                if (drop == 1) st.bad_sig++; else if (drop == 2) st.tampered++; else if (drop == 3) st.id_clash++;
+                else if (drop == 4) st.revoked++; else st.stale++;
+                pthread_mutex_unlock(&mu); continue;
+            }
+            tag = payload + e.len;
+        } else if (keylen) {
             uint8_t want[RELAY_TAG_LEN];
             if (!(e.flags & RELAY_ENV_SIGNED) || sizeof e + e.len + RELAY_TAG_LEN > f.len) {
                 st.bad_sig++; pthread_mutex_unlock(&mu); continue;
@@ -561,9 +643,9 @@ static void *sense_thread(void *arg) {
             pthread_mutex_lock(&mu);
             printf("relayd: run over. rx %u (bad %u), duplicates dropped %u, delivered %u, relayed %u, "
                    "sent safety %u normal %u bulk %u, safety send worst %u us, relay worst %u us, "
-                   "id rotations %u, bad signatures %u, changed on the way %u, replays %u, expired before relaying %u, safety refused %u, mode 0x%x\n", st.rx, st.rx_bad, st.dup,
+                   "id rotations %u, bad signatures %u, changed on the way %u, replays %u, revoked %u, id clashes %u, expired before relaying %u, safety refused %u, mode 0x%x\n", st.rx, st.rx_bad, st.dup,
                    st.delivered, st.relayed, st.tx[0], st.tx[1], st.tx[2], st.safety_tx_worst_us, st.relay_worst_us,
-                   st.id_rotations, st.bad_sig, st.tampered, st.stale, st.expired, st.denied, mode);
+                   st.id_rotations, st.bad_sig, st.tampered, st.stale, st.revoked, st.id_clash, st.expired, st.denied, mode);
             fflush(stdout);
             pthread_mutex_unlock(&mu);
             sleep(1);                                    /* let apps read final stats */
@@ -575,6 +657,7 @@ static void *sense_thread(void *arg) {
         net_ns = s.t_ns;
         net_at_ns = s.rx_mono_ns;
         my_speed = s.speed;
+        sight_m = s.lidar_max_cm / 100.0f;      /* how far this car's lidar sees right now */
         car_len = s.car_length_cm / 100.0f;
         if (l.beams) {
             /* a fog dropout on one scan should not erase a car that was there 50 ms ago */
@@ -594,7 +677,7 @@ static void *sense_thread(void *arg) {
         }
         if (++ticks % BEACON_EVERY_TICKS == 0) {
             recompute_ahead();
-            struct relay_beacon b = { .n = (uint8_t)nahead };
+            struct relay_beacon b = { .n = (uint8_t)nahead, .sensors = RELAY_HAS_LIDAR, .sight_m = (uint16_t)sight_m };
             memcpy(b.ahead, ahead, nahead * sizeof ahead[0]);
             struct relay_env e = {
                 .magic = RELAY_MAGIC, .version = RELAY_VERSION, .urgency = RELAY_NORMAL,
@@ -763,7 +846,7 @@ static void start_thread(void *(*fn)(void *), int prio, const char *name) {
 
 int main(int argc, char **argv) {
     int opt;
-    while ((opt = getopt(argc, argv, "r:m:b:k:IOnv")) != -1) {
+    while ((opt = getopt(argc, argv, "r:m:b:k:c:IOnv")) != -1) {
         if (opt == 'r') rotate_s = atoi(optarg);
         else if (opt == 'b') { bulk_per_s = atoi(optarg); if (bulk_per_s < 1) bulk_per_s = 1; }
         else if (opt == 'm') { normal_per_s = atoi(optarg); if (normal_per_s < 1) normal_per_s = 1; }
@@ -779,7 +862,13 @@ int main(int argc, char **argv) {
             fclose(kf);
             mode |= RELAY_MODE_SIGNED;
         }
-        else { fprintf(stderr, "usage: relayd [-r ROTATE_S] [-m NORMAL_PER_S] [-b BULK_PER_S] [-k KEYFILE] [-O] [-I] [-n] [-v]\n"); return 1; }
+        else if (opt == 'c') {
+            char why[300];
+            if (relay_identity_load(&ident, optarg, why, sizeof why) != 0) { fprintf(stderr, "relayd: %s\n", why); return 1; }
+            certs = 1;
+            mode |= RELAY_MODE_SIGNED | RELAY_MODE_CERTS;
+        }
+        else { fprintf(stderr, "usage: relayd [-r ROTATE_S] [-m NORMAL_PER_S] [-b BULK_PER_S] [-k KEYFILE | -c CERTDIR] [-O] [-I] [-n] [-v]\n"); return 1; }
     }
     /* The dispatch thread's own (base) priority: 21, just above every app (the kernel caps
      * ordinary users at 20, procnto -P 21). Serving a request, it runs at the requester's
@@ -834,7 +923,7 @@ int main(int argc, char **argv) {
     pthread_sigmask(SIG_BLOCK, &all, NULL);                    /* this thread and the txq thread */
     start_thread(tx_thread, 22, "relay-txq");
     printf("relayd: %s up, id %08x (rotates every %d s)%s%s%s\n", RELAY_DEV, my_id, rotate_s,
-           keylen ? (mode & RELAY_MODE_ORIGIN_ONLY ? ", signing on (EXPERIMENT: originator tag only)" : ", signing on (originator + hop tags)") : "", mode & RELAY_MODE_NO_INHERIT ? ", EXPERIMENT: priority inheritance OFF" : "",
+           certs ? ", per-vehicle certificates on (ECDSA P-256 signatures)" : keylen ? (mode & RELAY_MODE_ORIGIN_ONLY ? ", signing on (EXPERIMENT: originator tag only)" : ", signing on (originator + hop tags)") : "", mode & RELAY_MODE_NO_INHERIT ? ", EXPERIMENT: priority inheritance OFF" : "",
            mode & RELAY_MODE_ONE_QUEUE ? ", EXPERIMENT: one queue" : "");
     fflush(stdout);
 

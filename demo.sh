@@ -3,19 +3,19 @@
 # then a replay page comparing the two.
 #
 #   ./demo.sh              fog pile-up, without vs with Relay (about 3 minutes)
-#   ./demo.sh busy         Maker A's app hogging every car: QNX as designed vs inheritance off
-#   ./demo.sh replay       just serve the bundled recordings (no QNX needed)
-#   ./demo.sh replay-busy  bundled busy-car recordings: inheritance off vs QNX as designed
+#   ./demo.sh breakdown    the stalled vehicle is a Relay car and warns by radio: 8 crashes vs none
 #   ./demo.sh crash        crash site on a two-way road: tailgater, shoulder escape, oncoming cars
-#   ./demo.sh replay-crash bundled crash-site recordings
 #   ./demo.sh merge        blocked lane: no manoeuvres vs the manoeuvre protocol (lane changes)
-#   ./demo.sh replay-merge bundled merge recordings
 #   ./demo.sh overtake     overtaking in fog on a two-way road: lidar alone vs asking the oncoming lane
-#   ./demo.sh replay-overtake bundled overtaking recordings
 #   ./demo.sh pothole      a pothole under water: every car hits it vs Relay warning the cars behind
-#   ./demo.sh replay-pothole bundled pothole recordings
+#   ./demo.sh busy         Maker A's app hogging every car: QNX as designed vs inheritance off
 #   ./demo.sh chaos        crash everything on every car just before the danger (relay_chaos)
-#   ./demo.sh replay-chaos bundled: an app at priority 63 on stock QNX vs everything crashed, locked down
+#
+# Bundled recordings (viz/sample/, no QNX needed):
+#   ./demo.sh replay       all eleven demos (viz/demos.html), starting with the fog pile-up
+#   ./demo.sh replay-NAME  one of: breakdown crash merge overtake queue pothole convoy busy
+#                          everything private chaos (chaos: an app at priority 63 on stock QNX
+#                          vs everything crashed, locked down)
 #
 # Needs the one-time setup in README.md (SDP, image, patched QEMU). Without Apple Silicon:
 #   FLEET_ACCEL=tcg CARS=4 ./demo.sh   (slower, fewer cars; scenarios use 8 cars by default)
@@ -34,37 +34,39 @@ serve() {   # $1 $2: world.jsonl paths relative to the repo; $3 $4: optional lab
   exec python3 -m http.server "$PORT" --bind 127.0.0.1
 }
 
-if [ "$WHAT" = replay ]; then
-  serve viz/sample/without-relay.jsonl viz/sample/with-relay.jsonl
-fi
-if [ "$WHAT" = replay-busy ]; then
-  serve viz/sample/busy-no-inheritance.jsonl viz/sample/busy-qnx.jsonl \
-        "Busy car, priority inheritance OFF" "Busy car, QNX as designed"
-fi
+S=viz/sample
+case "$WHAT" in
+  replay)           echo "All demos: http://127.0.0.1:$PORT/viz/demos.html"
+                    serve $S/fog-without.jsonl $S/fog-with.jsonl ;;
+  replay-breakdown) serve $S/breakdown-without.jsonl $S/breakdown-with.jsonl \
+                          "Broken-down vehicle, without Relay" "It warns through Relay" ;;
+  replay-crash)     serve $S/crash-site-without.jsonl $S/crash-site-with.jsonl \
+                          "Crash site, without Relay" "Crash site, with Relay + ChainBreak" ;;
+  replay-merge)     serve $S/merge-without.jsonl $S/merge-with.jsonl \
+                          "Blocked lane, no manoeuvres" "Blocked lane, manoeuvre protocol" ;;
+  replay-overtake)  serve $S/overtake-without.jsonl $S/overtake-with.jsonl \
+                          "Overtaking in fog, lidar alone" "Overtaking in fog, asking the oncoming lane through Relay" ;;
+  replay-queue)     serve $S/queue-without.jsonl $S/queue-with.jsonl \
+                          "Queue overtaking, no Relay" "Queue overtaking, with Relay" ;;
+  replay-pothole)   serve $S/pothole-without.jsonl $S/pothole-with.jsonl \
+                          "Pothole under water, no Relay" "Pothole under water, with Relay" ;;
+  replay-convoy)    serve $S/convoy-without.jsonl $S/convoy-with.jsonl \
+                          "Convoy in fog, no Relay" "Convoy in fog, requests and answers through Relay" ;;
+  replay-busy)      serve $S/busy-no-inheritance.jsonl $S/busy-qnx.jsonl \
+                          "Busy car, priority inheritance OFF" "Busy car, QNX as designed" ;;
+  replay-everything) serve $S/everything-calm.jsonl $S/everything-crashed.jsonl \
+                          "Nothing wrong" "Crash everything on every car" ;;
+  replay-private)   serve $S/private-convoy.jsonl $S/private-convoy.jsonl \
+                          "Private convoy group" "Private convoy group (same run)" ;;
+  replay-chaos)     serve $S/chaos-stock-qnx.jsonl $S/chaos-locked-down.jsonl \
+                          "Car maker's app at priority 63 (QNX defaults)" "Crash everything (procnto -P 21, rate limits, devices locked)" ;;
+  replay-*)         sed -n '/^# Bundled/,/^#$/p' "$0"; exit 1 ;;
+esac
 
-if [ "$WHAT" = replay-crash ]; then
-  serve viz/sample/crash-site-without-relay.jsonl viz/sample/crash-site-with-relay.jsonl \
-        "Crash site, without Relay" "Crash site, with Relay + ChainBreak"
-fi
-
-if [ "$WHAT" = replay-chaos ]; then
-  serve viz/sample/chaos-stock-qnx.jsonl viz/sample/chaos-locked-down.jsonl \
-        "Car maker's app at priority 63 (QNX defaults)" "Crash everything (procnto -P 21, rate limits, devices locked)"
-fi
-if [ "$WHAT" = replay-merge ]; then
-  serve viz/sample/merge-without-manoeuvres.jsonl viz/sample/merge-with-manoeuvres.jsonl \
-        "Blocked lane, no manoeuvres" "Blocked lane, manoeuvre protocol"
-fi
-
-if [ "$WHAT" = replay-overtake ]; then
-  serve viz/sample/overtake-without-relay.jsonl viz/sample/overtake-with-relay.jsonl \
-        "Overtaking in fog, lidar alone" "Overtaking in fog, asking the oncoming lane through Relay"
-fi
-
-if [ "$WHAT" = replay-pothole ]; then
-  serve viz/sample/pothole-without-relay.jsonl viz/sample/pothole-with-relay.jsonl \
-        "Pothole under water, no Relay" "Pothole under water, with Relay"
-fi
+case "$WHAT" in
+  fog|breakdown|crash|merge|overtake|pothole|chaos|busy) ;;
+  *) sed -n '2,/^set -euo/p' "$0" | sed '$d'; exit 1 ;;
+esac
 
 N="$(./fleet/fleet.sh list | wc -l | tr -d ' ')"
 if [ "$N" -lt 8 ]; then
@@ -83,6 +85,15 @@ case "$WHAT" in
     echo "== 2/2 with Relay + ChainBreak"
     RELAY_OPTS="$K" ./fleet/run.sh "$SC" "demo-$STAMP-with" human+relay | sed -n '/cars crashed/,/control replies/p'
     serve "runs/demo-$STAMP-without/world.jsonl" "runs/demo-$STAMP-with/world.jsonl"
+    ;;
+  breakdown)
+    BD=sim/scenarios/fog_breakdown.json
+    echo "== 1/2 a broken-down vehicle in the lane, in fog, without Relay"
+    ./fleet/run.sh "$BD" "demo-$STAMP-bd-without" human | sed -n '/cars crashed/,/control replies/p'
+    echo "== 2/2 the same vehicle runs Relay and says it has broken down; each car behind decides what to do"
+    RELAY_OPTS="$K" ./fleet/run.sh "$BD" "demo-$STAMP-bd-with" human+relay | sed -n '/cars crashed/,/control replies/p'
+    serve "runs/demo-$STAMP-bd-without/world.jsonl" "runs/demo-$STAMP-bd-with/world.jsonl" \
+          "Broken-down vehicle, without Relay" "It warns through Relay"
     ;;
   crash)
     CS=sim/scenarios/crash_site.json
@@ -141,5 +152,4 @@ case "$WHAT" in
     serve "runs/demo-$STAMP-busy-noinherit/world.jsonl" "runs/demo-$STAMP-busy-qnx/world.jsonl" \
           "Busy car, priority inheritance OFF" "Busy car, QNX as designed"
     ;;
-  *) sed -n '2,14p' "$0"; exit 1 ;;
 esac

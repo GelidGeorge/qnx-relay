@@ -1,0 +1,17 @@
+$ docker ps --format "{{.Names}}  {{.Image}}  {{.Status}}"
+qnx-build  qnx800-lean  Up 9 hours
+$ ./env/qnx-env.sh run "source ~/qnx800/qnxsdp-env.sh && qcc -V"
+QNX_HOST=/home/dev/qnx800/host/linux/x86_64
+QNX_TARGET=/home/dev/qnx800/target/qnx
+cc: targets available in /home/dev/qnx800/host/linux/x86_64/etc/qcc:
+	12.2.0,gcc_ntox86_64	(default)
+	12.2.0,gcc_ntoaarch64le
+	12.2.0,gcc_ntox86_64_cxx
+	12.2.0,gcc_ntox86_64_gpp
+	12.2.0,gcc_ntoaarch64le_cxx
+	12.2.0,gcc_ntoaarch64le_gpp
+$ ./env/qnx-env.sh run "file ~/qnxprojects/relay/car/build/aarch64le/relayd"
+relayd:  ELF 64-bit LSB pie executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /usr/lib/ldqnx-64.so.2, BuildID[md5/uuid]=8cd2c
+driver:  ELF 64-bit LSB pie executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /usr/lib/ldqnx-64.so.2, BuildID[md5/uuid]=80b02
+advisor: ELF 64-bit LSB pie executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /usr/lib/ldqnx-64.so.2, BuildID[md5/uuid]=a3646
+convoy:  ELF 64-bit LSB pie executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /usr/lib/ldqnx-64.so.2, BuildID[md5/uuid]=f13fe

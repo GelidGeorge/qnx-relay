@@ -26,6 +26,26 @@ road, lidar in fog, and the radio between cars.
 
 > Video (under 3 minutes): *link added at submission*
 
+## What Relay is, and is not
+
+- **Relay is a message layer and a protocol, nothing more.** Its one job is to let cars from
+  different makers talk to each other in a shared way: who is near, what they report, how
+  urgent it is, and whether the message can be trusted.
+- **It is not a self-driving system and not a perception system.** It does not steer, and it
+  does not decide what a car does with a message. Every car decides that for itself.
+- **It does not depend on one kind of sensor.** A car says which forward sensors it has
+  (lidar, radar, camera) and how far it sees right now, and every warning says what evidence
+  is behind it: lidar, radar, camera, wheel sensor, the car's own state, or its driver.
+  In this repository only lidar, the wheel sensor and the car's own state are produced and
+  tested; radar and camera are defined in the protocol, and no radar or camera software
+  exists here.
+- **ChainBreak and the driving program are there to test Relay.** ChainBreak is a small
+  safety app, and the driver is a rule-based model of a human driver. They exercise the
+  layer on real QNX; they are not a product.
+- **Old cars are part of the picture.** A car without Relay hears nothing and says
+  nothing. Relay's rule for that: a message can only make a car more careful, and silence
+  is never permission.
+
 ## The problem
 
 Fog pile-ups kill people every winter on north Indian expressways: one car hits an
@@ -81,6 +101,8 @@ Every row ran 3 times (3 simulator seeds). Full table, method and kernel traces:
 | Risk advisor (priority 12) with Maker A burning the CPU above it (priority 20) | all 9,975 answers within the 2 ms deadline, worst 706 µs |
 | Same, priority inheritance off | **79% late** (worst 16.3 ms): the cars drove on their rules alone, 0 crashes |
 | **Private convoy group** (5 cars): 4 members paired by a code, a stranger driving between them; the lead sends 2 private orders | every member finds the other 3 and its radar places them (ahead or behind, metres, cars between); both orders acknowledged by all 3; the stranger sees about 400 private messages and opens **0** |
+| **A broken-down vehicle in fog** that runs Relay (it stands in the lane, 7 cars follow), no Relay | **8**: all 7 followers crash, the vehicle is hit |
+| Same with Relay: the vehicle sends "I have broken down in this lane"; each car behind decides what to do with it | **0** in 7 of 7 runs: every car slows before it can see anything; the first takes the hard shoulder, the rest stop in their own places |
 | Fog pile-up without Relay, risk advisor on | 8: the advisor can't stop this pile-up by itself; Relay can |
 
 ## Why QNX: the evidence
@@ -146,7 +168,7 @@ Every row ran 3 times (3 simulator seeds). Full table, method and kernel traces:
  │        │ /dev/radio, /dev/vehicle/*        ▲ relay_guard restarts it      │
  │ carlink (the car's "hardware" as QNX devices)                            │
  └────────┼─────────────────────────────────────────────────────────────────┘
-          │ UDP (sim/wire.py = car/include/relay_wire.h)
+          │ UDP (sim/wire.py = car/include/sim_wire.h)
  ┌────────▼───────────────────────────────────┐      ┌──────────────────────┐
  │ world simulator on the host (sim/world.py) │ ───▶ │ replay page (viz/)   │
  │ physics · lidar in fog · shared radio      │      │ top-down, side by side│
@@ -163,6 +185,9 @@ cars never receive their true positions.
 ```bash
 ./demo.sh replay        # then open the printed URL
 ```
+
+`viz/demos.html` lists all eleven demos; `./demo.sh replay-breakdown` (or `crash`, `merge`,
+`overtake`, `queue`, `pothole`, `convoy`, `busy`, `everything`, `private`) opens one directly.
 
 The bundled recordings replay top-down (without Relay above, with Relay below, synced in time)
 and in 3D (`viz/3d.html`, the "3D view" link): a chase camera, the driver's seat or an
@@ -224,6 +249,7 @@ On a car: `/tmp/relay/relay_selftest -r` tests the library, including restart.
 | `car/src/carlink.c` (`iofunc_attr_init` modes) | Car controls and raw radio root only (`0200`, `0600`) |
 | `car/src/relay_chaos.c` | Fault-isolation test: `/proc/PID/as`, signals, `setrlimit`, priorities, all as an ordinary user |
 | `car/src/advisor.c`, `car/src/decide.c` (`advisor_ask`) | Risk advisor as its own process: `name_attach` / `name_open`, `MsgSend` with a 2 ms `TimerTimeout`, priority 12 inheriting the driver's 30 while it answers; `advisor -I` turns inheritance off for the experiment |
+| `car/src/relay_cert.c`, `car/include/relay_cert.h`, `fleet/make-certs.py` | Per-vehicle ECDSA P-256 keys, certificates and revocation (`relayd -c`) |
 | `car/src/relay_conformance.c`, `fleet/conformance.sh` | Protocol conformance test on two cars (raw `/dev/radio` tester) |
 | `car/src/relayd.c`: `make_tag`, `rx_thread` | Message signing with the SDP's OpenSSL 3 `libcrypto`; signed send time, replays dropped |
 | `car/src/relayd.c`: `main`, `may_send_safety` | QNX custom ability `relay/safety` (`procmgr_ability_create`, `iofunc_client_info_able`) |
@@ -252,9 +278,11 @@ On a car: `/tmp/relay/relay_selftest -r` tests the library, including restart.
 - `sim/`: world simulator and scenarios (standard-library Python).
 - `fleet/`: run N QNX cars (`fleet.sh`), run a scenario (`run.sh`), all experiments (`experiments.sh`).
 - `viz/`: replay pages, top-down (`index.html`) and 3D (`3d.html`, plain WebGL 2), no
-  libraries, and sample recordings.
+  libraries; `demos.html` lists the eleven demos; sample recordings. `viz/video/`: the three
+  videos as code (scenes, diagrams, real terminal captures, narration scripts).
 - `tools/`: kernel-trace report, run summaries, the advisor's training data
-  (`advisor_data.sh`) and training (`train_advisor.py`, standard-library Python).
+  (`advisor_data.sh`) and training (`train_advisor.py`, standard-library Python), and the
+  video renderer (`make_video.mjs`, `split_voice.mjs`; see [docs/video-shots.md](docs/video-shots.md)).
 - `env/`: SDP container, image build, QEMU build.
 - `codelab/safety-bus/`: the code for the second codelab (a 120-line version of relayd).
 - `codelab/relay-app/`: the code for the third codelab (`ask`: requests and grouped answers).
@@ -270,8 +298,13 @@ On a car: `/tmp/relay/relay_selftest -r` tests the library, including restart.
   delay, loss, one shared 6 Mbit/s channel). The QNX software is real.
 - Lidar-based ordering assumes one lane of traffic, needs the car ahead to be visible
   through the fog, and needs gaps that are not all identical.
-- Signing uses a shared fleet key (HMAC-SHA256): a car whose key is stolen could sign
-  fakes. Production would use per-vehicle certificates (IEEE 1609.2) and revocation. The
+- Two ways to authenticate messages. Shared-key mode (`relayd -k`, used for the recorded
+  results): one fleet key and HMAC-SHA256, so a car whose key is stolen could make fakes.
+  Certificate mode (`relayd -c`): each car has its own ECDSA P-256 key and a certificate
+  from a fleet authority; made-up certificates, stolen ids and revoked cars are dropped
+  (measured, see [docs/relay-protocol.md](docs/relay-protocol.md)). It follows the approach of
+  IEEE 1609.2 but is not that standard: own certificate format, no pseudonym certificates,
+  and the revocation list is a file, not distributed on the air. The
   sense check limits what a lying car can do but can't see through fog or past the liar.
 - Replay protection needs the cars' clocks to agree within about a second. Here they use
   the simulator's clock; a real car would use its radio's synchronised time.
@@ -281,6 +314,11 @@ On a car: `/tmp/relay/relay_selftest -r` tests the library, including restart.
   flags most crashes about 2.5 s ahead, but it doesn't reduce crashes in our scenarios.
 - Relay is the in-car layer; it is not an implementation of the ETSI or SAE
   vehicle-to-vehicle message standards or of AIS-230.
+
+## Contact
+
+GelidGeorge. Questions and bug reports: open an issue on this repository, or write to
+<removed+github-qnx@gmail.com>.
 
 ## License
 

@@ -1,4 +1,4 @@
-/* 1 kHz periodic loop: how late does each wakeup arrive? (go/no-go timing check) */
+/* 1 kHz periodic loop: how late does each wakeup arrive? (timing check for a new virtual machine setup) */
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>

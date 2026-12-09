@@ -1,0 +1,30 @@
+$ ./fleet/fleet.sh status
+car 1 running, reachable
+car 2 running, reachable
+car 3 running, reachable
+car 4 running, reachable
+car 5 running, reachable
+car 6 running, reachable
+car 7 running, reachable
+car 8 running, reachable
+$ ./fleet/fleet.sh ssh 1 "uname -a"
+QNX qnxtarget 8.0.0 2026/10/30-09:09:47EDT QEMU_virt aarch64le
+$ ./fleet/fleet.sh ssh 1 "ls -l /dev/relay /dev/vehicle"
+crw-rw-rw-  1 root root 0,   1 2026-12-06 15:53 /dev/relay
+
+/dev/vehicle:
+total 0
+c-w-------  1 root root 0,   1 2026-12-06 15:53 control
+cr--r--r--  1 root root 0,   1 2026-12-06 15:53 lidar
+cr--r--r--  1 root root 0,   1 2026-12-06 15:53 sense
+$ ./fleet/fleet.sh ssh 1 "pidin -F \"%a %N %b %p %J\" | grep -E \"relayd|driver|advisor|carlink|maker\""
+     pid name               tid prio STATE         
+61771797 carlink              1  30r RECEIVE       
+61771797 carlink              2  50f REPLY         
+61784086 advisor              1  12f RECEIVE       
+61796376 relayd               1  30r RECEIVE       
+61796376 relayd               2  45f REPLY         
+61796376 relayd               3  25f REPLY         
+61796376 relayd               4  22f CONDVAR       
+61837337 driver               1  30f REPLY         
+61960221 pidin                1  10r REPLY         

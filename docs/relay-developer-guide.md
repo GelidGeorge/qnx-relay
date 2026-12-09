@@ -176,11 +176,14 @@ Defined types:
 
 | Field | Meaning |
 |---|---|
-| `kind` | `HAZARD_STOPPED_OBJECT`, `HAZARD_HARD_BRAKING`, `HAZARD_COLLISION` (the sender has crashed) or `HAZARD_POTHOLE` (a wheel felt it; `gap_dm` is then how far behind the sender it is) |
+| `kind` | `HAZARD_STOPPED_OBJECT`, `HAZARD_HARD_BRAKING`, `HAZARD_COLLISION` (the sender has crashed), `HAZARD_BREAKDOWN` (the sender itself has broken down and stands in its lane) or `HAZARD_POTHOLE` (a wheel felt it; `gap_dm` is then how far behind the sender it is) |
 | `severity` | `SEVERITY_CAUTION` (traffic braking hard, road still moving), `SEVERITY_DANGER` (something stopped in a lane), `SEVERITY_CRITICAL` (a crash, or more than one lane blocked: the road is closed here) |
 | `gap_dm`, `closing_cms`, `origin_speed_cms` | The sender's lidar gap to the hazard, how fast it was closing on it, its own speed |
 | `lanes_blocked` | Bit *n* set: lane *n* is blocked. The sender's own lane (unless traffic is only braking), plus every other lane where its lidar sees something standing still. A lane once seen blocked stays in the report while the hazard lasts |
 | `origin_lane`, `origin_westbound` | Where the sender is |
+| `source` | The evidence behind the warning: `RELAY_SRC_LIDAR`, `RELAY_SRC_RADAR`, `RELAY_SRC_CAMERA`, `RELAY_SRC_WHEEL` (felt by the wheels), `RELAY_SRC_SELF` (the sender's own state: crashed or broken down), `RELAY_SRC_DRIVER` (a person reported it), or 0 if not stated. Relay only carries it; your app decides what each is worth. ChainBreak sets lidar, wheel and self. Radar and camera are for your own perception software: nothing in this repository produces them. |
+
+Every beacon also carries the sender's forward sensors (`sensors`: `RELAY_HAS_LIDAR`, `RELAY_HAS_RADAR`, `RELAY_HAS_CAMERA`) and how far they see right now (`sight_m`, metres). Subscribe to `RELAY_T_BEACON` to read them. No app in this repository acts on them yet.
 
 Lanes are numbered across the road, the same for every car (the car knows its lane
 number from its lane-keeping camera, the road's markings and which way it is driving).

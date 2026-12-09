@@ -10,7 +10,10 @@ decides whether a safety message is on time:
 Usage: tools/trace_report.py runs/NAME/car1.trace.txt [--json]
 Standard-library Python only.
 """
-import collections, json, re, sys
+import collections
+import json
+import re
+import sys
 
 EV = re.compile(r"^t:0x([0-9a-f]+) CPU:\d+ THREAD\s+:(TH\w+)\s+pid:(\d+) tid:(\d+)(?: priority:(\d+))?")
 NAME_HDR = re.compile(r"^t:0x[0-9a-f]+ CPU:\d+ PROCESS\s+:(PROCCREATE_NAME|PROCTHREAD_NAME)")

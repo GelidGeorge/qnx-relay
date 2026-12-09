@@ -1,7 +1,7 @@
 /* carlink: the car's hardware link, as QNX resource managers.
  *
  * Presents /dev/vehicle/{sense,lidar,control} and /dev/radio (see include/carlink.h).
- * Behind them is the world simulator, reached over UDP (include/relay_wire.h).
+ * Behind them is the world simulator, reached over UDP (include/sim_wire.h).
  *
  * Threads:
  *   network thread  (SCHED_FIFO, high priority) receives simulator datagrams, stores
@@ -36,7 +36,7 @@ struct car_ocb;
 #include <sys/neutrino.h>
 
 #include "carlink.h"
-#include "relay_wire.h"
+#include "sim_wire.h"
 
 enum dev { DEV_SENSE, DEV_LIDAR, DEV_CONTROL, DEV_RADIO, NDEV };
 static const char *dev_path[NDEV] = { CAR_DEV_SENSE, CAR_DEV_LIDAR, CAR_DEV_CONTROL, CAR_DEV_RADIO };
@@ -51,10 +51,10 @@ static struct car_lidar lidar;          /* latest scan; scan_seq 0 = none yet */
 static struct car_radio_frame ring[CAR_RADIO_RING];
 static uint32_t ring_count;             /* frames received so far; frame i is ring[(i-1) % N] */
 static int ended;                       /* simulator said BYE */
-static struct rl_welcome welcome;
+static struct sim_welcome welcome;
 static int have_welcome;
-static int16_t lane_y_cm[RL_MAX_LANES];
-static int8_t lane_dir[RL_MAX_LANES];
+static int16_t lane_y_cm[SIM_MAX_LANES];
+static int8_t lane_dir[SIM_MAX_LANES];
 
 /* statistics */
 static uint32_t ctl_written, ctl_late, ctl_last_seq, radio_tx, radio_dropped_readers;
@@ -71,8 +71,8 @@ static int nwait;
 static uint64_t now_ns(void) { return car_now_ns(); }
 
 static void sim_send(uint8_t type, uint32_t seq, const void *body, uint16_t len) {
-    uint8_t buf[sizeof(struct rl_hdr) + sizeof(struct rl_radio) + CAR_RADIO_MAX];
-    struct rl_hdr h = { RL_MAGIC, RL_VERSION, type, car_id, len, seq, 0, sense.t_ns };
+    uint8_t buf[sizeof(struct sim_hdr) + sizeof(struct sim_radio) + CAR_RADIO_MAX];
+    struct sim_hdr h = { SIM_MAGIC, SIM_VERSION, type, car_id, len, seq, 0, sense.t_ns };
     memcpy(buf, &h, sizeof h);
     if (len) memcpy(buf + sizeof h, body, len);
     send(sock, buf, sizeof h + len, 0);
@@ -182,15 +182,15 @@ static int io_write(resmgr_context_t *ctp, io_write_t *msg, struct car_ocb *ocb)
     if (st != EOK) return st;
     if ((msg->i.xtype & _IO_XTYPE_MASK) != _IO_XTYPE_NONE) return ENOSYS;
     size_t n = _IO_WRITE_GET_NBYTES(msg);
-    uint8_t buf[sizeof(struct rl_radio) + CAR_RADIO_MAX];
+    uint8_t buf[sizeof(struct sim_radio) + CAR_RADIO_MAX];
 
     switch (ocb->o.attr->dev) {
     case DEV_CONTROL: {
         struct car_control c;
         if (n != sizeof c) return EINVAL;
         if (resmgr_msgget(ctp, &c, n, sizeof msg->i) != (ssize_t)n) return EFAULT;
-        struct rl_control w = { c.accel_cmd, c.target_lane, c.flags, 0, c.sense_seq };
-        sim_send(RL_CONTROL, c.sense_seq, &w, sizeof w);
+        struct sim_control w = { c.accel_cmd, c.target_lane, c.flags, 0, c.sense_seq };
+        sim_send(SIM_CONTROL, c.sense_seq, &w, sizeof w);
         pthread_mutex_lock(&mu);
         ctl_written++;
         if (c.sense_seq != sense.seq) ctl_late++;      /* a newer update already arrived */
@@ -200,10 +200,10 @@ static int io_write(resmgr_context_t *ctp, io_write_t *msg, struct car_ocb *ocb)
     }
     case DEV_RADIO: {
         if (n == 0 || n > CAR_RADIO_MAX) return EINVAL;
-        struct rl_radio r = { 0, (uint16_t)n };
+        struct sim_radio r = { 0, (uint16_t)n };
         memcpy(buf, &r, sizeof r);
         if (resmgr_msgget(ctp, buf + sizeof r, n, sizeof msg->i) != (ssize_t)n) return EFAULT;
-        sim_send(RL_RADIO_TX, 0, buf, (uint16_t)(sizeof r + n));
+        sim_send(SIM_RADIO_TX, 0, buf, (uint16_t)(sizeof r + n));
         pthread_mutex_lock(&mu); radio_tx++; pthread_mutex_unlock(&mu);
         break;
     }
@@ -221,7 +221,7 @@ static void *net_thread(void *arg) {
     setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
     for (;;) {
         if (!have_welcome && now_ns() - last_hello > 1000000000ull) {
-            sim_send(RL_HELLO, 0, NULL, 0);
+            sim_send(SIM_HELLO, 0, NULL, 0);
             last_hello = now_ns();
         }
         ssize_t n = recv(sock, buf, sizeof buf, 0);
@@ -231,28 +231,28 @@ static void *net_thread(void *arg) {
             usleep(10000);
             continue;
         }
-        if (n < (ssize_t)sizeof(struct rl_hdr)) continue;
-        struct rl_hdr h;
+        if (n < (ssize_t)sizeof(struct sim_hdr)) continue;
+        struct sim_hdr h;
         memcpy(&h, buf, sizeof h);
-        if (h.magic != RL_MAGIC || h.version != RL_VERSION || n < (ssize_t)(sizeof h + h.len)) continue;
+        if (h.magic != SIM_MAGIC || h.version != SIM_VERSION || n < (ssize_t)(sizeof h + h.len)) continue;
         const uint8_t *body = buf + sizeof h;
         uint64_t rx = now_ns();
 
         pthread_mutex_lock(&mu);
         switch (h.type) {
-        case RL_WELCOME:
+        case SIM_WELCOME:
             memcpy(&welcome, body, sizeof welcome);
-            if (welcome.lanes > RL_MAX_LANES) welcome.lanes = RL_MAX_LANES;
+            if (welcome.lanes > SIM_MAX_LANES) welcome.lanes = SIM_MAX_LANES;
             memset(lane_y_cm, 0, sizeof lane_y_cm);
             if (h.len >= sizeof welcome + welcome.lanes * sizeof(int16_t))
                 memcpy(lane_y_cm, body + sizeof welcome, welcome.lanes * sizeof(int16_t));
-            for (int i = 0; i < RL_MAX_LANES; i++) lane_dir[i] = 1;
+            for (int i = 0; i < SIM_MAX_LANES; i++) lane_dir[i] = 1;
             if (h.len >= sizeof welcome + welcome.lanes * (sizeof(int16_t) + 1))
                 memcpy(lane_dir, body + sizeof welcome + welcome.lanes * sizeof(int16_t), welcome.lanes);
             have_welcome = 1;
             break;
-        case RL_SENSE: {
-            struct rl_sense s;
+        case SIM_SENSE: {
+            struct sim_sense s;
             memcpy(&s, body, sizeof s);
             if (s.beams) {
                 uint16_t nb = s.beams > CAR_MAX_BEAMS ? CAR_MAX_BEAMS : s.beams;
@@ -265,17 +265,18 @@ static void *net_thread(void *arg) {
             sense = (struct car_sense){
                 .seq = h.seq, .scan_seq = lidar.scan_seq, .t_ns = h.t_ns, .rx_mono_ns = rx,
                 .speed = s.speed, .accel = s.accel, .lane = s.lane,
-                .crashed = (s.flags & RL_SENSE_CRASHED) != 0, .lanes = welcome.lanes,
+                .crashed = (s.flags & SIM_SENSE_CRASHED) != 0, .lanes = welcome.lanes,
                 .car_length_cm = welcome.car_length_cm, .car_width_cm = welcome.car_width_cm,
-                .lidar_max_cm = s.max_range_cm, .westbound = (s.flags & RL_SENSE_WESTBOUND) != 0,
-                .shoulder_lane = welcome.shoulder_lane, .jolt = (s.flags & RL_SENSE_JOLT) != 0,
+                .lidar_max_cm = s.max_range_cm, .westbound = (s.flags & SIM_SENSE_WESTBOUND) != 0,
+                .shoulder_lane = welcome.shoulder_lane, .jolt = (s.flags & SIM_SENSE_JOLT) != 0,
+                .broken_down = (s.flags & SIM_SENSE_BROKEN_DOWN) != 0,
             };
             memcpy(sense.lane_y_cm, lane_y_cm, sizeof lane_y_cm);
             memcpy(sense.lane_dir, lane_dir, sizeof lane_dir);
             break;
         }
-        case RL_RADIO_RX: {
-            struct rl_radio r;
+        case SIM_RADIO_RX: {
+            struct sim_radio r;
             memcpy(&r, body, sizeof r);
             struct car_radio_frame *f = &ring[ring_count % CAR_RADIO_RING];
             f->index = ring_count + 1;
@@ -287,13 +288,13 @@ static void *net_thread(void *arg) {
             ring_count++;
             break;
         }
-        case RL_BYE:
+        case SIM_BYE:
             ended = 1;
             break;
         }
         int over = ended;
         pthread_mutex_unlock(&mu);
-        if (h.type != RL_WELCOME)
+        if (h.type != SIM_WELCOME)
             MsgSendPulse(wake_coid, -1, wake_code, 0);   /* -1: at this thread's priority */
         if (over) return NULL;                           /* run over: main thread exits */
     }
@@ -315,7 +316,7 @@ int main(int argc, char **argv) {
     }
 
     sock = socket(AF_INET, SOCK_DGRAM, 0);
-    struct sockaddr_in sa = { .sin_family = AF_INET, .sin_port = htons(RL_PORT) };
+    struct sockaddr_in sa = { .sin_family = AF_INET, .sin_port = htons(SIM_PORT) };
     inet_pton(AF_INET, sim_ip, &sa.sin_addr);
     if (connect(sock, (struct sockaddr *)&sa, sizeof sa) == -1) { perror("connect"); return 1; }
 
@@ -360,7 +361,7 @@ int main(int argc, char **argv) {
     if (pthread_create(&tid, &ta, net_thread, NULL) != 0) { perror("net thread"); return 1; }
     pthread_setname_np(tid, "carlink-net");
 
-    printf("carlink %u: devices up, simulator at %s:%d\n", car_id, sim_ip, RL_PORT);
+    printf("carlink %u: devices up, simulator at %s:%d\n", car_id, sim_ip, SIM_PORT);
     fflush(stdout);
     dispatch_context_t *ctp = dispatch_context_alloc(dpp);
     for (;;) {

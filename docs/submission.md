@@ -8,30 +8,21 @@ Relay) and **Best use of QNX-specific Technologies**.
 
 Video rules: under 3 minutes, public on YouTube, no copyrighted music, no third-party
 logos or trademarks on screen. Use plain screen recordings of our own terminal and replay
-page; no music or royalty-free music you have rights to; voice-over in your own voice.
+page; no music.
 
-## Video script (2:46)
+## The videos
 
-Exact links, commands and what to show for each shot: [video-shots.md](video-shots.md).
-Voice-over at an easy pace, about 2.6 words a second.
+Three videos, rendered from code ([how](video-shots.md)). The Devpost video is video 1,
+the architecture (2:46 with the stand-in voice; it must stay under 3:00 with the final
+narration). The other two go in the description as links: video 2, building on Relay (for
+car makers, 3:45), and video 3, the build, the QNX cars and all eleven demos. The narration
+scripts are `viz/video/voice/v1-script.txt`, `v2-script.txt` and `v3-script.txt`.
 
-| Time | On screen | Voice-over |
-|---|---|---|
-| 0:00–0:12 | 3D replay, without Relay, chase camera behind car 5 in fog: the truck appears too late and the cars pile in | "Dense fog. Eight cars at 80 kilometres an hour. One stalled truck. Every winter, this is how pile-ups happen on north Indian expressways." |
-| 0:12–0:27 | Card: "A warning that arrives late saves nobody." | "India has proposed car-to-car radios for new vehicles. But in a car, the software that sends a warning shares one computer with maps, music and every car maker's apps. A late warning saves nobody. That's a real-time problem." |
-| 0:27–0:45 | Card: the Relay API and what Relay does | "So I built Relay: an open car-to-car message layer for QNX. Any car maker's app opens /dev/relay to send and receive. Relay passes messages car to car, signs them, and tells each car where the sender is, without GPS." |
-| 0:45–0:58 | Card: matching lidar gaps | "Each car broadcasts the gaps its lidar measures. The car ahead sees the same gap with its rear lidar that I see with my front lidar. Matching them tells every car who is ahead, and how far." |
-| 0:58–1:20 | Terminal: 8 cars boot in 12 s; `pidin` on a car; replay page: 8 crashed vs 1 | "Every car here is a real QNX 8.0 computer, eight on one laptop. The car that sees the truck warns the cars behind. The warning reaches the back in milliseconds, and each car brakes to its own slot in the queue. Eight crashes become one." |
-| 1:20–1:55 | Terminal: `./demo.sh busy` trace reports, priority 30 vs 10, 0.13 ms vs 400 ms; crash everything: 1 of 8 | "Now make the cars busy. A car maker's app takes 80 percent of every CPU and floods the radio. QNX runs Relay's work for the safety app at the safety app's priority: priority inheritance through message passing. The kernel trace shows it was never held up. Switch inheritance off, and the same trace shows 400 milliseconds of waiting, with the control loop frozen. Then I crash everything at once: Relay killed, and an app hogging the CPU, grabbing memory and flooding the radio. Still one crash." |
-| 1:55–2:18 | 3D replays: overtaking in fog (lidar alone vs asking through Relay), then the pothole under water | "Overtaking in fog, the driver sees 35 metres of the oncoming lane. Before pulling out, the car asks that lane through Relay, and oncoming cars answer: I'm here. Four crashes become none. A pothole under water: no sensor sees it, but the first car's wheel feels it, and every car behind crosses at 30, not 80." |
-| 2:18–2:33 | Terminal: self-test "send works again 12 ms after relayd was killed"; forged warnings without and with signing | "If Relay crashes, apps reconnect in 12 milliseconds. A hacked car forging warnings makes five cars brake for nothing, until Relay's signing is on: then every forgery is dropped." |
-| 2:33–2:46 | End card: results and repository link | "Relay, ChainBreak, and three codelabs for building on QNX. All open source. Thank you." |
-
-Recording tips: keep the Mac otherwise idle; run `./demo.sh` once beforehand so the
-image and builds are warm; record the replay at 1440 px wide or more; use 0.5× playback
-for the warning ripple. In the 3D view, keys C / D / O switch chase, driver's seat and
-overview, 1–8 pick the car to follow, F toggles fog, B shows beacons; add `&t=SECONDS&car=N&cam=drone`
-to the URL to open on a given moment.
+Status on 7 December 2026: videos 1 and 3 were changed after their last narration was
+recorded (the broken-down vehicle demo, honest wording). `video/preview-relay-1-new-demo.mp4`
+and `video/preview-relay-3-new-demo.mp4` carry a stand-in computer voice. The files
+`video/relay-1-*.mp4` and `relay-3-*.mp4` are the older versions; they are replaced once the
+narration for the new scripts is recorded.
 
 ## Devpost description (paste and adjust)
 
@@ -42,8 +33,13 @@ whether a warning still goes out on time when the car's computer is busy with ev
 else. That is exactly what QNX promises: not just that code runs, but when.
 
 ### What it does
-Relay is car software: a vehicle-to-vehicle (V2V) message layer that runs on each car's QNX
-8.0 computer, with the safety and driving apps that use it. Every piece below runs on QNX.
+Relay is a vehicle-to-vehicle (V2V) message layer and protocol that runs on each car's QNX
+8.0 computer. Its one job is to let cars from different makers talk to each other in a
+shared way: who is near, what they report, how urgent it is, and whether the message can be
+trusted. It is not a self-driving system and not a perception system: it does not steer,
+and every car decides for itself what to do with a message. The safety app (ChainBreak) and
+the driving program described below are there to exercise the layer on real QNX and to
+measure it; they are not a product. Every piece below runs on QNX.
 
 **Relay, the message layer** (`relayd`, a QNX resource manager at `/dev/relay`, and the C
 library `librelay`):
@@ -57,7 +53,16 @@ library `librelay`):
 - **Only safety apps may send safety messages**, enforced by the QNX kernel through the
   custom ability `relay/safety`. Car-maker apps run as ordinary users and are refused.
 - **Messages hop car to car** down the line (up to 8 hops), each copy counted once.
-- **Every message is signed**; forged, changed or replayed messages are dropped.
+- **Every message is authenticated**; forged, changed or replayed messages are dropped. Two
+  modes: one key shared by the fleet (HMAC-SHA256; used for the recorded results), or a
+  private key and certificate per vehicle (ECDSA P-256, `relayd -c`), which also drops
+  made-up certificates, a car speaking under another car's id, and revoked cars.
+- **It does not depend on one kind of sensor.** Every beacon says which forward sensors the
+  car has (lidar, radar, camera) and how far they see right now; every warning says what
+  evidence is behind it (lidar, radar, camera, wheel sensor, the car's own state, its
+  driver). Relay carries this; each car's own software decides what it is worth. Here only
+  lidar, wheel and own-state evidence are produced and tested: radar and camera are fields
+  in the protocol, and no radar or camera software exists in the repository.
 - **Every car says where it is without GPS.** Ten beacons a second carry each car's speed and
   the gaps its lidar measures ahead and behind. Matching the same gap measured from both ends
   tells every car which car is ahead, how many cars are between, and how far away a message
@@ -110,6 +115,9 @@ in two parts.
 - A car whose lidar sees danger (a stopped truck, hard braking, a crash) warns the cars
   behind. Each car brakes for its own place in the queue, so the line stops in order
   instead of piling in.
+- A vehicle that has broken down in its lane says so by radio. Each car behind decides what
+  to do: with the vehicle's position unknown and its own lane blocked, it slows to a speed
+  it can stop from within what it sees.
 - A car whose wheel hits a pothole that no lidar or camera can see (under rainwater) warns
   the cars behind in that lane; they slow to 30 km/h before it.
 - The rule throughout: a message can only make a car more careful. No message can make a
@@ -147,7 +155,20 @@ warnings: 4–6 cars brake hard without signing, 0 with it. Overtaking in fog, w
 driver sees only 35 m of the oncoming lane: 4 crashes without Relay, 0 with it (oncoming
 cars answer "I'm in that lane"). A pothole hidden under rainwater: 6 cars hit it at 80 km/h
 without Relay, 1 with it (the first car's wheel feels it; the rest cross at 30). Every number
-is from 3 runs on the 8 QNX cars, and each feature has a switch to turn it off and measure it.
+is from at least 3 runs on the 8 QNX cars, and each feature has a switch to turn it off and
+measure it.
+
+A vehicle broken down in the lane in fog, seven cars behind it: all 7 crash and the vehicle
+is hit without Relay; with Relay, where the vehicle itself warns, nobody crashed in 7 of 7
+runs.
+
+Per-vehicle certificates (one run each): 132 forged warnings signed with a certificate the
+attacker made itself were dropped, 0 cars braked; 114 warnings sent by a real car under
+another car's id were dropped; a car that lies under its own id is accepted, as it must be
+(5 cars brake, the sense check ends it), and after its certificate is revoked all 799 of its
+messages are dropped. A signature takes about 19 µs and a check about 54 µs on a QNX car;
+the worst safety send stayed between 0.26 and 0.63 ms; the radio channel was busy 14.7% of
+the time instead of 6.1%.
 
 A private convoy group of 4 cars with a stranger driving between them: every member found
 the other three and placed them on its radar, both private orders were acknowledged by all,
@@ -176,9 +197,11 @@ QNX boots under Apple's Hypervisor at full speed instead of software emulation.
   waiting for the CPU inside QNX or waiting for data from outside.
 
 ### What's next
-Real vehicle-to-vehicle radio drivers behind `/dev/radio`, per-vehicle certificates
-(IEEE 1609.2), multi-lane ordering, and running ChainBreak against recorded real-world
-lidar.
+Real vehicle-to-vehicle radio drivers behind `/dev/radio`; the IEEE 1609.2 certificate
+format with pseudonym certificates and a revocation list distributed on the air; apps that
+act on another car's reported sight distance; radar and camera evidence from real
+perception software; multi-lane ordering; and running ChainBreak against recorded
+real-world lidar.
 
 ### Evidence of QNX use
 Everything under `car/` is C built with the QNX SDP 8.0 toolchain and runs on QNX 8.0 (8 QEMU
@@ -186,18 +209,19 @@ virtual machines). Where to look:
 
 | File and function | QNX feature | Where it shows |
 |---|---|---|
-| `car/src/relayd.c`: `main`, `io_read`, `io_write`, `io_devctl`, `io_unblock` | Resource manager at `/dev/relay` (`resmgr_attach`, `iofunc_*`, `dispatch_*`), one OCB per app, deferred replies | Video 0:58, `pidin` on car 1 |
-| `car/src/relayd.c`: `main` (`ChannelCreate`, `dispatch_create_channel`) | Message passing with priority inheritance; `-I` sets `_NTO_CHF_FIXED_PRIORITY` to switch it off for the experiment | Video 1:20: request thread at priority 30 vs 10, longest CPU wait 0.132 ms vs 400 ms |
+| `car/src/relayd.c`: `main`, `io_read`, `io_write`, `io_devctl`, `io_unblock` | Resource manager at `/dev/relay` (`resmgr_attach`, `iofunc_*`, `dispatch_*`), one OCB per app, deferred replies | Video 1, scene "relayd.c"; `pidin` on car 1 |
+| `car/src/relayd.c`: `main` (`ChannelCreate`, `dispatch_create_channel`) | Message passing with priority inheritance; `-I` sets `_NTO_CHF_FIXED_PRIORITY` to switch it off for the experiment | Video 1, scene "why QNX": with inheritance relayd waits 66 µs at most, without it 400 ms |
 | `car/src/relayd.c`: `rx_thread`, `sense_thread`, `tx_thread` | `SCHED_FIFO` threads at chosen priorities; pulses (`pulse_attach`, `MsgSendPulse`) | `pidin`: relay-rx 45, relay-sense 25, relay-txq 22 |
 | `car/src/relayd.c`: `may_send_safety` | QNX custom ability `relay/safety` (`procmgr_ability_create`, `iofunc_client_info_able`): only safety apps may send safety messages | `car/run_car.sh` starts Maker A as an ordinary user (`on -u qnxuser`); its log says "Relay refused its safety message (EPERM)"; `relay_selftest` checks it |
-| `car/src/relayd.c`: `make_tag`, `rx_thread` | Signing with the SDP's OpenSSL 3 `libcrypto`; replays dropped | Video 2:18: forged warnings, 5 cars brake vs 0 |
+| `car/src/relayd.c`: `make_tag`, `rx_thread` | Signing with the SDP's OpenSSL 3 `libcrypto`; replays dropped | Video 1, scene "relaying and checking"; `fleet/experiments.sh` forged, replayed and tampered rows |
+| `car/src/relay_cert.c`: `relay_sign`, `relay_verify`, `relay_cert_check` | Per-vehicle ECDSA P-256 signatures and certificates with the SDP's OpenSSL 3 `libcrypto` (`relayd -c`) | `fleet/experiments.sh` rows `cert-*`; `runs/sec-cert-*` |
 | `car/src/carlink.c` | Four more resource managers: `/dev/vehicle/sense`, `lidar`, `control`, `/dev/radio`; controls and raw radio root only | Every run |
 | `car/src/librelay.c`: `relay_send`, `relay_recv` | `TimerTimeout` kernel timeouts on message passing, no polling | `relay_selftest` |
-| `car/src/relay_guard.c` | Supervision and restart (`posix_spawn`, `waitpid`) | Video 2:18: apps reconnect about 12 ms after relayd is killed |
+| `car/src/relay_guard.c` | Supervision and restart (`posix_spawn`, `waitpid`) | `fleet/experiments.sh`: apps reconnect about 12 ms after relayd is killed |
 | `env/set-app-priority-ceiling.sh` | Boot image rebuilt with `procnto -P 21` (`mkifs`): ordinary users capped below every safety program | `fleet/fleet.sh up` |
 | `car/src/relay_chaos.c` | Fault-isolation test as an ordinary user: `/proc/PID/as`, signals, `setrlimit`, priorities | `fleet/experiments.sh` |
 | `car/src/advisor.c`, `car/src/decide.c`: `advisor_ask` | A neural network as its own process: `name_attach` / `name_open`, `MsgSend` with a 2 ms `TimerTimeout`, priority 12 inheriting the driver's 30; `-I` turns inheritance off | `fleet/experiments.sh` rows `advisor-busy*`: 100% in time vs 79% late |
-| `tools/trace_report.py`, `fleet/run.sh` | QNX kernel traces (`tracelogger` on the car, `traceprinter` on the host) analysed for priorities and waits | Video 1:20, the two trace reports |
+| `tools/trace_report.py`, `fleet/run.sh` | QNX kernel traces (`tracelogger` on the car, `traceprinter` on the host) analysed for priorities and waits | Video 1, scene "why QNX": the two trace reports |
 | `env/make-image.sh`, `env/qnx-env.sh`, `car/Makefile` | `mkqnximage --type=qemu`, `qcc -Vgcc_ntoaarch64le` (GCC 12.2), SDP 8.0 | Build and run, below |
 
 The full table, with every file, is in README.md under "Evidence of QNX use".
@@ -211,11 +235,18 @@ earlier code was reused.
   physical world (road, other vehicles, lidar returns, radio) is simulated, like a
   hardware-in-the-loop test bench. No V2V radio hardware was used yet; a real radio driver
   would sit behind `/dev/radio` without changing Relay.
-- Signing uses one key shared by the fleet. A production system would use a certificate
-  per vehicle (IEEE 1609.2), and replay checks rely on the cars' clocks being in step.
+- The recorded results use one key shared by the fleet. Certificate mode gives each
+  vehicle its own key; it follows the approach of IEEE 1609.2 but is not that standard: own
+  certificate format, one certificate per car (no pseudonyms), and the revocation list is a
+  file, not distributed on the air. Replay checks rely on the cars' clocks being in step.
+- Radar and camera exist as protocol fields only. No app acts on another car's reported
+  sight distance yet.
+- The broken-down vehicle result needs that vehicle to run Relay with its computer and
+  radio working. When what blocks the lane cannot warn (the stalled truck), the first car
+  to see it still crashes: 1 of 8.
 - Positions without GPS work for cars in a line in the same lane. Oncoming cars are known to
   be there but not where; busy multi-lane traffic is future work.
-- Each result is from 3 runs. The "crash everything at once" test gives 1 crash with Relay
+- Each result is from 3 runs unless stated; the certificate attack results are one run each. The "crash everything at once" test gives 1 crash with Relay
   and 2 without: too close to claim a difference.
 - Private groups are keyed from a shared code that must be long and random; production
   would use a password-authenticated key exchange or per-vehicle certificates to join.
@@ -237,3 +268,6 @@ when a car drives.
 ### Build and run
 QNX SDP 8.0 (QNX OS 8.0.0); target QEMU `virt` aarch64le (`mkqnximage --type=qemu`);
 toolchain `qcc -Vgcc_ntoaarch64le` (GCC 12.2). Instructions: README.md → "Try it".
+
+### Contact
+GelidGeorge: open an issue on the repository, or write to removed+devpost-qnx@gmail.com.
