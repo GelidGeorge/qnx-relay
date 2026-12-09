@@ -69,9 +69,9 @@ window.FILM = {
              "  [car 2] driver (human + chainbreak): 1501 decisions,",
              "          update-to-decision mean 52.8 us, worst 2271.2 us, no crash"],
       hl: ["qnx800-lean", "gcc_ntoaarch64le", "QNX qnxtarget 8.0.0", "QEMU_virt aarch64le", "0 of 8", "mean 52.8 us"],
-      notes: [{ at: 0.08, t: "<b>Built in Docker</b> with the QNX SDP 8.0 compiler, qcc, for 64-bit ARM." },
+      notes: [{ at: 0.08, t: "<b>Built</b> with the QNX SDP 8.0 compiler, qcc, for 64-bit ARM." },
               { at: 0.34, t: "<b>Eight QNX 8.0 computers</b>: QEMU virtual machines, one per car." },
-              { at: 0.62, t: "<b>A real run</b>: the cars' software on QNX, the road simulated on the Mac." }],
+              { at: 0.62, t: "<b>A real run</b>: the cars' software on QNX, the road simulated on the host computer." }],
       say: "The car software runs on QNX 8: eight virtual machines on one laptop. A simulator on the laptop plays the road, the fog and the radio." },
 
     { kind: "table", chip: "results", title: "What Relay changes (8 QNX cars, at least 3 runs each)", head: ["Situation", "Without", "With Relay"],

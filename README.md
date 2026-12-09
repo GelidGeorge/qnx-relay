@@ -21,7 +21,7 @@ same radio. Their messages are encrypted for the group alone, cars in between pa
 without being able to read them, and each member gets a **radar** of where the others are.
 
 Every car in the demo is a real QNX 8.0 computer (a QEMU virtual machine) running our C
-code. Up to 8 run at once on one Mac. A simulator on the host plays the physical world:
+code. Up to 12 run at once on one Mac (16 GB). A simulator on the host plays the physical world:
 road, lidar in fog, and the radio between cars.
 
 > Video (under 3 minutes): *link added at submission*
@@ -180,14 +180,41 @@ cars never receive their true positions.
 
 ## Try it
 
+### The demo: one drive
+
+Twelve QNX cars on one foggy road, 26 seconds, everything Relay does in one run
+([sim/scenarios/journey.json](sim/scenarios/journey.json)):
+
+- **Overtaking in fog.** Coming the other way, two cars stuck behind a slow car want to
+  pass. With Relay they ask the oncoming lane first, get "I'm in that lane" and wait, and
+  the second keeps room behind for the first. Without it, one pulls out and meets an
+  oncoming car head-on.
+- **A convoy and a private group.** A slow truck asks the cars behind to FOLLOW ME; each
+  car's decision layer answers. The truck and two cars share a group code and exchange a
+  private order; a stranger car between them passes it on and cannot read it.
+- **A pothole under water.** The first car's wheel finds it; the cars behind slow to
+  30 km/h for it.
+- **A broken-down car hidden in fog** blocks the inner lane and says so by radio; the cars
+  ask for gaps and move into the busy outer lane.
+- **QNX under load.** Three cars run a car maker's app that keeps the processor busy 400 ms
+  of every 500 ms, and at 9 s every fault is injected on one car (relayd killed and
+  crashed, an app at priority 63, memory and message floods).
+
+Measured on the 12 QNX cars, three runs of this exact setup on 9-10 December 2026: **without Relay 6
+of 12 cars crash** (a head-on collision and the pile-up behind it) and 2 hit the pothole
+at 52 km/h; **with Relay none crash** and only the first car hits the pothole hard. Control
+deadlines missed with Relay: 51-85 of 31,200 per run, all on the three busy cars; none on
+the car with every fault injected.
+
 ### Just watch (no QNX needed, 1 minute)
 
 ```bash
 ./demo.sh replay        # then open the printed URL
 ```
 
-`viz/demos.html` lists all eleven demos; `./demo.sh replay-breakdown` (or `crash`, `merge`,
-`overtake`, `queue`, `pothole`, `convoy`, `busy`, `everything`, `private`) opens one directly.
+`viz/demos.html` also lists each feature on its own; `./demo.sh replay-fog` (or `breakdown`,
+`crash`, `merge`, `overtake`, `queue`, `pothole`, `convoy`, `busy`, `everything`, `private`)
+opens one directly.
 
 The bundled recordings replay top-down (without Relay above, with Relay below, synced in time)
 and in 3D (`viz/3d.html`, the "3D view" link): a chase camera, the driver's seat or an
@@ -225,7 +252,7 @@ One-time setup (about an hour, mostly downloads). Full walkthrough with explanat
 Then:
 
 ```bash
-./demo.sh                   # 8 cars in fog, without vs with Relay, then the replay
+./demo.sh                   # the drive: 12 cars, without vs with Relay, then the replay
 ./demo.sh busy              # busy cars: QNX as designed vs inheritance off, with kernel traces
 ./fleet/experiments.sh      # every experiment, 3 seeds each -> runs/results.md
 ```

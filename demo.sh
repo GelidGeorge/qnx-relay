@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
-# One command demo: 8 QNX 8.0 cars in fog, without and then with Relay + ChainBreak,
-# then a replay page comparing the two.
+# One command demo: 12 QNX 8.0 cars on one road in fog, without and then with Relay +
+# ChainBreak, then a replay page comparing the two.
 #
-#   ./demo.sh              fog pile-up, without vs with Relay (about 3 minutes)
+#   ./demo.sh              the drive: overtaking, a convoy with a private group, a pothole, a
+#                          broken-down car, a lane change into busy traffic, busy cars and
+#                          every fault on one car, in one run (about 2 minutes)
+#
+# Each feature on its own:
+#   ./demo.sh fog          fog pile-up, without vs with Relay
 #   ./demo.sh breakdown    the stalled vehicle is a Relay car and warns by radio: 8 crashes vs none
 #   ./demo.sh crash        crash site on a two-way road: tailgater, shoulder escape, oncoming cars
 #   ./demo.sh merge        blocked lane: no manoeuvres vs the manoeuvre protocol (lane changes)
@@ -12,8 +17,8 @@
 #   ./demo.sh chaos        crash everything on every car just before the danger (relay_chaos)
 #
 # Bundled recordings (viz/sample/, no QNX needed):
-#   ./demo.sh replay       all eleven demos (viz/demos.html), starting with the fog pile-up
-#   ./demo.sh replay-NAME  one of: breakdown crash merge overtake queue pothole convoy busy
+#   ./demo.sh replay       the drive (viz/demos.html lists it and each feature on its own)
+#   ./demo.sh replay-NAME  one of: fog breakdown crash merge overtake queue pothole convoy busy
 #                          everything private chaos (chaos: an app at priority 63 on stock QNX
 #                          vs everything crashed, locked down)
 #
@@ -21,7 +26,7 @@
 #   FLEET_ACCEL=tcg CARS=4 ./demo.sh   (slower, fewer cars; scenarios use 8 cars by default)
 set -euo pipefail
 cd "$(dirname "$0")"
-WHAT="${1:-fog}"
+WHAT="${1:-journey}"
 PORT="${PORT:-8090}"
 
 serve() {   # $1 $2: world.jsonl paths relative to the repo; $3 $4: optional labels
@@ -37,7 +42,8 @@ serve() {   # $1 $2: world.jsonl paths relative to the repo; $3 $4: optional lab
 S=viz/sample
 case "$WHAT" in
   replay)           echo "All demos: http://127.0.0.1:$PORT/viz/demos.html"
-                    serve $S/fog-without.jsonl $S/fog-with.jsonl ;;
+                    serve $S/journey-without.jsonl $S/journey-with.jsonl "Without Relay" "With Relay + ChainBreak" ;;
+  replay-fog)       serve $S/fog-without.jsonl $S/fog-with.jsonl ;;
   replay-breakdown) serve $S/breakdown-without.jsonl $S/breakdown-with.jsonl \
                           "Broken-down vehicle, without Relay" "It warns through Relay" ;;
   replay-crash)     serve $S/crash-site-without.jsonl $S/crash-site-with.jsonl \
@@ -64,14 +70,15 @@ case "$WHAT" in
 esac
 
 case "$WHAT" in
-  fog|breakdown|crash|merge|overtake|pothole|chaos|busy) ;;
+  journey|fog|breakdown|crash|merge|overtake|pothole|chaos|busy) ;;
   *) sed -n '2,/^set -euo/p' "$0" | sed '$d'; exit 1 ;;
 esac
 
 N="$(./fleet/fleet.sh list | wc -l | tr -d ' ')"
-if [ "$N" -lt 8 ]; then
+NEED=8; [ "$WHAT" = journey ] && NEED=12
+if [ "$N" -lt "$NEED" ]; then
   ./fleet/fleet.sh down >/dev/null 2>&1 || true
-  ./fleet/fleet.sh up 8
+  ./fleet/fleet.sh up "$NEED"
 fi
 ./fleet/run.sh --deploy
 K="-k /tmp/relay/fleet.key"
@@ -79,6 +86,15 @@ SC=sim/scenarios/fog_pileup_multihop.json
 STAMP="$(date +%H%M%S)"
 
 case "$WHAT" in
+  journey)
+    JS=sim/scenarios/journey.json
+    echo "== 1/2 the drive without Relay: each car has only its own eyes and lidar in fog"
+    ./fleet/run.sh "$JS" "demo-$STAMP-journey-without" human | grep -E 'cars crashed|pothole hits|control replies'
+    echo "== 2/2 the same drive with Relay + ChainBreak; at 9 s every fault is injected on car 6"
+    RELAY_OPTS="$K" CHAOS_CARS=6 CHAOS_S=9.0 ./fleet/run.sh "$JS" "demo-$STAMP-journey-with" human+relay | grep -E 'cars crashed|pothole hits|control replies'
+    serve "runs/demo-$STAMP-journey-without/world.jsonl" "runs/demo-$STAMP-journey-with/world.jsonl" \
+          "Without Relay" "With Relay + ChainBreak"
+    ;;
   fog)
     echo "== 1/2 without Relay: drivers rely on their own eyes and lidar in fog"
     ./fleet/run.sh "$SC" "demo-$STAMP-without" human | sed -n '/cars crashed/,/control replies/p'

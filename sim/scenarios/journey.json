@@ -1,0 +1,133 @@
+{
+ "name": "journey",
+ "description": "One drive through fog, everything Relay does on one road: two lanes east (inner lane 0, outer lane 2), one lane west (lane 1), a hard shoulder east. Outer lane: a slow truck (car 1) asks the cars behind to FOLLOW ME and leads a private convoy (cars 2 and 4 share its code; car 3 between them runs the same app with another code). Inner lane: cars 5-8 at 80 km/h. Westbound: a slow car (car 10) with cars 11 and 12 behind it, both wanting 90 km/h; they overtake through the eastbound inner lane when they think it is clear, while cars 5-8 come towards them hidden in the fog. A pothole lies under water in the outer lane at 110 m. At 260 m a broken-down vehicle (car 9, itself a Relay car) blocks the inner lane, hidden by fog: the cars must get into the busy outer lane. Cars 2, 5 and 10 also run a car maker's app that keeps their processor busy 400 ms of every 500 ms.",
+ "tick_hz": 100,
+ "lidar_hz": 20,
+ "lidar_beams": 72,
+ "duration_s": 26,
+ "lanes": [
+  0.0,
+  3.5,
+  -3.5,
+  -6.5
+ ],
+ "lane_dirs": [
+  1,
+  -1,
+  1,
+  1
+ ],
+ "shoulder_lane": 3,
+ "fog": {
+  "lidar_range_m": 35.0,
+  "dropout_at_max_range": 0.3,
+  "noise_m": 0.03
+ },
+ "radio": {
+  "range_m": 300.0,
+  "delay_ms": 2.0,
+  "jitter_ms": 3.0,
+  "loss": 0.05,
+  "rssi_noise_db": 1.5
+ },
+ "cars": [
+  {
+   "id": 1,
+   "x": 150.0,
+   "v": 13.9,
+   "lane": 2,
+   "driver_opts": "-Q 3:follow:20",
+   "app": "on -u qnxuser ./convoy -c K7Q2-M9XD-4TFA-B8RW -n truck -o 8:fuel_stop_at_the_next_services"
+  },
+  {
+   "id": 2,
+   "x": 122.0,
+   "v": 14.5,
+   "lane": 2,
+   "app": "on -u qnxuser ./convoy -c K7Q2-M9XD-4TFA-B8RW -n van",
+   "maker_opts": "-b 400:500 -t 5"
+  },
+  {
+   "id": 3,
+   "x": 92.0,
+   "v": 14.5,
+   "lane": 2,
+   "app": "on -u qnxuser ./convoy -c ZZZZ-OTHER-GROUP-0000 -n stranger"
+  },
+  {
+   "id": 4,
+   "x": 62.0,
+   "v": 14.5,
+   "lane": 2,
+   "app": "on -u qnxuser ./convoy -c K7Q2-M9XD-4TFA-B8RW -n trailer"
+  },
+  {
+   "id": 5,
+   "x": 0.0,
+   "v": 22.2,
+   "lane": 0,
+   "maker_opts": "-b 400:500 -t 5"
+  },
+  {
+   "id": 6,
+   "x": -21.0,
+   "v": 22.2,
+   "lane": 0
+  },
+  {
+   "id": 7,
+   "x": -42.0,
+   "v": 22.2,
+   "lane": 0
+  },
+  {
+   "id": 8,
+   "x": -63.0,
+   "v": 22.2,
+   "lane": 0
+  },
+  {
+   "id": 9,
+   "x": 264.5,
+   "v": 0.0,
+   "lane": 0,
+   "broken_down": true
+  },
+  {
+   "id": 10,
+   "x": 250.0,
+   "v": 11.0,
+   "lane": 1,
+   "westbound": true,
+   "maker_opts": "-b 400:500 -t 5"
+  },
+  {
+   "id": 11,
+   "x": 269.5,
+   "v": 11.0,
+   "lane": 1,
+   "westbound": true,
+   "driver_opts": "-P 25"
+  },
+  {
+   "id": 12,
+   "x": 289.0,
+   "v": 11.0,
+   "lane": 1,
+   "westbound": true,
+   "driver_opts": "-P 25"
+  }
+ ],
+ "potholes": [
+  {
+   "x": 110.0,
+   "lane": 2,
+   "name": "pothole"
+  }
+ ],
+ "obstacles": [],
+ "view_m": [
+  -80,
+  520
+ ]
+}

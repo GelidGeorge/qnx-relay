@@ -389,3 +389,18 @@ relayed, and messages dated in the future. All are now dropped: **35 of 35 pass*
     radar are a library on Relay's ordinary messages and its lidar positioning. Four cars
     shared orders and positions with a stranger driving in the middle of them, who relayed
     every message and could read none.
+14. Everything at once works on 12 QNX cars (`sim/scenarios/journey.json`, `./demo.sh`):
+    overtaking in fog, a convoy with FOLLOW ME and a private group, a pothole, a
+    broken-down car and a lane change into busy traffic, three busy cars and every fault on
+    one car, in one 26-second drive. Three runs of this exact setup (9-10 December 2026):
+    without Relay 6 of 12 cars crash and 2 hit the pothole at 52 km/h every time; with
+    Relay none crash and only the first car hits the pothole hard. Control deadlines missed
+    with Relay: 51-85 of 31,200 per run, all on the three busy cars. Two limits this drive
+    showed, both left as they are: (a) a car warned about braking far ahead in its lane
+    stops where the queue would end and moves on only once its own lidar sees that spot
+    clear; when the braking was planned (a truck slowing for KEEP DISTANCE in a lane that
+    keeps moving) the car waits for good, so the drive's truck asks only FOLLOW ME; (b) run
+    past 26 s, a westbound car that had just overtaken braked for the slow car ahead and
+    stayed stopped with the car behind it. A message that a hazard is over would fix both.
+    With the busy app on all 12 cars at once the host (16 GB, 10 cores) ran out of
+    processor and every car missed deadlines alike, so the busy app runs on three.

@@ -1,8 +1,12 @@
-<!doctype html><meta charset="utf-8"><title>Relay · all demos</title>
+<!doctype html><meta charset="utf-8"><title>Relay · the demo</title>
 <style>body{background:#0d0f14;color:#e6e8ee;font:16px/1.5 -apple-system,system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 20px}
 a{color:#8ab4ff}li{margin:0 0 16px}p{color:#9aa3b2}</style>
-<h1>Relay · all demos</h1>
+<h1>Relay · the demo</h1>
 <p>Each pair was recorded on the QNX 8.0 cars (<code>viz/sample/</code>; <code>./demo.sh</code> records new ones). Left or top: without the feature; right or bottom: with it.</p>
+<h2>The drive: everything in one run</h2>
+<p>Twelve QNX cars on one foggy road for 26 seconds: overtaking in fog, a convoy with a private group, a pothole under water, a broken-down car and a lane change into busy traffic, busy cars, and every fault injected on one car. Without Relay 6 of 12 cars crash; with Relay none do.</p>
+<p><a href="3d.html?a=sample/journey-without.jsonl&b=sample/journey-with.jsonl&la=Without%20Relay&lb=With%20Relay%20%2B%20ChainBreak&car=11">3D view</a> · <a href="index.html?a=sample/journey-without.jsonl&b=sample/journey-with.jsonl&la=Without%20Relay&lb=With%20Relay%20%2B%20ChainBreak">top-down view</a></p>
+<h2>Each feature on its own</h2>
 <ol>
 <li><b>Fog pile-up (radio reaches only two cars)</b><br><a href="3d.html?a=sample/fog-without.jsonl&b=sample/fog-with.jsonl&la=Without%20Relay&lb=With%20Relay%20%2B%20ChainBreak">3D view</a> · <a href="index.html?a=sample/fog-without.jsonl&b=sample/fog-with.jsonl&la=Without%20Relay&lb=With%20Relay%20%2B%20ChainBreak">top-down view</a></li>
 <li><b>Broken-down vehicle in fog: it warns by radio</b><br><a href="3d.html?a=sample/breakdown-without.jsonl&b=sample/breakdown-with.jsonl&la=Without%20Relay&lb=With%20Relay%3A%20the%20vehicle%20warns">3D view</a> · <a href="index.html?a=sample/breakdown-without.jsonl&b=sample/breakdown-with.jsonl&la=Without%20Relay&lb=With%20Relay%3A%20the%20vehicle%20warns">top-down view</a></li>
