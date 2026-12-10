@@ -1,5 +1,5 @@
 #!/bin/sh
-# On a QNX car: start the hardware link, then the driving program, for one run.
+# On a QNX-enabled car: start the hardware link, then the driving program, for one run.
 #   /tmp/relay/run_car.sh CAR_ID MODEL [SIM_IP]
 # MODEL: human | aeb (no Relay), human+relay | aeb+relay (Relay + ChainBreak),
 #        lab-dut | lab-tester (conformance test: device under test / tester, no driving)

@@ -1,4 +1,4 @@
-/* Message format between the world simulator (host) and each QNX car.
+/* Message format between the world simulator (host) and each QNX-enabled car.
  * Mirrors sim/wire.py; keep the two in step. Little-endian, one UDP datagram each:
  * header (24 bytes) + body.
  *   car -> sim : HELLO, CONTROL, RADIO_TX

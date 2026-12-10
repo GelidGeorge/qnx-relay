@@ -1,4 +1,4 @@
-"""Message format between the world simulator (on the host) and each QNX car.
+"""Message format between the world simulator (on the host) and each QNX-enabled car.
 
 The same layout is defined for C in car/include/sim_wire.h; keep the two in step.
 All fields are little-endian. Every message is one UDP datagram:

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one scenario on the QNX fleet: world simulator on this machine, car software on
-# each QNX car. Start the fleet first (fleet/fleet.sh up N) with N >= cars in the scenario.
+# each QNX-enabled car. Start the fleet first (fleet/fleet.sh up N) with N >= cars in the scenario.
 #   fleet/run.sh SCENARIO.json LABEL [MODEL]       MODEL: human | aeb  (default human)
 #   fleet/run.sh --deploy                          build the car software and copy it to every car
 #   APP_CAR=N APP='./ask keep 40' ...  also run your own app on car N (Relay codelab);

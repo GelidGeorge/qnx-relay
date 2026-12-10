@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Protocol conformance test on two QNX cars (car 1: tester on the raw radio, car 2: relayd
+# Protocol conformance test on two QNX-enabled cars (car 1: tester on the raw radio, car 2: relayd
 # under test). Checks relayd against docs/relay-protocol.md. Needs the fleet up (2+ cars).
 #   fleet/conformance.sh [-v]       results: runs/conformance/car1.log; exit 0 = all passed
 set -euo pipefail

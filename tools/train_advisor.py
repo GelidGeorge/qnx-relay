@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Train the car's risk advisor: a 5-8-1 neural network (tanh hidden layer, sigmoid output).
 
-Learns, from the simulator's earlier runs on the QNX cars, how likely a car's situation is
+Learns, from the simulator's earlier runs on the QNX-enabled cars, how likely a car's situation is
 to end in a crash within HORIZON_S seconds. Inputs are what the car itself knows (the same
 five features the driving program computes, decide.c decide_features):
 

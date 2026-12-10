@@ -102,7 +102,7 @@ window.FILM = {
       "Eleven: a private convoy. Four members find each other and share orders. The stranger between them sees four hundred messages, and opens none."),
 
     { kind: "card", chip: "the end", secs: 7, kicker: "Relay + ChainBreak · QNX Global Hackathon", title: "Open source, on QNX 8.0", small: true,
-      points: [{ t: "Every number here was measured on the QNX cars. The road, the fog and the radio are simulated.", at: 0.15 },
+      points: [{ t: "Every number here was measured on the QNX-enabled cars. The road, the fog and the radio are simulated.", at: 0.15 },
                { t: "Three codelabs in the repository show how to build each part.", at: 0.45 }],
       say: "It is all open source. Three codelabs in the repository show how to build each part." },
   ],

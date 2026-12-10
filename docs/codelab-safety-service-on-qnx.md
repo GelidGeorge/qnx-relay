@@ -294,7 +294,7 @@ Every Relay car runs the same design:
 | `bus_send` reconnecting | `librelay`: reconnects by itself, apps never notice |
 | `busd_priorities.py` | `tools/trace_report.py`: also shows who had the CPU while a thread waited |
 
-The fleet experiments that measure all of this on 8 QNX cars are in [results](results.md).
+The fleet experiments that measure all of this on 8 QNX-enabled cars are in [results](results.md).
 
 ## Troubleshooting
 

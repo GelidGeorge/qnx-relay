@@ -1,6 +1,6 @@
 /* relay_conformance: does a Relay implementation follow docs/relay-protocol.md?
  *
- * Two QNX cars, nothing else on the air (scenario sim/scenarios/lab.json):
+ * Two QNX-enabled cars, nothing else on the air (scenario sim/scenarios/lab.json):
  *
  *   car 2, the device under test: carlink, relayd -k KEY, and `relay_conformance -l`, an app
  *     that subscribes to everything and reports back over Relay what relayd delivered to it

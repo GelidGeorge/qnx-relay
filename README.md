@@ -60,7 +60,7 @@ software that sends it shares the computer with infotainment, maps and every car
 own apps. **A warning that arrives late saves nobody.** That is a real-time problem, and
 this is what QNX is for.
 
-## Results (8 QNX cars, dense fog, stalled truck, 80 km/h, gaps of 15–21 m)
+## Results (8 QNX-enabled cars, dense fog, stalled truck, 80 km/h, gaps of 15–21 m)
 
 Every row ran 3 times (3 simulator seeds). Full table, method and kernel traces:
 [docs/results.md](docs/results.md). Reproduce: `fleet/experiments.sh`.
@@ -150,7 +150,7 @@ Every row ran 3 times (3 simulator seeds). Full table, method and kernel traces:
   64 MB. relayd is back within milliseconds and apps reconnect by themselves.
 - **A protocol with a conformance test.** [`docs/relay-protocol.md`](docs/relay-protocol.md)
   defines Relay precisely enough for an independent implementation. `fleet/conformance.sh`
-  checks it on two QNX cars with 35 checks, including 3,000 garbage frames. The test found
+  checks it on two QNX-enabled cars with 35 checks, including 3,000 garbage frames. The test found
   7 places where relayd broke its own spec, all now fixed.
 - **Determinism you can measure.** Mean decision time about 35 µs per 100 Hz tick,
   no control deadlines missed in normal runs; safety message from app to radio usually
@@ -175,14 +175,14 @@ Every row ran 3 times (3 simulator seeds). Full table, method and kernel traces:
  └────────────────────────────────────────────┘      └──────────────────────┘
 ```
 
-All driving decisions are made on the QNX cars. The host only plays the world, and the
+All driving decisions are made on the QNX-enabled cars. The host only plays the world, and the
 cars never receive their true positions.
 
 ## Try it
 
 ### The demo: one drive
 
-Twelve QNX cars on one foggy road, 26 seconds, everything Relay does in one run
+Twelve QNX-enabled cars on one foggy road, 26 seconds, everything Relay does in one run
 ([sim/scenarios/journey.json](sim/scenarios/journey.json)):
 
 - **Overtaking in fog.** Coming the other way, two cars stuck behind a slow car want to
@@ -200,7 +200,7 @@ Twelve QNX cars on one foggy road, 26 seconds, everything Relay does in one run
   of every 500 ms, and at 9 s every fault is injected on one car (relayd killed and
   crashed, an app at priority 63, memory and message floods).
 
-Measured on the 12 QNX cars, three runs of this exact setup on 9-10 December 2026: **without Relay 6
+Measured on the 12 QNX-enabled cars, three runs of this exact setup on 9-10 December 2026: **without Relay 6
 of 12 cars crash** (a head-on collision and the pile-up behind it) and 2 hit the pothole
 at 52 km/h; **with Relay none crash** and only the first car hits the pothole hard. Control
 deadlines missed with Relay: 51-85 of 31,200 per run, all on the three busy cars; none on
@@ -288,7 +288,7 @@ On a car: `/tmp/relay/relay_selftest -r` tests the library, including restart.
 
 ## Repository
 
-- `car/`: everything that runs on a QNX car. In `src/`: `relayd.c` (Relay), `librelay.c`
+- `car/`: everything that runs on a QNX-enabled car. In `src/`: `relayd.c` (Relay), `librelay.c`
   (the library apps use), `carlink.c` (hardware as devices), `driver.c` (driving),
   `chainbreak.c` (the safety app), `manoeuvre.c` (lane changes, overtaking, requests to the
   cars behind), `decide.c` (decision layer: rules, and the client for the advisor),
@@ -303,7 +303,7 @@ On a car: `/tmp/relay/relay_selftest -r` tests the library, including restart.
 - `docs/relay-protocol.md`: the protocol: frame, checks, message types, the manoeuvre
   exchange, what an attacker can and can't do.
 - `sim/`: world simulator and scenarios (standard-library Python).
-- `fleet/`: run N QNX cars (`fleet.sh`), run a scenario (`run.sh`), all experiments (`experiments.sh`).
+- `fleet/`: run N QNX-enabled cars (`fleet.sh`), run a scenario (`run.sh`), all experiments (`experiments.sh`).
 - `viz/`: replay pages, top-down (`index.html`) and 3D (`3d.html`, plain WebGL 2), no
   libraries; `demos.html` lists the eleven demos; sample recordings. `viz/video/`: the three
   videos as code (scenes, diagrams, real terminal captures, narration scripts).

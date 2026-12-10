@@ -74,7 +74,7 @@ window.FILM = {
               { at: 0.62, t: "<b>A real run</b>: the cars' software on QNX, the road simulated on the host computer." }],
       say: "The car software runs on QNX 8: eight virtual machines on one laptop. A simulator on the laptop plays the road, the fog and the radio." },
 
-    { kind: "table", chip: "results", title: "What Relay changes (8 QNX cars, at least 3 runs each)", head: ["Situation", "Without", "With Relay"],
+    { kind: "table", chip: "results", title: "What Relay changes (8 QNX-enabled cars, at least 3 runs each)", head: ["Situation", "Without", "With Relay"],
       rows: [{ c: ["Fog, a broken-down vehicle that warns by radio", "<span class='r'>8 of 8 crash</span>", "<span class='g'>0</span>"] },
              { c: ["Fog, a stalled truck with no radio", "<span class='r'>8 of 8</span>", "<span class='g'>1</span>, the car nobody could warn"] },
              { c: ["Crash site on a two-way road", "<span class='r'>8 of 8</span>", "<span class='g'>1</span>"] },

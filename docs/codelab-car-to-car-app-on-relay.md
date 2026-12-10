@@ -289,7 +289,7 @@ tag that proves it knows the code (HELLO); each pair of members derives a key fr
 public keys and the code; each member hands its own random AES-256 sending key to the
 others under those pair keys (KEY); private messages go out once, under the sender's key
 (DATA, AES-256-GCM). A private message carries no member or group id, and a counter makes
-a recorded copy useless. `convoy -T` on a QNX car runs the library's self-test:
+a recorded copy useless. `convoy -T` on a QNX-enabled car runs the library's self-test:
 
 ```
   two cars with the same code find each other                                ok

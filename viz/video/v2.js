@@ -63,7 +63,7 @@ window.FILM = {
              "    car 5deb8439   59.1 m behind, 1 between  REJECT  too fast to stop in what it sees",
              "    car 78da4314   88.4 m behind, 2 between  REJECT  too fast to stop in what it sees"],
       ok: ["ACCEPT  keeping 40.0 m"], bad: ["REJECT  too fast to stop in what it sees"],
-      say: "On the QNX cars, three cars accept, each with its distance and what it will do. Ask for something unsafe, and every car refuses, with the reason." },
+      say: "On the QNX-enabled cars, three cars accept, each with its distance and what it will do. Ask for something unsafe, and every car refuses, with the reason." },
 
     { kind: "replay", chip: "convoy in fog", runs: [{ run: "convoy-without", label: "No Relay" }, { run: "convoy-with", label: "FOLLOW ME, KEEP DISTANCE, STOP through Relay" }],
       car: 3, cam: "chase", t0: 5, t1: 30, pad: 1.0, flat: true,

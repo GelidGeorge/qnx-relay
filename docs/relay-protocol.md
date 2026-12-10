@@ -298,7 +298,7 @@ first byte   rest of the payload
 
 ## What an attacker can do, and what stops it
 
-The results are medians over 3 runs on 8 QNX cars; see [results.md](results.md).
+The results are medians over 3 runs on 8 QNX-enabled cars; see [results.md](results.md).
 
 | Attack | Defence | Result |
 |---|---|---|
@@ -335,7 +335,7 @@ the transmitter's); a certificate's number is on the car's revocation list (*rev
 send time is more than 1 s off (*replay*); or the Relay id it uses was heard in the last 2 s
 with a different certificate (*id clash*: a car speaking under another car's id).
 
-Measured on 8 QNX cars, 7 December 2026 (one run each; `runs/sec-cert-*`):
+Measured on 8 QNX-enabled cars, 7 December 2026 (one run each; `runs/sec-cert-*`):
 
 | Attack | Result |
 |---|---|
@@ -346,7 +346,7 @@ Measured on 8 QNX cars, 7 December 2026 (one run each; `runs/sec-cert-*`):
 | A real car lies under its own id ("stopped object ahead", clear road) | accepted, as it must be: 5 cars brake, the sense check ends it |
 | The same car, after its certificate number is put on the revocation list | 799 of its messages dropped; 0 cars brake |
 
-Cost on the QNX cars: one signature takes about 19 µs and one check about 54 µs (`openssl
+Cost on the QNX-enabled cars: one signature takes about 19 µs and one check about 54 µs (`openssl
 speed ecdsap256` on a car). Worst safety send, app to radio, over three fog runs: 0.26 to
 0.63 ms, the same range as shared-key mode. Frames grow by 233 bytes (sent by the
 originator) or 338 bytes (relayed), so the radio channel was busy 14.7% of the time
@@ -381,7 +381,7 @@ revocation). It is not an implementation of that standard, and these are its lim
 
 ## Conformance test
 
-`fleet/conformance.sh` checks an implementation against this document on two QNX cars:
+`fleet/conformance.sh` checks an implementation against this document on two QNX-enabled cars:
 - Car 1 is the tester. It runs no relayd and talks straight to the radio. It builds frames
   by hand, good and bad, and signs them with its own code, written from this document.
 - Car 2 runs the relayd under test, plus an app that reports back over Relay what it was

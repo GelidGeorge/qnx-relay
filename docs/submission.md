@@ -15,7 +15,7 @@ page; no music.
 Three videos, rendered from code ([how](video-shots.md)). The Devpost video is video 1,
 the architecture (2:46 with the stand-in voice; it must stay under 3:00 with the final
 narration). The other two go in the description as links: video 2, building on Relay (for
-car makers, 3:45), and video 3, the build, the QNX cars and all eleven demos. The narration
+car makers, 3:45), and video 3, the build, the QNX-enabled cars and all eleven demos. The narration
 scripts are `viz/video/voice/v1-script.txt`, `v2-script.txt` and `v3-script.txt`.
 
 Status on 7 December 2026: videos 1 and 3 were changed after their last narration was
@@ -155,7 +155,7 @@ warnings: 4–6 cars brake hard without signing, 0 with it. Overtaking in fog, w
 driver sees only 35 m of the oncoming lane: 4 crashes without Relay, 0 with it (oncoming
 cars answer "I'm in that lane"). A pothole hidden under rainwater: 6 cars hit it at 80 km/h
 without Relay, 1 with it (the first car's wheel feels it; the rest cross at 30). Every number
-is from at least 3 runs on the 8 QNX cars, and each feature has a switch to turn it off and
+is from at least 3 runs on the 8 QNX-enabled cars, and each feature has a switch to turn it off and
 measure it.
 
 A vehicle broken down in the lane in fog, seven cars behind it: all 7 crash and the vehicle
@@ -166,7 +166,7 @@ Per-vehicle certificates (one run each): 132 forged warnings signed with a certi
 attacker made itself were dropped, 0 cars braked; 114 warnings sent by a real car under
 another car's id were dropped; a car that lies under its own id is accepted, as it must be
 (5 cars brake, the sense check ends it), and after its certificate is revoked all 799 of its
-messages are dropped. A signature takes about 19 µs and a check about 54 µs on a QNX car;
+messages are dropped. A signature takes about 19 µs and a check about 54 µs on a QNX-enabled car;
 the worst safety send stayed between 0.26 and 0.63 ms; the radio channel was busy 14.7% of
 the time instead of 6.1%.
 
@@ -260,7 +260,7 @@ earlier code was reused.
 I designed and built this with Claude (Anthropic) as a coding partner, through Claude Code:
 it wrote much of the code and documentation from my direction, ran the experiments on the
 QNX fleet and helped debug QNX boot and timing problems. Every result was measured on the
-QNX cars, not written by hand, and the scripts to reproduce each one are in the repository.
+QNX-enabled cars, not written by hand, and the scripts to reproduce each one are in the repository.
 Inside the car, the "AI" is the risk advisor: a tiny neural network I trained on the fleet's
 own runs (`tools/train_advisor.py`, plain Python), running on QNX. No cloud model is involved
 when a car drives.

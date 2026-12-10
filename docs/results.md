@@ -18,7 +18,7 @@ everything with `fleet/experiments.sh` (about 90 minutes); this table is its out
   computer and radio work). It sends `HAZARD_BREAKDOWN` every 200 ms. The seven cars behind
   cannot place it yet (it is beyond their lidar), so the warning is advice: each car slows to
   a speed it can stop from within what it sees, and its own lidar decides the rest. Measured
-  on the QNX cars, 7 December 2026: without Relay 8 of 8 crash (the vehicle is hit too); with
+  on the QNX-enabled cars, 7 December 2026: without Relay 8 of 8 crash (the vehicle is hit too); with
   Relay 0 of 8 in 7 of 7 runs. Car 2 hears the warning at 3.54 s, 50 m away, and car 8, about
   180 m away, 20 ms later; car 2 still cannot stop in the 35 m it sees and takes the hard
   shoulder. With the stalled truck of the other scenes, which has no radio, the first car
@@ -389,7 +389,7 @@ relayed, and messages dated in the future. All are now dropped: **35 of 35 pass*
     radar are a library on Relay's ordinary messages and its lidar positioning. Four cars
     shared orders and positions with a stranger driving in the middle of them, who relayed
     every message and could read none.
-14. Everything at once works on 12 QNX cars (`sim/scenarios/journey.json`, `./demo.sh`):
+14. Everything at once works on 12 QNX-enabled cars (`sim/scenarios/journey.json`, `./demo.sh`):
     overtaking in fog, a convoy with FOLLOW ME and a private group, a pothole, a
     broken-down car and a lane change into busy traffic, three busy cars and every fault on
     one car, in one 26-second drive. Three runs of this exact setup (9-10 December 2026):
