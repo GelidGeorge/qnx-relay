@@ -39,20 +39,20 @@ hvf configurations that fail without the patch:
 
 ## Timing (`codelab/jitter.c`)
 
-The test runs at SCHED_FIFO priority 50 with absolute `clock_nanosleep`, 3,000 wakeups per run. *Late* is measured from the requested absolute time. *Period jitter* is the largest change in lateness between consecutive wakeups. Host load average was 4–7.
+The test runs at SCHED_FIFO priority 50 with absolute `clock_nanosleep`, 3,000 wakeups per run. *Late* is measured from the requested absolute time. *Period jitter* is the largest change in lateness between consecutive wakeups. Host load average was 4-7.
 
 | Setup | Period | Mean late | Max late | Max period jitter |
 |---|---|---|---|---|
-| TCG, stock QEMU | 1 ms | 1.3–1.6 ms | 12–15 ms | (not measured) |
-| hvf, patch steps 1–3 only | 1 ms | 0.95–1.05 ms | 5.9–6.6 ms | (not measured) |
+| TCG, stock QEMU | 1 ms | 1.3-1.6 ms | 12-15 ms | (not measured) |
+| hvf, patch steps 1-3 only | 1 ms | 0.95-1.05 ms | 5.9-6.6 ms | (not measured) |
 | hvf, guest CPUs kept busy (no WFI) | 1 ms | 0.10 ms | 0.40 ms | (not measured) |
-| **hvf, full patch** | **1 ms** | 0.3–0.96 ms (tick phase) | 0.4–1.1 ms | **~0.1 ms** in 3 of 4 runs, 1 ms once |
-| hvf, full patch | 10 ms | 0.9–1.0 ms | 14–15 ms | 13–14 ms (about 10 of 3,000 wakeups) |
+| **hvf, full patch** | **1 ms** | 0.3-0.96 ms (tick phase) | 0.4-1.1 ms | **~0.1 ms** in 3 of 4 runs, 1 ms once |
+| hvf, full patch | 10 ms | 0.9-1.0 ms | 14-15 ms | 13-14 ms (about 10 of 3,000 wakeups) |
 
-The steady 0.3–1 ms of lateness comes from QNX's 1 ms clock tick. Absolute timers fire on tick boundaries, so the start phase sets the offset. Real hardware behaves the same way. What matters for a periodic loop is the variation, about 100 µs.
+The steady 0.3-1 ms of lateness comes from QNX's 1 ms clock tick. Absolute timers fire on tick boundaries, so the start phase sets the offset. Real hardware behaves the same way. What matters for a periodic loop is the variation, about 100 µs.
 
 ## Remaining risk
 
-There are occasional spikes of 10–25 ms, mostly in longer idle periods (10 ms loop), about 0.3–1% of wakeups. They're probably the host: macOS scheduling while other work runs. Raising the vCPU threads' QoS to user-interactive didn't clearly help, so that change was dropped. Mitigations:
+There are occasional spikes of 10-25 ms, mostly in longer idle periods (10 ms loop), about 0.3-1% of wakeups. They're probably the host: macOS scheduling while other work runs. Raising the vCPU threads' QoS to user-interactive didn't clearly help, so that change was dropped. Mitigations:
 - For recorded runs, keep the Mac otherwise idle.
 - Let the analyzer label a miss with no guest-side cause in the trace as "host/hypervisor interference" rather than blaming a task.

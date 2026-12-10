@@ -1,4 +1,4 @@
-# Day 1 checkpoint: can a fleet of QNX cars run on one Mac? — PASSED
+# Day 1 checkpoint: can a fleet of QNX cars run on one Mac? Passed
 
 Date: 2026-12-01. Mac: Apple Silicon, 10 cores, 16 GB memory.
 Each car is a separate QNX 8.0 virtual machine (QEMU, 1 CPU, 512 MB, same disk image

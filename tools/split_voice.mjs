@@ -85,7 +85,7 @@ scenes.forEach((say, si) => {
   const got = spoken(jPrev, j), want = rate * chars;
   const ends = sent.slice(k0, k1 + 1).map((s, n) => { const e = endOf[k0 + n]; return e > 0 ? +(P[e].a + 0.12).toFixed(3) : null; });
   cuts.push({ start: +from.toFixed(3), end: +to.toFixed(3), ends });
-  console.log(`scene ${String(si + 1).padStart(2)}: ${from.toFixed(2)}–${to.toFixed(2)} s  speech ${got.toFixed(1)} s, expected ${want.toFixed(1)} s (${got > want ? "+" : ""}${((got / want - 1) * 100).toFixed(0)}%)  pause after ${P[j].len.toFixed(2)} s  “…${sent[k1].text.slice(-28)}”`);
+  console.log(`scene ${String(si + 1).padStart(2)}: ${from.toFixed(2)}-${to.toFixed(2)} s  speech ${got.toFixed(1)} s, expected ${want.toFixed(1)} s (${got > want ? "+" : ""}${((got / want - 1) * 100).toFixed(0)}%)  pause after ${P[j].len.toFixed(2)} s  “…${sent[k1].text.slice(-28)}”`);
   if (process.argv.includes("--near")) console.log("      pauses near: " + P.filter(q => Math.abs(q.a - P[j].a) < 3.2 && q.len < 9).map(q => `${q.a.toFixed(2)}(${q.len.toFixed(2)})`).join(" "));
   from = to; k0 = k1 + 1;
 });

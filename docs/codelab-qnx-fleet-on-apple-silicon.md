@@ -8,7 +8,7 @@ about 0.1 ms of jitter.
 
 **Why this matters:** most people run QNX on a Mac with QEMU's software emulation (TCG),
 because QEMU's Apple Hypervisor support (hvf) can't boot the QNX image. Software
-emulation works, but timer wakeups arrive 1–15 ms late, which hides exactly the
+emulation works, but timer wakeups arrive 1-15 ms late, which hides exactly the
 real-time behaviour you want to study on QNX. This codelab shows why hvf fails, fixes it
 with a small local QEMU patch, and measures the difference.
 
@@ -124,9 +124,9 @@ Our results (3,000 wakeups, SCHED_FIFO 50):
 
 | Setup | Mean late | Worst late | Period-to-period jitter |
 |---|---|---|---|
-| Software emulation (TCG) | 1.3–1.6 ms | 12–15 ms | large |
-| hvf, fixes 1–3 only | ~1 ms | 6 ms | ~1 ms |
-| **hvf, all four fixes** | 0.3–0.96 ms (QNX 1 ms tick phase) | 0.4–1.1 ms | **~0.1 ms** |
+| Software emulation (TCG) | 1.3-1.6 ms | 12-15 ms | large |
+| hvf, fixes 1-3 only | ~1 ms | 6 ms | ~1 ms |
+| **hvf, all four fixes** | 0.3-0.96 ms (QNX 1 ms tick phase) | 0.4-1.1 ms | **~0.1 ms** |
 
 And the fleet round trip (`fleet-timing/`: simulator on the Mac → car → simulator, 100 Hz, 10 s):
 
@@ -161,8 +161,8 @@ waits. See `docs/results.md` for how we used it to prove priority inheritance at
   starves the login. `./fleet/fleet.sh down` and boot again (the disks are throwaway).
 - **`make: Clock skew detected`:** the container clock trails the Mac's. `fleet/run.sh
   --deploy` always rebuilds (`make -B`).
-- **Occasional 10–25 ms timer spikes:** host scheduling on macOS. Keep the Mac otherwise
+- **Occasional 10-25 ms timer spikes:** host scheduling on macOS. Keep the Mac otherwise
   idle when measuring. A QNX kernel trace tells host delays (no guest thread waiting for
   the CPU) apart from guest ones.
-- **No Apple Silicon?** Everything runs with `FLEET_ACCEL=tcg` and stock QEMU, just with
+- **No Apple Silicon?** Everything runs with `FLEET_ACCEL=tcg` and stock QEMU, with
   fewer cars and more jitter.

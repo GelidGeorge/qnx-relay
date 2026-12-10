@@ -57,7 +57,7 @@ than the gap breaks the chain; then messages arrive "position unknown"), and one
 Multi-hop run (50 m radio): all 7 cars behind were warned within 10 ms of car 1's
 warning; car 8 got it after 3 hops. Each car knew the hazard's distance and the cars in
 between exactly (car 2: 50.7 m / 1 car ... car 8: 186.2 m / 7 cars). All 7 stopped with
-3–7 m between cars.
+3-7 m between cars.
 
 Timing inside the cars: safety message from app write to radio, worst 71 µs; radio in to
 relayed copy out, worst 99 µs; driving decision, mean 35 µs; 0 missed control deadlines.

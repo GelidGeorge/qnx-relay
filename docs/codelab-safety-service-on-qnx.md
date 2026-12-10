@@ -11,7 +11,7 @@ lines. Step by step, you'll make sure that:
 
 | Step | Threat | QNX feature that stops it |
 |---|---|---|
-| 1 | — | **Resource manager**: a service is a file. `echo` and `cat` work on it |
+| 1 | None | **Resource manager**: a service looks like a file. `echo` and `cat` work on it |
 | 2 | A busy app delays a safety message | **Priority inheritance** through message passing |
 | 3 | An ordinary app sends a safety message | **Custom abilities** (`procmgr_ability_create`) |
 | 4 | An app raises its own priority above the safety programs | **`procnto -P`**: the kernel's ceiling for ordinary users |
@@ -220,7 +220,7 @@ to a core file. Until that finishes, the dead process still holds its clients: t
 blocked, not failed. In our fleet, relayd's 8 MB dump froze every car's driving program for
 about **300 ms**. With `RLIMIT_CORE` 0 (set in `guard`), the driving program waited at most
 2.6 ms. For a safety service a fast restart is worth more than a full dump. In production,
-start `dumper -b` to log just a backtrace.
+start `dumper -b` to log only a backtrace.
 
 **Why no thread of a safety service may sit below the apps.** A process is only gone when
 **all** its threads have run to their end, and a thread that's waiting for the CPU can't

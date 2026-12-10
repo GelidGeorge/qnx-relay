@@ -121,7 +121,7 @@ keeping the CPU busy:
 - Bulk traffic waits in its own rate-limited queue, so it never sits in front of safety.
   Measured: with Maker A flooding map tiles and hogging the CPU on every car, the safety
   send took under 0.5 ms. With one shared queue (`relayd -n`, experiment only), warnings
-  waited up to 0.83 s behind tiles (4 s, and 4–5 crashes, while the send queue still ran
+  waited up to 0.83 s behind tiles (4 s, and 4-5 crashes, while the send queue still ran
   below the apps).
 - `/dev/relay` requests are served at the requesting app's priority (QNX priority
   inheritance through message passing), so a busy lower-priority app cannot hold up the
@@ -226,7 +226,7 @@ two 8-byte tags when signing is on: the originator's, and the transmitting car's
   the fields it fills in on the way (its id, lidar gaps, speed, distance along the chain)
   can't be changed either. A beacon is accepted once: a second copy, re-sent from
   elsewhere with a different signal strength, is ignored. Tested: forged warnings from a
-  hacked car made 5–7 cars brake hard without signing, and 0 with it; replayed and
+  hacked car made 5-7 cars brake hard without signing, and 0 with it; replayed and
   tampered messages were all dropped. A production system would use per-vehicle
   certificates (IEEE 1609.2) instead of a shared fleet key.
 - **Lies from a car that holds the key:** signing proves who sent a message, not that it

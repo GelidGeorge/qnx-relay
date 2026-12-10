@@ -11,7 +11,7 @@ The C definitions are in `car/include/relay.h`; how to write an app is in
 
 ## The three rules
 
-1. **Safety first, by the kernel.** Safety messages (types `0x0000–0x00FF`) are sent at once,
+1. **Safety first, by the kernel.** Safety messages (types `0x0000-0x00FF`) are sent at once,
    at the sending app's priority (QNX priority inheritance through message passing). Only a
    program holding the QNX ability `relay/safety` may send them. Everything else waits in
    queues below them.
@@ -44,7 +44,7 @@ Fields filled in by each car that transmits a copy: `sender`, `hops`, `age_us`,
 Receiving, in this order:
 0. Drop if the frame is malformed or breaks the sending rules (`rx_bad`): wrong magic or
    version, shorter than the envelope, `len` longer than the frame, no such urgency, a
-   safety type (`0x0000–0x00FF`) at any urgency but SAFETY or SAFETY with any other type,
+   safety type (`0x0000-0x00FF`) at any urgency but SAFETY or SAFETY with any other type,
    hop limit over 16, or `hops` already past the hop limit. No car sends these.
 1. Drop if the hop tag is missing or wrong (`tampered`).
 2. Drop if the originator's tag is missing or wrong (`bad_sig`).

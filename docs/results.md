@@ -9,7 +9,7 @@ everything with `fleet/experiments.sh` (about 90 minutes); this table is its out
 ## Scenarios
 
 - **Fog pile-up** (`sim/scenarios/fog_pileup.json`): one lane plus a hard shoulder, dense
-  fog (lidar sees 35 m), 8 cars at 80 km/h with uneven gaps of 15.5–21 m, a stalled truck
+  fog (lidar sees 35 m), 8 cars at 80 km/h with uneven gaps of 15.5-21 m, a stalled truck
   in the lane. Radio reaches 300 m.
 - **Multi-hop** (`fog_pileup_multihop.json`): the same, but the radio reaches only 50 m
   (about two cars), so warnings must be relayed car to car.
@@ -52,7 +52,7 @@ everything with `fleet/experiments.sh` (about 90 minutes); this table is its out
 - **Jamming**: fog pile-up with 50%, 90% and 100% of radio messages lost for the whole run.
 - **Merge** (`merge.json`): two lanes the same way in fog. Car 1 crashed earlier and
   blocks lane 0 300 m ahead; it keeps warning. Cars 2 and 3 in lane 0 must get into lane 1,
-  which is busy (cars 4–7, 14 m apart, no gap). Car 8 is an old car without Relay, coming
+  which is busy (cars 4-7, 14 m apart, no gap). Car 8 is an old car without Relay, coming
   up fast (108 km/h) in lane 0: anything left standing in lane 0 is in its way. Car 1 is
   not counted in the crashes (it was wrecked before the run).
   - **no manoeuvres** (`driver -M`): ChainBreak as before, cars queue in lane 0.
@@ -66,24 +66,24 @@ everything with `fleet/experiments.sh` (about 90 minutes); this table is its out
   Car 1 is slow (40 km/h). Car 2 follows it and wants to drive at 90 km/h (`driver -P 25`),
   so it overtakes through the oncoming lane once its own lidar sees that lane clear, but
   in fog it sees only 35 m of it. Cars 3, 4 and 5 come the other way at 80 km/h, hidden in
-  the fog 230–310 m ahead.
+  the fog 230-310 m ahead.
   - **no Relay**: car 2 decides on its lidar alone.
   - **Relay**: car 2 first asks the oncoming lane ("I want to overtake through your lane");
     an oncoming car answers "I'm in that lane, coming towards you" until it has gone past.
     Any answer holds the pass. Silence doesn't allow one: car 2 still needs its own lidar
     to see the lane clear.
-  - **old oncoming cars**: the same with Relay, but cars 3–5 are old cars without Relay, so
+  - **old oncoming cars**: the same with Relay, but cars 3-5 are old cars without Relay, so
     nobody can answer.
 
 - **Pothole** (`pothole.json`): monsoon rain on a two-way road, one lane each way. A deep
   pothole lies under water in the eastbound lane: no lidar or camera sees it, but a wheel
-  feels it (the suspension's jolt). Cars 1–6 drive east at 80 km/h, 60 m apart; car 7
+  feels it (the suspension's jolt). Cars 1-6 drive east at 80 km/h, 60 m apart; car 7
   comes the other way. Without Relay; with Relay, where a car that feels the pothole warns
   the cars behind "pothole N m behind me" and a warned car slows to 30 km/h for it. Hitting
   it above 40 km/h counts as a hard hit (tyre, wheel or suspension damage, or a swerve).
 
 - **Convoy** (`convoy.json`): fog (lidar 60 m) on a two-way road. Car 1, a slow truck at
-  50 km/h, leads; cars 2–7 come up behind it at 60 km/h, about 30 m apart. With Relay the
+  50 km/h, leads; cars 2-7 come up behind it at 60 km/h, about 30 m apart. With Relay the
   truck asks the cars behind: at 2 s FOLLOW ME at 20 m, at 12 s KEEP DISTANCE 40 m (it is
   about to brake), at 22 s STOP 90 m ahead (a level crossing). Each car's decision layer
   answers ACCEPT or REJECT. Without Relay the truck stops at the same place, and the cars
@@ -186,10 +186,10 @@ Notes on the numbers:
 - **A lying car with the key** can't be stopped by signing. The sense check catches it
   where a car can see the claimed spot (1 car per run here; 4 cars stopped for nothing
   instead of 5). The car right behind the liar can't see past it, so it brakes and, since
-  "15 m ahead" leaves no room, swerves onto the clear shoulder (1–2 cars). Nobody crashes.
+  "15 m ahead" leaves no room, swerves onto the clear shoulder (1-2 cars). Nobody crashes.
   The real fix is per-vehicle certificates, so the liar can be reported and revoked.
 - **Jamming**: losing half the messages changes nothing (warnings repeat every 200 ms and
-  travel several paths). At 90% lost, 4–5 crashes; at 100%, 8, exactly as without Relay.
+  travel several paths). At 90% lost, 4-5 crashes; at 100%, 8, exactly as without Relay.
   Jamming makes Relay useless, never harmful: each car's own lidar still works.
 - **Merge**: without manoeuvres, cars 2 and 3 queue behind the wreck and the old car hits
   the queue (2 crashes). With the protocol, lane-1 cars ahead of a requester speed up and
@@ -203,7 +203,7 @@ Notes on the numbers:
   Mac's own load; the safety send stays under 0.5 ms. Eight virtual machines
   share one Mac, so a car is sometimes paused by the host. The kernel traces below
   separate host pauses from QNX.
-- **C (no urgency levels) now gives 1 crash, where it used to give 4–5.** Nothing in C
+- **C (no urgency levels) now gives 1 crash, where it used to give 4-5.** Nothing in C
   changed; the fix for *crash everything* did. relayd's send queue used to run at priority
   15, below Maker A's busy thread (20), so during each 400 ms burst nothing left the shared
   queue, and a warning waited behind map tiles for up to 4 s (about 1,200 relayed copies
@@ -220,16 +220,16 @@ Notes on the numbers:
 - **Convoy** (7 cars): without Relay, 6 cars crash: the truck's stop comes out of the fog
   too late for cars 30 m apart. With Relay, every car accepted FOLLOW ME (keeping 33 m, more than
   the 20 m asked, because that is the least it can stop from at 50 km/h), KEEP
-  DISTANCE and STOP, and came to a stop behind the truck, 3–46 m apart: 0 crashes in every run. (The run
+  DISTANCE and STOP, and came to a stop behind the truck, 3-46 m apart: 0 crashes in every run. (The run
   lasts 50 s so that the last car has stopped too.) With the advisor also on, 0 crashes;
-  it slowed the cars earlier, so at 50 s the last 2–3 were still closing up below 25 km/h. One busy
+  it slowed the cars earlier, so at 50 s the last 2-3 were still closing up below 25 km/h. One busy
   run had a 6.2 ms worst safety send, where the others stay under 1 ms; Maker A burns the
   CPU, and the Mac pauses virtual machines under load. It changed nothing here.
 - **Private convoy** (3 runs, from the apps' own reports; not in the table): every member
   found the other three, and its radar placed them correctly (the trailer: last 32 m
   behind, van 63 m ahead with 1 car between, lead 84 m ahead with 2 between). Both orders
-  were acknowledged by all three members in every run. Each member opened 130–134 private
-  messages; the stranger saw 398–403, opened 0 and joined nobody. No genuine message was
+  were acknowledged by all three members in every run. Each member opened 130-134 private
+  messages; the stranger saw 398-403, opened 0 and joined nobody. No genuine message was
   taken for a replay. `convoy -T` (replayed, changed, overtaking and late-joining cases)
   passes 10 of 10 on QNX.
 - **Risk advisor**: asked 9,975 times over the three busy runs (every car, ten times a
@@ -358,7 +358,7 @@ relayed, and messages dated in the future. All are now dropped: **35 of 35 pass*
 5. Relay recovers from its own crash without the cars noticing (1 crash, as normal), even
    when, on every car at once, relayd is killed and crashes and a car maker's app hogs the
    CPU, crashes, grabs memory, tries the controls and floods the radio.
-6. Signing turns a forged-warning attack that made 6–7 cars brake hard into nothing, the
+6. Signing turns a forged-warning attack that made 6-7 cars brake hard into nothing, the
    signed send time does the same for a replayed genuine warning, and hop tags drop
    messages changed on the way.
 7. A hacked car that holds the key can still make cars brake, but not crash: every

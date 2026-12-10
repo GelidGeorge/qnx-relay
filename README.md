@@ -60,7 +60,7 @@ software that sends it shares the computer with infotainment, maps and every car
 own apps. **A warning that arrives late saves nobody.** That is a real-time problem, and
 this is what QNX is for.
 
-## Results (8 QNX-enabled cars, dense fog, stalled truck, 80 km/h, gaps of 15–21 m)
+## Results (8 QNX-enabled cars, dense fog, stalled truck, 80 km/h, gaps of 15-21 m)
 
 Every row ran 3 times (3 simulator seeds). Full table, method and kernel traces:
 [docs/results.md](docs/results.md). Reproduce: `fleet/experiments.sh`.
@@ -79,13 +79,13 @@ Every row ran 3 times (3 simulator seeds). Full table, method and kernel traces:
 | Same busy cars, but no urgency levels: safety waits behind bulk data | 1, but warnings wait up to 0.83 s behind map tiles instead of under 0.5 ms |
 | **Crash everything**, on every car at once: relayd killed and crashed, a car maker's app hogging the CPU, crashing, grabbing memory, trying the controls, flooding the radio | **1**, as with nothing wrong (8 before the fixes this test led to) |
 | Relay killed on a car just before the danger | 1: restarted at once, apps reconnect in ~11 ms |
-| A hacked car forges warnings on a clear road, no signing | 0 crashes, but 6–7 cars brake hard and 3 swerve onto the shoulder for nothing |
+| A hacked car forges warnings on a clear road, no signing | 0 crashes, but 6-7 cars brake hard and 3 swerve onto the shoulder for nothing |
 | Same, with Relay's message signing | 0 cars react; all 402 forgeries dropped |
 | A hacked car replays a genuine recorded warning, no signing | 0 crashes, but 4 cars brake hard for nothing |
 | Same, with signing (signed send time) | 0 cars react; all 393 replayed copies dropped as too old |
 | A hacked car changes messages on the way, keeping genuine signatures | 1 (no effect); hop tags drop all 743 changed copies |
 | A hacked car **that holds the key** lies about a stopped object | 0 crashes; cars that can see the spot drop the lie (4 cars stop for nothing instead of 5) |
-| Radio jammed: half / 90% / all messages lost | 1 / 4–5 / 8: never worse than no Relay |
+| Radio jammed: half / 90% / all messages lost | 1 / 4-5 / 8: never worse than no Relay |
 | **Lane 0 blocked ahead, lane 1 busy, an old car without Relay behind**, no manoeuvres | 2: the old car hits the cars queued in lane 0 |
 | Same, with the **manoeuvre protocol** (request, accept, reject; move only when the own lidar sees the gap) | **1**: both cars merge out; only the old car crashes, into the wreck |
 | Same, a hacked car sends fake "I'm making room" answers, cars that trust them | 3: a side collision |
@@ -206,7 +206,7 @@ at 52 km/h; **with Relay none crash** and only the first car hits the pothole ha
 deadlines missed with Relay: 51-85 of 31,200 per run, all on the three busy cars; none on
 the car with every fault injected.
 
-### Just watch (no QNX needed, 1 minute)
+### Watch the recording (no QNX needed, 1 minute)
 
 ```bash
 ./demo.sh replay        # then open the printed URL

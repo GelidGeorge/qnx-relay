@@ -126,15 +126,15 @@ their own.
 
 Apps and `relayd` never loop asking "anything yet?". A reader is parked in the kernel and
 woken when data arrives. In a resource manager this is a deferred reply: return
-`_RESMGR_NOREPLY`, keep the caller's id, and call `MsgReply` later (`relayd.c:709–714`
-and `:442`; `carlink.c:147–153`). The processor is idle between events, and a
+`_RESMGR_NOREPLY`, keep the caller's id, and call `MsgReply` later (`relayd.c:709-714`
+and `:442`; `carlink.c:147-153`). The processor is idle between events, and a
 reader starts work the moment its data exists.
 
 ## 9. The neural network, and why it is safe to have
 
 `advisor` is a small network (5 inputs, 8 hidden, 1 output) trained on earlier runs to
 score the risk of a crash in the next 3 s. It runs in its own process at low priority
-(12). The driver asks it with `MsgSend` and a 2 ms kernel timeout (`decide.c:111–112`).
+(12). The driver asks it with `MsgSend` and a 2 ms kernel timeout (`decide.c:111-112`).
 If the answer is late, the driver carries on with its rules. The network can only make a
 car more careful, never less.
 

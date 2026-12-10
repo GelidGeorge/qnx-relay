@@ -29,10 +29,10 @@ thread, `SCHED_FIFO` priorities, `waitfor` in the start script.
 | Drivers | Cars crashed | Impacts | Decision time on each car (update in → command out) | Missed deadlines |
 |---|---|---|---|---|
 | Humans | 8 of 8 | all ~80 km/h | mean 32 µs, worst 419 µs | 0 of 9,608 |
-| Lidar automatic braking | 8 of 8 | 74–80 km/h | mean 31 µs, worst 324 µs | 0 of 9,608 |
+| Lidar automatic braking | 8 of 8 | 74-80 km/h | mean 31 µs, worst 324 µs | 0 of 9,608 |
 
 Same collisions, at the same times, as the host-side test cars (`docs/notes/day2-simulator.md`),
-so the C logic matches. Simulator→car→simulator round trip: 99th percentile 1.3–1.5 ms.
+so the C logic matches. Simulator→car→simulator round trip: 99th percentile 1.3-1.5 ms.
 
 Radio check: `echo hello-from-car-1 > /dev/radio` on car 1 was received by all 7 other
 cars; reading `/dev/radio` on car 2 returned the frame with signal strength (-53 dBm),

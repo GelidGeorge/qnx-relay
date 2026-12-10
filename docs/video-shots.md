@@ -60,7 +60,7 @@ viz/serve.sh
 
 Then open `http://127.0.0.1:8090/viz/video/film.html?v=1`. Space plays, the arrow keys step
 through the scenes. The replay pages themselves are `viz/index.html` (top-down) and
-`viz/3d.html` (keys C / D / O for the cameras, 1–8 to follow a car, F for fog), and
+`viz/3d.html` (keys C / D / O for the cameras, 1-8 to follow a car, F for fog), and
 `viz/demos.html` lists the eleven demos.
 
 The terminal output in the `term` scenes is saved from the running fleet in

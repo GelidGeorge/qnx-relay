@@ -30,7 +30,7 @@ narration for the new scripts is recorded.
 Fog pile-ups on north Indian expressways, and India's August 2026 draft rule for
 vehicle-to-vehicle radios. The radio is coming; what decides whether it saves lives is
 whether a warning still goes out on time when the car's computer is busy with everything
-else. That is exactly what QNX promises: not just that code runs, but when.
+else. That is exactly what QNX promises: not only that code runs, but when.
 
 ### What it does
 Relay is a vehicle-to-vehicle (V2V) message layer and protocol that runs on each car's QNX
@@ -149,9 +149,9 @@ once on every car (relayd killed and crashed, a car maker's app hogging the CPU,
 trying the controls and flooding the radio) still gives 1 crash; that test found four holes, all fixed. A
 35-check protocol conformance test passes 35 of 35. Relay restarts after a crash with apps reconnecting in
 about 12 ms. Crash site on a two-way road: 8 crashes without Relay, 1 with it (a tailgater takes
-the hard shoulder; oncoming cars slow for debris in their lane). Forged warnings: 6–7
+the hard shoulder; oncoming cars slow for debris in their lane). Forged warnings: 6-7
 cars brake hard without signing, 0 with it. Replayed genuine
-warnings: 4–6 cars brake hard without signing, 0 with it. Overtaking in fog, where the
+warnings: 4-6 cars brake hard without signing, 0 with it. Overtaking in fog, where the
 driver sees only 35 m of the oncoming lane: 4 crashes without Relay, 0 with it (oncoming
 cars answer "I'm in that lane"). A pothole hidden under rainwater: 6 cars hit it at 80 km/h
 without Relay, 1 with it (the first car's wheel feels it; the rest cross at 30). Every number
