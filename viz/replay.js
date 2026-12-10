@@ -44,6 +44,13 @@ function parseRun(text, name) {
     if (!e || e.type !== 1) continue;                // HAZARD only
     const key = e.origin + ":" + e.hops;
     const oc = run.idToCar[e.origin];
+    if (e.hz && e.hz.kind === 6) {                   // HAZARD_OVER: the all clear
+      if (e.hops === 0 && !firstSeen.has("x" + e.origin)) {
+        firstSeen.add("x" + e.origin);
+        run.events.push({ t: r.t, cls: "mnv", text: `car ${r.from}: danger over → Relay all clear` });
+      }
+      continue;
+    }
     if (e.hops === 0 && !firstSeen.has("o" + e.origin)) {
       firstSeen.add("o" + e.origin);
       run.events.push({ t: r.t, cls: "warn", kind: r.from === firstHazardOrigin(run) ? "origin" : "",
@@ -354,7 +361,7 @@ function signalAt(run, id, tt) {
 function firstHazardOrigin(run) {
   if (run._fho !== undefined) return run._fho;
   for (const f of run.frames) for (const r of f.radio || [])
-    if (r.env && r.env.type === 1 && r.env.hops === 0) return (run._fho = r.from);
+    if (r.env && r.env.type === 1 && r.env.hops === 0 && !(r.env.hz && r.env.hz.kind === 6)) return (run._fho = r.from);
   return (run._fho = null);
 }
 function decodeEnv(hex) {

@@ -66,13 +66,16 @@ before the limit, 1 after. Real V2X does the same: ETSI decentralized congestion
 limits each station's rate, and 802.11p's EDCA gives safety frames first access.
 
 Ids are random and change every 60 s. The message counter restarts at a random value
-each time, so old and new ids can't be linked.
+each time, so old and new ids can't be linked. Two exceptions, so that a car can always end
+its own warning (see "All clear" below): the id does not change within 5 s of the car's own
+last safety message, and it survives a restart of relayd (kept in a file only root can
+read).
 
 ## Message types
 
 | Type | Name | Sent by | How often | Hop limit |
 |---|---|---|---|---|
-| `0x0001` | `HAZARD` | a car whose own lidar sees danger, that has crashed, or whose wheel felt a pothole | every 200 ms while it lasts (pothole: for 5 s) | 8 |
+| `0x0001` | `HAZARD` | a car whose own lidar sees danger, that has crashed, or whose wheel felt a pothole | every 200 ms while it lasts (pothole: for 5 s); then 3 all-clear messages (kind `OVER`), 200 ms apart | 8 |
 | `0x0003` | `MANOEUVRE` | a car changing lane, and the cars answering it | requests every 200 ms; answers when something changes | 0 (direct range) |
 | `0x0100` | `BEACON` | relayd itself | 10 per second | 0, never relayed |
 | `0x0101` | `PRIVATE` | any app, through `relay_group_*` | as the app needs (NORMAL urgency) | 4 |
@@ -91,7 +94,7 @@ No app here acts on another car's `sight_m` yet.
 ### HAZARD (`struct relay_hazard`)
 
 Fields:
-- `kind`: stopped object, hard braking, collision, pothole, or breakdown
+- `kind`: stopped object, hard braking, collision, pothole, breakdown, or all clear (`OVER`)
 - `source`: the evidence behind the report: lidar, radar, camera, wheel sensor, the
   sender's own state (crashed or broken down), its driver, or not stated. Relay does not
   rank them; the receiving app does. Only lidar, wheel and own state are produced here;
@@ -119,6 +122,29 @@ suspension's jolt. The car then sends `kind` pothole, severity caution, for 5 s,
 is from Relay's distance to the sender minus that gap. Every car that still feels it sends
 the warning again, so it lives on for later cars. Nothing can check a pothole warning, so
 a false one can only slow cars to 30 km/h for a few seconds.
+
+**All clear (`kind` OVER).** A warning says when it starts; this says when it ends. When
+the danger a car warned about is over (its own lidar no longer sees it, for example the
+car ahead that braked has driven on), it sends `kind` OVER, severity NONE, with
+`lanes_blocked` repeating the lanes it had reported, 3 times 200 ms apart. It is relayed
+like any hazard. A receiving car:
+
+- keeps a list of the cars whose warnings it is acting on (by origin id);
+- removes the sender from that list; an OVER from a car not on the list changes nothing;
+- when the list is empty, drops the stop point, the blocked lanes, caution and the
+  no-overtaking flag, and drives on, **if its own lidar agrees**: braking it started for
+  something its lidar sees stays until that is over too;
+- while other warnings stand, rebuilds its stop point from those alone.
+
+Only the car that warned can end its warning: an OVER is signed like any message and
+counts only for its origin id, so a lying car can end nothing but its own warnings. A
+crashed or broken-down car never sends OVER while it stands there. Without OVER, a car
+warned of hard braking far ahead stopped where the queue would end and waited until its
+own lidar could see that spot clear, which in fog could be never.
+
+A car that braked on its own lidar drives on once the vehicle ahead has pulled away again
+(faster than 2 m/s, gap opening) or gone from view, for 1 s, and no warning stands. A
+vehicle standing still ahead never counts as over.
 
 **Sense check.** A warning is a claim about the road. When the car's own lidar can see the
 claimed spot (within 80% of its range) and sees its lane empty there and 25 m past it for
@@ -378,6 +404,34 @@ revocation). It is not an implementation of that standard, and these are its lim
 | Sense check | 0.5 s of clear view, within 80% of lidar range; liar ignored for 10 s |
 | Manoeuvre | request every 200 ms, give up after 8 s, help lasts 1 s after the last request, speed change at most 4 m/s at 1 m/s² |
 | Requests to cars behind | STOP every 200 ms, others every 1 s; passed on up to 8 hops; an accepted request lasts 2 s after the last copy; up to 16 answers grouped per request |
+
+## How Relay maps to the V2X standards
+
+Relay is a message layer written for this project, not an implementation of a standard.
+Its messages do the jobs the standard ones do, so a production version would carry them in
+the standard formats. What corresponds to what, and where Relay differs on purpose:
+
+| Job | Relay | US (SAE J2735, IEEE 1609) | Europe (ETSI ITS) |
+|---|---|---|---|
+| "I am here", 10 a second | `BEACON` | Basic Safety Message (BSM) | Cooperative Awareness Message (CAM) |
+| A hazard, repeated while it lasts | `HAZARD` | J2735 event messages | Decentralized Environmental Notification Message (DENM) |
+| The hazard is over | `HAZARD` kind `OVER`, from the car that warned | | DENM cancellation, by the station that sent it |
+| A car proves a warning false | sense check: dropped, sender ignored (local only) | | DENM negation (sent on the air, by another station) |
+| Asking for a gap, overtaking, KEEP DISTANCE, STOP, FOLLOW ME | `MANOEUVRE` | | Manoeuvre Coordination Service (still being standardised) |
+| Signing, certificates, changing ids | HMAC fleet key or ECDSA P-256 certificates (`relayd -c`), id every 60 s | IEEE 1609.2 certificates, pseudonym certificates | ETSI TS 103 097 certificates, pseudonyms |
+| Sending further than one radio hop | hop by hop down the queue, up to 8 hops | | GeoNetworking: to every car inside an area on the map |
+| Not flooding the shared channel | fixed limits: 100 NORMAL and 50 BULK frames a second | | Decentralized Congestion Control (DCC): the limit follows how busy the channel is |
+| The radio | `/dev/radio`, simulated | DSRC (802.11p) or C-V2X | ITS-G5 (802.11p) or C-V2X |
+
+**Different on purpose: no GPS.** The standards place a car by its satellite position.
+Relay places it by order in the queue: each car's lidar gaps, matched from both ends (see
+BEACON). Satellite positions in a fog bank on a highway are good to a few metres at best,
+about a car length, and drift together under bridges and in cuttings; "two cars ahead of
+me, 31 m" is what a car needs to brake for its slot. A production version would carry both.
+
+**Not done yet:** the standard encodings (ASN.1) of the messages above; the limit following
+how busy the channel is, as DCC does; sending to an area on the map; negation sent on the
+air.
 
 ## Conformance test
 

@@ -12,19 +12,16 @@ page; no music.
 
 ## The videos
 
-Three videos, rendered from code ([how](video-shots.md)). The Devpost video is video 1,
-the architecture (2:46 with the stand-in voice; it must stay under 3:00 with the final
-narration). The other two go in the description as links: video 2, building on Relay (for
-car makers, 3:45), and video 3, the build, the QNX-enabled cars and all eleven demos. The narration
-scripts are `viz/video/voice/v1-script.txt`, `v2-script.txt` and `v3-script.txt`.
-
-Status on 7 December 2026: videos 1 and 3 were changed after their last narration was
-recorded (the broken-down vehicle demo, honest wording). `video/preview-relay-1-new-demo.mp4`
-and `video/preview-relay-3-new-demo.mp4` carry a stand-in computer voice. The files
-`video/relay-1-*.mp4` and `relay-3-*.mp4` are the older versions; they are replaced once the
-narration for the new scripts is recorded.
+Video 1 is the Devpost video: one drive through fog with 12 QNX-enabled cars, then how
+Relay and QNX make it safe (under 3:00; narration script `viz/video/voice/v1-script.txt`,
+preview with a stand-in voice in `video/preview-relay-1-the-drive.mp4`). Video 2, building
+on Relay (for car makers), goes in the description as a link. Rendered from code
+([how](video-shots.md)).
 
 ## Devpost description (paste and adjust)
+
+Project name: **Relay: car-to-car messaging for QNX**. Tagline: *Cars can't see through
+fog. They can talk through it.*
 
 ### Inspiration
 Fog pile-ups on north Indian expressways, and India's August 2026 draft rule for
@@ -38,8 +35,9 @@ Relay is a vehicle-to-vehicle (V2V) message layer and protocol that runs on each
 shared way: who is near, what they report, how urgent it is, and whether the message can be
 trusted. It is not a self-driving system and not a perception system: it does not steer,
 and every car decides for itself what to do with a message. The safety app (ChainBreak) and
-the driving program described below are there to exercise the layer on real QNX and to
-measure it; they are not a product. Every piece below runs on QNX.
+the driving program described below are example apps that exercise the layer on real QNX
+and measure it; they are not a product. We have no cars and no V2X radios: the road,
+sensors and radio are simulated, and every piece below runs on QNX 8.0.
 
 **Relay, the message layer** (`relayd`, a QNX resource manager at `/dev/relay`, and the C
 library `librelay`):
@@ -53,6 +51,10 @@ library `librelay`):
 - **Only safety apps may send safety messages**, enforced by the QNX kernel through the
   custom ability `relay/safety`. Car-maker apps run as ordinary users and are refused.
 - **Messages hop car to car** down the line (up to 8 hops), each copy counted once.
+- **A warning says when it is over.** The car that warned sends an all clear
+  (`HAZARD_OVER`) when its own lidar no longer sees the danger; the cars it warned drop the
+  warning and drive on if their own lidar agrees. Only the car that warned can end its
+  warning, so relayd keeps the car's id while a warning is out and across a restart.
 - **Every message is authenticated**; forged, changed or replayed messages are dropped. Two
   modes: one key shared by the fleet (HMAC-SHA256; used for the recorded results), or a
   private key and certificate per vehicle (ECDSA P-256, `relayd -c`), which also drops
@@ -142,6 +144,16 @@ as QNX devices (`/dev/vehicle/*`, `/dev/radio`), so the car software would not c
 real hardware. Replay pages (2D and 3D) and a QNX kernel-trace report show what happened.
 
 ### Results
+**The drive** (`./demo.sh`): 12 QNX-enabled cars, 32 s of fog with overtaking, a convoy
+(FOLLOW ME, KEEP DISTANCE, STOP) with a private group, a pothole, a broken-down car, a cow
+that walks off the road (the all clear), three busy cars and every fault injected on one
+car. Three runs each on 10 December 2026: **10 of 12 cars crash without Relay, every time;
+none with it.** With Relay, FOLLOW ME was rejected (too fast for what each car's lidar
+sees), KEEP DISTANCE and STOP accepted, the car that stopped for the cow said all clear and
+the cars behind it drove on, and relayd on the faulted car came back 4-5 ms after being
+killed and 14 ms after crashing.
+
+The single-feature experiments (8 cars):
 8 of 8 cars crash without Relay; 1 of 8 with it, also when the radio reaches only two
 cars, and also when a car maker's app hogs every CPU. Turning off priority inheritance
 froze control loops for up to 400 ms and caused 2 crashes (kernel-trace proven). Crashing everything at
@@ -197,7 +209,9 @@ QNX boots under Apple's Hypervisor at full speed instead of software emulation.
   waiting for the CPU inside QNX or waiting for data from outside.
 
 ### What's next
-Real vehicle-to-vehicle radio drivers behind `/dev/radio`; the IEEE 1609.2 certificate
+The standard message encodings (SAE J2735 / ETSI CAM and DENM; Relay's messages already map
+one to one, see docs/relay-protocol.md); a sending limit that follows how busy the channel
+is (ETSI DCC); sending to an area on the map; real vehicle-to-vehicle radio drivers behind `/dev/radio`; the IEEE 1609.2 certificate
 format with pseudonym certificates and a revocation list distributed on the air; apps that
 act on another car's reported sight distance; radar and camera evidence from real
 perception software; multi-lane ordering; and running ChainBreak against recorded

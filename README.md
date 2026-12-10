@@ -1,14 +1,16 @@
-# Relay: an open car-to-car communication layer for QNX
+# Relay: car-to-car messaging for QNX
 
-**Relay** is a vehicle-to-vehicle message layer that runs on QNX 8.0. Any car maker can
-build on it: their apps exchange messages with nearby cars through `/dev/relay`. Relay
-passes them on from car to car, works out where each sender is from lidar instead of GPS,
-signs them, and guarantees that **no app, however busy or broken, can delay a safety
+**Relay** is a vehicle-to-vehicle message layer that runs on QNX 8.0: a service (`relayd`,
+reached at `/dev/relay`) and a library (`librelay`). Any car maker can build on it: their
+apps exchange messages with nearby cars. Relay passes them on from car to car, works out
+where each sender is from lidar instead of GPS, signs them, says when a warning starts and
+when it is over, and guarantees that **no app, however busy or broken, can delay a safety
 warning**.
 
-**ChainBreak** is the safety app built on it. In dense fog, the car that sees a stalled
-truck warns every car behind it within milliseconds, and each car brakes to its own slot
-in the queue.
+**ChainBreak** is the example safety app built on it, to test the layer. In dense fog, the
+car that sees a stalled truck warns every car behind it within milliseconds, each car
+brakes to its own slot in the queue, and when the danger is over the car that warned says
+all clear and the others drive on.
 
 Cars also **negotiate**: a car asks the cars behind it to KEEP DISTANCE, STOP or FOLLOW
 ME, or asks the oncoming lane before overtaking. Each car's **decision layer** answers
@@ -21,8 +23,9 @@ same radio. Their messages are encrypted for the group alone, cars in between pa
 without being able to read them, and each member gets a **radar** of where the others are.
 
 Every car in the demo is a real QNX 8.0 computer (a QEMU virtual machine) running our C
-code. Up to 12 run at once on one Mac (16 GB). A simulator on the host plays the physical world:
-road, lidar in fog, and the radio between cars.
+code. Up to 12 run at once on one Mac (16 GB). We have no cars and no V2X radios, so a
+simulator on the host plays the physical world: road, lidar in fog, and the radio between
+cars. The software on each car is the real thing.
 
 > Video (under 3 minutes): *link added at submission*
 
@@ -182,29 +185,33 @@ cars never receive their true positions.
 
 ### The demo: one drive
 
-Twelve QNX-enabled cars on one foggy road, 26 seconds, everything Relay does in one run
+Twelve QNX-enabled cars on one foggy road, 32 seconds, everything Relay does in one run
 ([sim/scenarios/journey.json](sim/scenarios/journey.json)):
 
 - **Overtaking in fog.** Coming the other way, two cars stuck behind a slow car want to
-  pass. With Relay they ask the oncoming lane first, get "I'm in that lane" and wait, and
-  the second keeps room behind for the first. Without it, one pulls out and meets an
-  oncoming car head-on.
-- **A convoy and a private group.** A slow truck asks the cars behind to FOLLOW ME; each
-  car's decision layer answers. The truck and two cars share a group code and exchange a
+  pass. With Relay they ask the oncoming lane first, get "I'm in that lane" and wait.
+  Without it, one pulls out and meets an oncoming car head-on.
+- **A convoy and a private group.** A slow truck asks the cars behind to FOLLOW ME (each
+  car's decision layer says no: too fast for what its lidar sees), to KEEP DISTANCE 30 m
+  (yes) and to STOP with it (yes). The truck and two cars share a group code and exchange a
   private order; a stranger car between them passes it on and cannot read it.
 - **A pothole under water.** The first car's wheel finds it; the cars behind slow to
   30 km/h for it.
 - **A broken-down car hidden in fog** blocks the inner lane and says so by radio; the cars
-  ask for gaps and move into the busy outer lane.
+  move into the busy outer lane.
+- **The all clear.** A cow stands in the westbound lane. The first car to see it stops and
+  warns the cars behind; when the cow walks off, that car says all clear and the cars it
+  warned drive on.
 - **QNX under load.** Three cars run a car maker's app that keeps the processor busy 400 ms
   of every 500 ms, and at 9 s every fault is injected on one car (relayd killed and
-  crashed, an app at priority 63, memory and message floods).
+  crashed, an app asking for priority 63, memory and message floods).
 
-Measured on the 12 QNX-enabled cars, three runs of this exact setup on 9-10 December 2026: **without Relay 6
-of 12 cars crash** (a head-on collision and the pile-up behind it) and 2 hit the pothole
-at 52 km/h; **with Relay none crash** and only the first car hits the pothole hard. Control
-deadlines missed with Relay: 51-85 of 31,200 per run, all on the three busy cars; none on
-the car with every fault injected.
+Measured on the 12 QNX-enabled cars, three runs of this exact setup on 10 December 2026:
+**without Relay 10 of 12 cars crash** every time (a head-on collision and the pile-up
+behind it, and the convoy running into the truck when it stops) and 2 hit the pothole at
+52 km/h; **with Relay none crash** and only the first car hits the pothole hard. In every
+run with Relay the cars behind the cow drove on after its all clear, and relayd on the car
+with every fault came back in 4-5 ms after being killed and 14 ms after crashing.
 
 ### Watch the recording (no QNX needed, 1 minute)
 
@@ -340,7 +347,11 @@ On a car: `/tmp/relay/relay_selftest -r` tests the library, including restart.
 - The risk advisor is a 5-8-1 network trained only on simulated runs. It adds caution and
   flags most crashes about 2.5 s ahead, but it doesn't reduce crashes in our scenarios.
 - Relay is the in-car layer; it is not an implementation of the ETSI or SAE
-  vehicle-to-vehicle message standards or of AIS-230.
+  vehicle-to-vehicle message standards or of AIS-230. Each Relay message does the job of a
+  standard one (BEACON as CAM or BSM, HAZARD as DENM, its all clear as a DENM
+  cancellation); the table is in [docs/relay-protocol.md](docs/relay-protocol.md#how-relay-maps-to-the-v2x-standards),
+  with what is not done yet: the standard encodings, a sending limit that follows how
+  busy the channel is (ETSI DCC), and sending to an area on the map.
 
 ## Contact
 

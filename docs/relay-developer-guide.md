@@ -176,7 +176,7 @@ Defined types:
 
 | Field | Meaning |
 |---|---|
-| `kind` | `HAZARD_STOPPED_OBJECT`, `HAZARD_HARD_BRAKING`, `HAZARD_COLLISION` (the sender has crashed), `HAZARD_BREAKDOWN` (the sender itself has broken down and stands in its lane) or `HAZARD_POTHOLE` (a wheel felt it; `gap_dm` is then how far behind the sender it is) |
+| `kind` | `HAZARD_STOPPED_OBJECT`, `HAZARD_HARD_BRAKING`, `HAZARD_COLLISION` (the sender has crashed), `HAZARD_BREAKDOWN` (the sender itself has broken down and stands in its lane) `HAZARD_POTHOLE` (a wheel felt it; `gap_dm` is then how far behind the sender it is), or `HAZARD_OVER`: all clear, the hazard this sender warned about is over (severity `SEVERITY_NONE`, `lanes_blocked` repeats the lanes it had reported) |
 | `severity` | `SEVERITY_CAUTION` (traffic braking hard, road still moving), `SEVERITY_DANGER` (something stopped in a lane), `SEVERITY_CRITICAL` (a crash, or more than one lane blocked: the road is closed here) |
 | `gap_dm`, `closing_cms`, `origin_speed_cms` | The sender's lidar gap to the hazard, how fast it was closing on it, its own speed |
 | `lanes_blocked` | Bit *n* set: lane *n* is blocked. The sender's own lane (unless traffic is only braking), plus every other lane where its lidar sees something standing still. A lane once seen blocked stays in the report while the hazard lasts |
@@ -200,6 +200,17 @@ How ChainBreak reacts, as an example of using the fields:
   allowing for its driver's reaction time. Its own lidar then finds the hazard in time.
 - **From behind** (`RELAY_WHERE_BEHIND`): nothing to do.
 - Any warning that blocks a lane other than this car's: tell the driver not to overtake.
+- **All clear** (`HAZARD_OVER`): ChainBreak keeps a list of the cars whose warnings it is
+  acting on, by `env.origin`. An all clear removes that car from the list; when the list
+  is empty, it drops the stop point, caution and the no-overtaking flag, and the car
+  drives on if its own lidar agrees. An all clear from a car not on the list changes
+  nothing: only the car that warned can end its warning.
+
+**Sending an all clear.** When the danger your app warned about is over, send one
+`HAZARD_OVER` with `relay_send_hazard`, three times 200 ms apart (radio loss). relayd keeps
+your car's id unchanged while you have a safety warning out and across a restart of
+relayd, so the all clear carries the same `origin` as the warning. A crashed or
+broken-down car should not send one while it still stands in the lane.
 
 `where` is `BEHIND` only when the originator itself lists this car among the cars ahead
 of it. A car behind passing a message on says nothing about where the message came from.

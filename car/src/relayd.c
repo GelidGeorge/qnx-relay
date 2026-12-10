@@ -625,6 +625,31 @@ static void *rx_thread(void *arg) {
 /* ---------- own sensing, beacons, id rotation ---------- */
 
 static int rotate_s = 60;
+/* The id is kept across a restart of relayd (relay_guard restarts it within milliseconds),
+ * and not changed while this car has a safety warning out: a car that warned must be able
+ * to end that warning under the same id (HAZARD_OVER), and only it can. The file is
+ * root's alone (0600), so a car maker's app can't read or set it. */
+#define ID_FILE      "/dev/shmem/relayd.id"
+#define ID_HOLD_NS   5000000000ull       /* no new id within 5 s of this car's own safety send */
+static uint64_t next_rotate, last_own_safety_ns;
+struct id_rec { uint32_t id; uint64_t until; };
+static void id_save(void) {
+    int fd = open(ID_FILE, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (fd == -1) return;
+    struct id_rec r = { my_id, next_rotate };
+    if (write(fd, &r, sizeof r) != (ssize_t)sizeof r) { /* next start just takes a new id */ }
+    close(fd);
+}
+static void id_load_or_new(void) {
+    struct id_rec r = { 0, 0 };
+    int fd = open(ID_FILE, O_RDONLY);
+    uint64_t now = now_ns(), span = (uint64_t)rotate_s * 1000000000ull;
+    int ok = fd != -1 && read(fd, &r, sizeof r) == (ssize_t)sizeof r && r.id != 0 &&
+             r.until > now && r.until - now <= span + ID_HOLD_NS;
+    if (fd != -1) close(fd);
+    if (ok) { my_id = r.id; next_rotate = r.until; }
+    else { my_id = rand_id(); next_rotate = now + span; id_save(); }
+}
 
 static void *sense_thread(void *arg) {
     int fs = open(CAR_DEV_SENSE, O_RDONLY), fl = open(CAR_DEV_LIDAR, O_RDONLY);
@@ -632,7 +657,6 @@ static void *sense_thread(void *arg) {
     static struct car_lidar l;
     struct car_sense s;
     uint32_t last_scan = 0, ticks = 0;
-    uint64_t next_rotate = now_ns() + (uint64_t)rotate_s * 1000000000ull;
     for (;;) {
         ssize_t n = read(fs, &s, sizeof s);
         if (n == -1 && errno == EINTR) continue;
@@ -669,11 +693,12 @@ static void *sense_thread(void *arg) {
             if (!isnan(gb)) { gap_behind = gb; behind_t = now; }
             else if (now - behind_t > GAP_HOLD_NS) gap_behind = NAN;
         }
-        if (now_ns() >= next_rotate) {            /* new pseudonym: harder to track a car */
-            my_id = rand_id();
+        if (now_ns() >= next_rotate && now_ns() - last_own_safety_ns > ID_HOLD_NS) {
+            my_id = rand_id();                    /* new pseudonym: harder to track a car */
             msg_ctr = (uint32_t)random();         /* a continuing counter would link old and new id */
             st.id_rotations++;
             next_rotate = now_ns() + (uint64_t)rotate_s * 1000000000ull;
+            id_save();
         }
         if (++ticks % BEACON_EVERY_TICKS == 0) {
             recompute_ahead();
@@ -753,6 +778,7 @@ static int io_write(resmgr_context_t *ctp, io_write_t *msg, struct r_ocb *c) {
         .hop_limit = w.h.hop_limit, .len = w.h.len, .chain_dm = 0, .chain_cars = 0,
     };
     *dup_slot(e.origin, e.msg_id) = (struct dup){ e.origin, e.msg_id, t0, RELAY_WHERE_AHEAD };
+    if (e.urgency == RELAY_SAFETY) last_own_safety_ns = t0;
     int err = EOK;
     if (e.urgency == RELAY_SAFETY && !(mode & RELAY_MODE_ONE_QUEUE)) {
         transmit(&e, w.payload);                               /* at the writer's priority */
@@ -880,7 +906,7 @@ int main(int argc, char **argv) {
     struct sched_param mp = { .sched_priority = (mode & RELAY_MODE_NO_INHERIT) ? 10 : 21 };
     pthread_setschedparam(pthread_self(), SCHED_RR, &mp);
     srandom((unsigned)(ClockCycles() ^ (uint64_t)getpid() << 16));
-    my_id = rand_id();
+    id_load_or_new();
     /* who may send safety messages: a QNX custom ability, granted to root by default */
     safety_ability = procmgr_ability_create(RELAY_SAFETY_ABILITY, PROCMGR_ADN_ROOT);
     if (safety_ability < 0) fprintf(stderr, "relayd: cannot create ability %s: %s (safety sends refused)\n",

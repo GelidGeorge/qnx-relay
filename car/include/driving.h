@@ -37,6 +37,9 @@
 #define LANE_HALF_M        1.5f      /* a lidar return this close to a lane's centre is in it */
 #define LANE_LOOK_M        40.0f     /* how far ahead to look along each lane */
 #define CAUTION_HOLD_S     3.0f      /* caution lasts this long after the last warning */
+#define RESUME_S           1.0       /* braked on its own lidar: drive on once the vehicle ahead
+                                        has pulled away (or gone from view) for this long */
+#define RESUME_LEAD_MS     2.0f      /* ... "pulled away": faster than this, gap opening */
 #define CAUTION_DECEL      3.0f      /* slowing down for caution: firm, not an emergency */
 #define CAUTION_BRAKE      6.0f      /* braking assumed when working out the safe speed */
 #define CHECK_VIEW         0.8f      /* sense check: only trust the lidar within 80% of its range */
@@ -81,6 +84,8 @@ struct driving {
     double hazard_since;      /* sim time hazard first seen by this car's lidar; <0 = none */
     double warned_at;         /* sim time an external warning was accepted; <0 = none */
     int braking;
+    double resume_since;      /* own-lidar danger gone since (sim time); <0 = not */
+    uint32_t resumed;         /* times this car drove on after braking */
     double scan_t;
     /* ChainBreak: stop point from Relay hazard warnings (odometer metres), NAN = none */
     double odo, last_t;
@@ -164,7 +169,7 @@ struct driving {
 
 static inline void driving_init(struct driving *d, float reaction_s) {
     *d = (struct driving){ .reaction_s = reaction_s, .v0 = -1, .gap = NAN, .prev_gap = NAN,
-                           .prev_t = -1, .hazard_since = -1, .warned_at = -1,
+                           .prev_t = -1, .hazard_since = -1, .warned_at = -1, .resume_since = -1,
                            .last_t = -1, .stop_at = NAN, .car_len = 4.5f, .shoulder = -1,
                            .caution_until = -1, .hazard_odo = NAN, .lane_target = -1,
                            .pass_lane = -1, .pass_home = -1, .slow_since = -1, .pass_asked_at = -1,
@@ -282,6 +287,15 @@ static inline float driving_safe_speed(const struct driving *d, float lidar_rang
 static inline void driving_caution(struct driving *d, double t, uint8_t lanes_blocked) {
     d->caution_until = t + CAUTION_HOLD_S;
     d->lanes_blocked |= lanes_blocked;
+}
+
+/* Every car that warned this car has said all clear (HAZARD_OVER): forget the warnings.
+ * Braking it started on its own lidar stays until that danger is over too. */
+static inline void driving_all_clear(struct driving *d, double t) {
+    if (d->hazard_since < 0) d->braking = 0;
+    d->stop_at = NAN; d->hazard_odo = NAN; d->warned_at = -1; d->clear_scans = 0;
+    d->lanes_blocked = 0;
+    if (d->caution_until > t || d->caution_until == 0) d->caution_until = t;
 }
 
 /* Sense check, once per lidar scan: can this car see the spot a warning says is blocked,
@@ -441,6 +455,17 @@ static inline float driving_decide(struct driving *d, double t, float v, int cra
     int hazard = driving_hazard(d, v);
     if (hazard && d->hazard_since < 0) d->hazard_since = t;
     if (!hazard && !d->braking) d->hazard_since = -1;
+    /* the danger this car braked for on its own lidar is over: the vehicle ahead is pulling
+     * away again (a queue moving off, a car that braked and drove on), or is gone from view.
+     * Not while a Relay warning stands: that ends with the sender's all clear (HAZARD_OVER)
+     * or the sense check. A vehicle standing still ahead never counts as over. */
+    if (d->braking && !d->escape && d->warned_at < 0 && !hazard &&
+        (isnan(d->gap) || (d->tracking && d->lead_v > RESUME_LEAD_MS && d->closing < 0))) {
+        if (d->resume_since < 0) d->resume_since = t;
+        else if (t - d->resume_since >= RESUME_S) {
+            d->braking = 0; d->hazard_since = -1; d->resume_since = -1; d->resumed++;
+        }
+    } else d->resume_since = -1;
     int react = d->hazard_since >= 0 && t - d->hazard_since >= d->reaction_s;
     int heard = d->warned_at >= 0 && t - d->warned_at >= REACTION_RELAY_S;
     if (react || heard) d->braking = 1;

@@ -75,7 +75,7 @@
 </head>
 <body>
 <header>
-  <h1>Relay · ChainBreak in 3D</h1>
+  <h1>Relay · in 3D</h1>
   <span class="sub" id="scenario-desc">Recorded runs: each car is a QNX 8.0 computer; the world is simulated.</span>
   <a id="to2d" href="index.html">Top-down view →</a>
 </header>
@@ -675,7 +675,7 @@ function setRuns(list) {
   const holder = $("views"); holder.innerHTML = "";
   views = runs.map((r, i) => {
     const relay = r.frames.some(f => f.radio && f.radio.length);
-    r.label = q.get(i === 0 ? "la" : "lb") || (relay ? "With Relay + ChainBreak" : "Without Relay");
+    r.label = q.get(i === 0 ? "la" : "lb") || (relay ? "With Relay" : "Without Relay");
     return new View(r, holder);
   });
   // cars to follow: everyone not already wrecked at the start; default a car in the middle of the queue

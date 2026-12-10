@@ -390,17 +390,23 @@ relayed, and messages dated in the future. All are now dropped: **35 of 35 pass*
     shared orders and positions with a stranger driving in the middle of them, who relayed
     every message and could read none.
 14. Everything at once works on 12 QNX-enabled cars (`sim/scenarios/journey.json`, `./demo.sh`):
-    overtaking in fog, a convoy with FOLLOW ME and a private group, a pothole, a
-    broken-down car and a lane change into busy traffic, three busy cars and every fault on
-    one car, in one 26-second drive. Three runs of this exact setup (9-10 December 2026):
-    without Relay 6 of 12 cars crash and 2 hit the pothole at 52 km/h every time; with
-    Relay none crash and only the first car hits the pothole hard. Control deadlines missed
-    with Relay: 51-85 of 31,200 per run, all on the three busy cars. Two limits this drive
-    showed, both left as they are: (a) a car warned about braking far ahead in its lane
-    stops where the queue would end and moves on only once its own lidar sees that spot
-    clear; when the braking was planned (a truck slowing for KEEP DISTANCE in a lane that
-    keeps moving) the car waits for good, so the drive's truck asks only FOLLOW ME; (b) run
-    past 26 s, a westbound car that had just overtaken braked for the slow car ahead and
-    stayed stopped with the car behind it. A message that a hazard is over would fix both.
-    With the busy app on all 12 cars at once the host (16 GB, 10 cores) ran out of
-    processor and every car missed deadlines alike, so the busy app runs on three.
+    overtaking in fog, a convoy (FOLLOW ME, KEEP DISTANCE, STOP) with a private group, a
+    pothole, a broken-down car and a lane change into busy traffic, a cow that walks off
+    the road (the all clear), three busy cars and every fault on one car, in one 32-second
+    drive. Three runs of this exact setup (10 December 2026, runs `clear1-3-journey-*`):
+    without Relay 10 of 12 cars crash every time (the head-on collision and pile-up, and the
+    convoy running into the truck when it stops for its planned stop) and 2 hit the pothole
+    at 52 km/h; with Relay none crash and only the first car hits the pothole hard. Each run
+    with Relay: FOLLOW ME rejected by 2-3 cars, KEEP DISTANCE accepted by 2, STOP by 7; the
+    car that stopped for the cow said all clear and the two cars behind it drove on; relayd
+    on car 6 back 3.7-4.8 ms after being killed and 14.0-14.4 ms after crashing. Late
+    control ticks with Relay, all cars together: 442, 88 and 74 of 38,400 (the host runs 12
+    virtual machines on 10 cores).
+    Two limits found in the 26-second version of this drive are fixed by the all clear
+    (`HAZARD_OVER`, docs/relay-protocol.md) and by letting a car that braked on its own
+    lidar drive on once the vehicle ahead pulls away: (a) a car warned about braking far
+    ahead used to stop where the queue would end and wait until its own lidar saw that
+    spot clear, which in fog could be never, so the truck could not ask KEEP DISTANCE or
+    STOP; (b) a westbound car that braked for the slow car ahead stayed stopped. With the
+    busy app on all 12 cars at once the host (16 GB, 10 cores) ran out of processor and
+    every car missed deadlines alike, so the busy app runs on three.

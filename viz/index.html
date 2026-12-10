@@ -63,7 +63,7 @@
 </head>
 <body>
 <header>
-  <h1>Relay · ChainBreak replay</h1>
+  <h1>Relay · replay</h1>
   <span class="sub" id="scenario-desc">Top-down view of recorded runs. Each car is a QNX 8.0 computer; the world is simulated.</span>
   <a id="to3d" href="3d.html" style="color:#9fc3ff;text-decoration:none;white-space:nowrap;margin-left:auto">3D view →</a>
 </header>
@@ -131,7 +131,7 @@ function setRuns(list) {
   const q = new URLSearchParams(location.search);
   runs.forEach((r, i) => {
     const relay = r.frames.some(f => f.radio && f.radio.length);
-    r.label = q.get(i === 0 ? "la" : "lb") || (relay ? "With Relay + ChainBreak" : "Without Relay");
+    r.label = q.get(i === 0 ? "la" : "lb") || (relay ? "With Relay" : "Without Relay");
     const el = document.createElement("section");
     el.className = "run";
     el.innerHTML = `<div class="run-head"><span class="title">${r.label}</span>

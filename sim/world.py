@@ -138,8 +138,11 @@ class World:
         dt = self.dt
         while self.pending_obstacles and self.pending_obstacles[0].get("appears_at", 0) <= self.t:
             o = self.pending_obstacles.pop(0)
-            self.obstacles.append(Body("obstacle", o.get("name", "obstacle"), o["x"],
-                                       self.lanes[o.get("lane", 0)], o.get("length", 10.0), o.get("width", 2.5)))
+            b = Body("obstacle", o.get("name", "obstacle"), o["x"],
+                     self.lanes[o.get("lane", 0)], o.get("length", 10.0), o.get("width", 2.5))
+            b.gone_at = o.get("gone_at")         # it moves off the road then (an animal walking off)
+            self.obstacles.append(b)
+        self.obstacles = [o for o in self.obstacles if getattr(o, "gone_at", None) is None or self.t < o.gone_at]
         for c in self.cars.values():
             if c.crashed:
                 c.a = -WRECK_DECEL if c.v > 0 else 0.0

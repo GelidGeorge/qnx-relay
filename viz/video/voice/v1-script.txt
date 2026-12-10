@@ -1,23 +1,25 @@
-Twelve cars. One foggy road. Each driver sees thirty-five metres: at eighty kilometres an hour, that is under two seconds. Without Relay, six of these cars never finish the drive.
+Twelve cars. One foggy road. Each driver sees thirty-five metres: at eighty kilometres an hour, that is under two seconds. Without Relay, ten of these cars never finish the drive.
 
-This is Relay. Cars can't see through fog, but they can talk through it. Relay is a service and a library for QNX-enabled cars: the first car that knows of danger warns the cars behind it. A late warning saves nobody, so this is a job for QNX.
+This is Relay. Cars can't see through fog, but they can talk through it. Relay is a service and a library for QNX-enabled cars: a car that knows of danger warns the cars behind, and says when it's over. A late warning saves nobody, so this is a job for QNX.
 
-Here is the drive. Two cars want to overtake. A truck leads a convoy. A pothole hides under water, a broken-down car blocks a lane, and at nine seconds we break one car on purpose.
+Here is the drive. Overtaking, a convoy, a pothole, a broken-down car, a cow, and at nine seconds we break one car on purpose.
 
 Without Relay, car eleven pulls out and meets car five head-on, at a combined hundred and sixty-two kilometres an hour. With Relay, the oncoming lane answers first: taken. So it waits. Patience, now a safety feature.
 
-The truck asks the cars behind to follow it. Each car checks its own lidar, and says no thanks: peer pressure doesn't work on software. Then the truck's group gets a private order. The stranger in the middle passes it on, and reads none of it. What happens in the convoy stays in the convoy.
+The truck asks the cars behind to follow it. Each car checks its own lidar and says no thanks: peer pressure doesn't work on software. Keep thirty metres? Yes. Stop with me? Yes. And the stranger in the middle passes on the group's private order without reading a word.
 
-The first car finds the pothole the hard way, and every car behind slows to thirty. A broken-down car calls out by radio, and the cars behind change lane. Nobody else has to meet that pothole personally.
+The first car finds the pothole the hard way, and every car behind slows to thirty. A broken-down car calls out by radio, and the cars behind change lane.
 
-Inside one car, relay-dee is a QNX resource manager. Apps open slash dev slash relay like a file, and every write becomes a QNX message, served at the sender's priority. Safety messages go first. Small talk waits.
+Then, a cow. Car ten stops and warns the cars behind. When the cow walks off, car ten says all clear, and everyone moooves on. Only the car that warned can call it off.
 
-Three QNX calls do the heavy lifting: resource manager attach, a channel that keeps priority inheritance, and a custom ability, so the kernel decides who may send a safety message.
+Inside one car, relay-dee is a QNX resource manager. Apps open slash dev slash relay like a file, and every write becomes a QNX message, served at the sender's priority. Safety first; small talk waits.
+
+Three QNX calls do the heavy lifting: resource manager attach, priority inheritance, and a custom ability, so the kernel decides who may send a safety message.
 
 Why QNX? An app burns eighty percent of the processor. With priority inheritance, relay-dee waits sixty-six microseconds at most. Turn that one setting off: four hundred milliseconds, and one more crash.
 
-At nine seconds, we break car six. Relay-dee is killed: back in four milliseconds. Crashed: back in fourteen. An app grabs for top priority and gets twenty. Have you tried turning it off and on again? QNX did, before you could blink.
+Then we break car six. Relay-dee is killed: back in four milliseconds. Crashed: back in fourteen. An app grabs for top priority and gets twenty. Have you tried turning it off and on again? QNX did, before you could blink.
 
-All of it runs on QNX 8: one virtual machine per car, on one laptop. The road and the radio are simulated. The cars' software is real.
+All of it runs on QNX 8, one virtual machine per car. Only the road and the radio are simulated.
 
-Three runs each. Without Relay, six of twelve cars crash, every time. With Relay, none. Relay is open source, for any car maker. Drive safe, and keep talking.
+Three runs each. Without Relay, ten of twelve cars crash, every time. With Relay, none. Relay is open source, for any car maker. Drive safe, and keep talking.

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# One command demo: 12 QNX 8.0 cars on one road in fog, without and then with Relay +
-# ChainBreak, then a replay page comparing the two.
+# One command demo: 12 QNX 8.0 cars on one road in fog, without and then with Relay (and
+# its example safety app, ChainBreak), then a replay page comparing the two.
 #
-#   ./demo.sh              the drive: overtaking, a convoy with a private group, a pothole, a
-#                          broken-down car, a lane change into busy traffic, busy cars and
-#                          every fault on one car, in one run (about 2 minutes)
+#   ./demo.sh              the drive: overtaking, a convoy (FOLLOW ME, KEEP DISTANCE, STOP)
+#                          with a private group, a pothole, a broken-down car, a lane change
+#                          into busy traffic, a cow that walks off (the all clear), busy cars
+#                          and every fault on one car, in one run (about 2 minutes)
 #
 # Each feature on its own:
 #   ./demo.sh fog          fog pile-up, without vs with Relay
@@ -42,12 +43,12 @@ serve() {   # $1 $2: world.jsonl paths relative to the repo; $3 $4: optional lab
 S=viz/sample
 case "$WHAT" in
   replay)           echo "All demos: http://127.0.0.1:$PORT/viz/demos.html"
-                    serve $S/journey-without.jsonl $S/journey-with.jsonl "Without Relay" "With Relay + ChainBreak" ;;
+                    serve $S/journey-without.jsonl $S/journey-with.jsonl "Without Relay" "With Relay" ;;
   replay-fog)       serve $S/fog-without.jsonl $S/fog-with.jsonl ;;
   replay-breakdown) serve $S/breakdown-without.jsonl $S/breakdown-with.jsonl \
                           "Broken-down vehicle, without Relay" "It warns through Relay" ;;
   replay-crash)     serve $S/crash-site-without.jsonl $S/crash-site-with.jsonl \
-                          "Crash site, without Relay" "Crash site, with Relay + ChainBreak" ;;
+                          "Crash site, without Relay" "Crash site, with Relay" ;;
   replay-merge)     serve $S/merge-without.jsonl $S/merge-with.jsonl \
                           "Blocked lane, no manoeuvres" "Blocked lane, manoeuvre protocol" ;;
   replay-overtake)  serve $S/overtake-without.jsonl $S/overtake-with.jsonl \
@@ -90,15 +91,15 @@ case "$WHAT" in
     JS=sim/scenarios/journey.json
     echo "== 1/2 the drive without Relay: each car has only its own eyes and lidar in fog"
     ./fleet/run.sh "$JS" "demo-$STAMP-journey-without" human | grep -E 'cars crashed|pothole hits|control replies'
-    echo "== 2/2 the same drive with Relay + ChainBreak; at 9 s every fault is injected on car 6"
+    echo "== 2/2 the same drive with Relay; at 9 s every fault is injected on car 6"
     RELAY_OPTS="$K" CHAOS_CARS=6 CHAOS_S=9.0 ./fleet/run.sh "$JS" "demo-$STAMP-journey-with" human+relay | grep -E 'cars crashed|pothole hits|control replies'
     serve "runs/demo-$STAMP-journey-without/world.jsonl" "runs/demo-$STAMP-journey-with/world.jsonl" \
-          "Without Relay" "With Relay + ChainBreak"
+          "Without Relay" "With Relay"
     ;;
   fog)
     echo "== 1/2 without Relay: drivers rely on their own eyes and lidar in fog"
     ./fleet/run.sh "$SC" "demo-$STAMP-without" human | sed -n '/cars crashed/,/control replies/p'
-    echo "== 2/2 with Relay + ChainBreak"
+    echo "== 2/2 with Relay"
     RELAY_OPTS="$K" ./fleet/run.sh "$SC" "demo-$STAMP-with" human+relay | sed -n '/cars crashed/,/control replies/p'
     serve "runs/demo-$STAMP-without/world.jsonl" "runs/demo-$STAMP-with/world.jsonl"
     ;;
@@ -115,10 +116,10 @@ case "$WHAT" in
     CS=sim/scenarios/crash_site.json
     echo "== 1/2 crash site without Relay"
     ./fleet/run.sh "$CS" "demo-$STAMP-crash-without" human | sed -n '/cars crashed/,/control replies/p'
-    echo "== 2/2 crash site with Relay + ChainBreak"
+    echo "== 2/2 crash site with Relay"
     RELAY_OPTS="$K" ./fleet/run.sh "$CS" "demo-$STAMP-crash-with" human+relay | sed -n '/cars crashed/,/car-side/p'
     serve "runs/demo-$STAMP-crash-without/world.jsonl" "runs/demo-$STAMP-crash-with/world.jsonl" \
-          "Crash site, without Relay" "Crash site, with Relay + ChainBreak"
+          "Crash site, without Relay" "Crash site, with Relay"
     ;;
   merge)
     MS=sim/scenarios/merge.json

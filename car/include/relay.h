@@ -138,13 +138,19 @@ enum { HAZARD_STOPPED_OBJECT = 1, HAZARD_HARD_BRAKING = 2, HAZARD_COLLISION = 3,
        HAZARD_POTHOLE = 4,        /* felt by a wheel (lidar can't see it); severity CAUTION;
                                      gap_dm is how far BEHIND the origin's front bumper it is,
                                      lanes_blocked has the lane it is in (still drivable) */
-       HAZARD_BREAKDOWN = 5 };    /* the sender itself has broken down and stands in its lane;
+       HAZARD_BREAKDOWN = 5,      /* the sender itself has broken down and stands in its lane;
                                      severity DANGER, gap 0: the sender is the hazard */
+       HAZARD_OVER = 6 };         /* all clear: the hazard this origin warned about is over.
+                                     Severity NONE; lanes_blocked repeats the lanes it had
+                                     reported. Only the origin's own warnings end with it: it
+                                     is signed like any message, so no car can call off
+                                     another car's warning. Sent 3 times, 200 ms apart. */
 /* How serious, so receivers can decide how far to react (see the developer guide):
  *   CAUTION   traffic ahead braking hard; the road is still moving
  *   DANGER    something stopped in a lane
- *   CRITICAL  a crash, or more than one lane blocked: the road is closed here */
-enum { SEVERITY_CAUTION = 1, SEVERITY_DANGER = 2, SEVERITY_CRITICAL = 3 };
+ *   CRITICAL  a crash, or more than one lane blocked: the road is closed here
+ *   NONE      only with HAZARD_OVER */
+enum { SEVERITY_NONE = 0, SEVERITY_CAUTION = 1, SEVERITY_DANGER = 2, SEVERITY_CRITICAL = 3 };
 struct __attribute__((packed)) relay_hazard {
     uint8_t  kind;            /* HAZARD_* */
     uint8_t  severity;        /* SEVERITY_* */

@@ -16,6 +16,10 @@
  *     car then warns the cars behind for POTHOLE_WARN_S (HAZARD_POTHOLE, severity
  *     caution, "N m behind me"), and a car warned about a pothole in its lane slows to
  *     30 km/h for it. Every car that still hits it warns again, so the warning lives on.
+ *   - All clear: when the danger this car warned about is over (its own lidar no longer
+ *     sees it), it says so (HAZARD_OVER, 3 times). A car drops a warning once every car
+ *     that warned it has said all clear, and drives on if its own lidar agrees. Only the
+ *     car that warned can end its own warning.
  *   - Sense check (driving.h): a warning the car's own lidar shows to be false is dropped,
  *     and the car that sent it is ignored for a while (production: reported, so its
  *     certificate can be revoked).
@@ -59,6 +63,14 @@ struct chainbreak {
     float caught_dist;
     uint32_t caught, ignored;
     struct manoeuvre mv;              /* lane changes with help from other cars */
+    /* all clear: the cars whose warnings this car is acting on, and its own */
+#define CB_ACTIVE_MAX 16
+    struct { uint32_t origin; double stop_at, hazard_odo; uint8_t lanes, caution; int8_t lane; } active[CB_ACTIVE_MAX];
+    unsigned nactive;
+    uint8_t warning_out;              /* this car has warned and not yet said all clear */
+    uint8_t over_left;                /* all-clear copies still to send */
+    double over_last_tx, first_over_tx_t, first_released_t;
+    uint32_t over_sent, over_heard, released;
     /* potholes */
     double jolt_t, jolt_odo, pothole_until, pothole_last_tx;
     float jolt_kmh;
