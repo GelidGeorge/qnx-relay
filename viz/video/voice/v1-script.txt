@@ -1,21 +1,23 @@
-Dense fog. A vehicle has broken down in the lane. Seven cars follow at eighty kilometres an hour. Each driver sees thirty-five metres. Every one of them crashes.
+Twelve cars. One foggy road. Each driver sees thirty-five metres: at eighty kilometres an hour, that is under two seconds. Without Relay, six of these cars never finish the drive.
 
-This is Relay: a car-to-car message layer for QNX. A car that knows of danger warns the cars behind it. But that warning shares the car's computer with every other app. A late warning saves nobody. That is what QNX is for.
+This is Relay. Cars can't see through fog, but they can talk through it. Relay is a service and a library for QNX-enabled cars: the first car that knows of danger warns the cars behind it. A late warning saves nobody, so this is a job for QNX.
 
-Here is one car. Car-link presents the hardware as QNX devices. Above it, relay-dee is a QNX resource manager, so apps reach it as a file, and each request runs at the priority of the app that makes it. On top: the driving program with ChainBreak, the safety app; a risk advisor in its own process; and car makers' apps, as ordinary users.
+Here is the drive. Two cars want to overtake. A truck leads a convoy. A pothole hides under water, a broken-down car blocks a lane, and at nine seconds we break one car on purpose.
 
-In the code, relay-dee takes over its path with resource manager attach. Its channel keeps priority inheritance. And a custom ability lets the kernel decide who may send a safety message.
+Without Relay, car eleven pulls out and meets car five head-on, at a combined hundred and sixty-two kilometres an hour. With Relay, the oncoming lane answers first: taken. So it waits. Patience, now a safety feature.
 
-A safety message is sent at once, inside the app's write call, at that app's priority. Normal messages queue behind it, and bulk data behind both. An app that floods the radio cannot delay a warning.
+The truck asks the cars behind to follow it. Each car checks its own lidar, and says no thanks: peer pressure doesn't work on software. Then the truck's group gets a private order. The stranger in the middle passes it on, and reads none of it. What happens in the convoy stays in the convoy.
 
-Who is ahead of me? Relay answers without GPS. Each car broadcasts the gaps its lidar measures. The car behind measures the same gap from the other end. When the numbers match, that message came from the car directly ahead.
+The first car finds the pothole the hard way, and every car behind slows to thirty. A broken-down car calls out by radio, and the cars behind change lane. Nobody else has to meet that pothole personally.
 
-A warning hops from car to car. It carries a keyed hash and its send time, and each car that passes it on adds its own. In our tests, every forged, replayed or altered message was dropped. And a warning is only advice: a car whose own lidar sees the road clear rejects it.
+Inside one car, relay-dee is a QNX resource manager. Apps open slash dev slash relay like a file, and every write becomes a QNX message, served at the sender's priority. Safety messages go first. Small talk waits.
 
-The same fog, side by side. With Relay, the broken-down vehicle warns by radio. The last car hears it twenty milliseconds after the first. Each car decides for itself to slow down, and nobody crashes.
+Three QNX calls do the heavy lifting: resource manager attach, a channel that keeps priority inheritance, and a custom ability, so the kernel decides who may send a safety message.
 
-Why QNX? Here a car maker's app burns eighty percent of every CPU. With priority inheritance, the kernel trace shows relay-dee waiting sixty-six microseconds at most. Turn that one setting off, and it waits four hundred milliseconds. Control loops freeze, and one more car crashes.
+Why QNX? An app burns eighty percent of the processor. With priority inheritance, relay-dee waits sixty-six microseconds at most. Turn that one setting off: four hundred milliseconds, and one more crash.
 
-The car software runs on QNX 8: eight virtual machines on one laptop. A simulator on the laptop plays the road, the fog and the radio.
+At nine seconds, we break car six. Relay-dee is killed: back in four milliseconds. Crashed: back in fourteen. An app grabs for top priority and gets twenty. Have you tried turning it off and on again? QNX did, before you could blink.
 
-When the stalled vehicle can warn, Relay turns an eight car pile-up into none. When it cannot, into one. It is open source, for any car maker to build on.
+All of it runs on QNX 8: one virtual machine per car, on one laptop. The road and the radio are simulated. The cars' software is real.
+
+Three runs each. Without Relay, six of twelve cars crash, every time. With Relay, none. Relay is open source, for any car maker. Drive safe, and keep talking.
