@@ -9,7 +9,7 @@ everything with `fleet/experiments.sh` (about 90 minutes); this table is its out
 ## All results in plain words
 
 Every row ran 3 times (3 simulator seeds). Full table, method and kernel traces:
-[docs/results.md](docs/results.md). Reproduce: `fleet/experiments.sh`.
+the sections below. Reproduce: `fleet/experiments.sh`.
 
 | What runs on the cars | Cars crashed (of 8) |
 |---|---|
