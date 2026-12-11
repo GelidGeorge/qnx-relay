@@ -6,6 +6,52 @@ All numbers come from QNX 8.0 cars (QEMU aarch64 virtual machines under Apple's 
 everything with `fleet/experiments.sh` (about 90 minutes); this table is its output
 (`runs/results.md`).
 
+## All results in plain words
+
+Every row ran 3 times (3 simulator seeds). Full table, method and kernel traces:
+[docs/results.md](docs/results.md). Reproduce: `fleet/experiments.sh`.
+
+| What runs on the cars | Cars crashed (of 8) |
+|---|---|
+| Human drivers, no Relay | **8** every run |
+| Lidar automatic emergency braking, no Relay | **8** |
+| Relay + ChainBreak | **1**: only the car that hits the truck itself |
+| Relay + ChainBreak, radio reaches only ~2 cars (warnings relayed up to 3 hops) | **1** |
+| Relay + ChainBreak over the **network radio** (`radio_net`: real UDP broadcasts through QNX io-sock on a second network card, no simulated radio; `FLEET_RADIO=net`) | **1** in 3 of 3 runs, the same as the bench radio; 0 bad signatures in 2,667 frames per car |
+| **Crash site on a two-way road**, no Relay: wreck ahead, a tailgater, oncoming cars | **8** |
+| Same with Relay + ChainBreak, but no escape to the hard shoulder | 3 |
+| Same with full ChainBreak: queue stops, tailgater takes the shoulder, oncoming cars slow for the debris | **1** |
+| Relay + ChainBreak, **Maker A's app hogging every car's CPU and flooding the radio** | **1**, safety warning sent in under 0.5 ms |
+| Same busy cars, but one QNX setting changed: priority inheritance off | 2: control loops frozen up to 400 ms, 78% of control deadlines missed |
+| Same busy cars, but no urgency levels: safety waits behind bulk data | 1, but warnings wait up to 0.83 s behind map tiles instead of under 0.5 ms |
+| **Crash everything**, on every car at once: relayd killed and crashed, a car maker's app hogging the CPU, crashing, grabbing memory, trying the controls, flooding the radio | **1**, as with nothing wrong (8 before the fixes this test led to) |
+| Relay killed on a car just before the danger | 1: restarted at once, apps reconnect in ~11 ms |
+| A hacked car forges warnings on a clear road, no signing | 0 crashes, but 6-7 cars brake hard and 3 swerve onto the shoulder for nothing |
+| Same, with Relay's message signing | 0 cars react; all 402 forgeries dropped |
+| A hacked car replays a genuine recorded warning, no signing | 0 crashes, but 4 cars brake hard for nothing |
+| Same, with signing (signed send time) | 0 cars react; all 393 replayed copies dropped as too old |
+| A hacked car changes messages on the way, keeping genuine signatures | 1 (no effect); hop tags drop all 743 changed copies |
+| A hacked car **that holds the key** lies about a stopped object | 0 crashes; cars that can see the spot drop the lie (4 cars stop for nothing instead of 5) |
+| Radio jammed: half / 90% / all messages lost | 1 / usually 4-8 / 8: never worse than no Relay |
+| **Lane 0 blocked ahead, lane 1 busy, an old car without Relay behind**, no manoeuvres | 2: the old car hits the cars queued in lane 0 |
+| Same, with the **manoeuvre protocol** (request, accept, reject; move only when the own lidar sees the gap) | **1**: both cars merge out; only the old car crashes, into the wreck |
+| Same, a hacked car sends fake "I'm making room" answers, cars that trust them | 3: a side collision |
+| Same fake answers, our rule | **1**: no effect |
+| **Overtaking in fog** on a two-way road (5 cars): a driver passes a slow car when its lidar sees the oncoming lane clear, but only 35 m of it | **4**: head-on crash, two more oncoming cars pile in |
+| Same, asking the oncoming lane through Relay first ("I'm in that lane, coming towards you" holds the pass) | **0**: waits ~10 s for the oncoming cars, then passes |
+| Same, but the oncoming cars are old cars without Relay | 4: nobody can answer. Relay can stop a pass, never allow one |
+| **Pothole under water** (7 cars, 80 km/h): no lidar or camera sees it, a wheel feels it | **6 of 6** eastbound cars hit it at 80 km/h |
+| Same with Relay: the first car's wheel feels it and warns "pothole N m behind me" | **1**: the other 5 cross it at 30 km/h |
+| **Convoy in fog** (7 cars) behind a slow truck that stops at a level crossing, no Relay | **6** |
+| Same with Relay: the truck asks FOLLOW ME, KEEP DISTANCE 40 m, then STOP 90 m ahead; every car answers ACCEPT with what it will do | **0**: every car stops behind the truck |
+| Same, plus the neural-network **risk advisor** on every car | 0 |
+| Risk advisor (priority 12) with Maker A burning the CPU above it (priority 20) | all 9,975 answers within the 2 ms deadline, worst 706 µs |
+| Same, priority inheritance off | **79% late** (worst 16.3 ms): the cars drove on their rules alone, 0 crashes |
+| **Private convoy group** (5 cars): 4 members paired by a code, a stranger driving between them; the lead sends 2 private orders | every member finds the other 3 and its radar places them (ahead or behind, metres, cars between); both orders acknowledged by all 3; the stranger sees about 400 private messages and opens **0** |
+| **A broken-down vehicle in fog** that runs Relay (it stands in the lane, 7 cars follow), no Relay | **8**: all 7 followers crash, the vehicle is hit |
+| Same with Relay: the vehicle sends "I have broken down in this lane"; each car behind decides what to do with it | **0** in 7 of 7 runs: every car slows before it can see anything; the first takes the hard shoulder, the rest stop in their own places |
+| Fog pile-up without Relay, risk advisor on | 8: the advisor can't stop this pile-up by itself; Relay can |
+
 ## Scenarios
 
 - **Fog pile-up** (`sim/scenarios/fog_pileup.json`): one lane plus a hard shoulder, dense
