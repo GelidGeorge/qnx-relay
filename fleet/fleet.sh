@@ -70,7 +70,7 @@ boot_car() {
     -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:$port-:22" \
     -device "virtio-net-device,netdev=net0,mac=$mac" \
     -object rng-random,filename=/dev/urandom,id=rng0 -device virtio-rng-device,rng=rng0 \
-    "${radio_nic[@]}" \
+    ${radio_nic[@]+"${radio_nic[@]}"} \
     -nographic -monitor none -serial "file:$RUN/car$i.out" \
     -pidfile "$RUN/car$i.pid" \
     </dev/null >"$RUN/car$i.stderr" 2>&1 &

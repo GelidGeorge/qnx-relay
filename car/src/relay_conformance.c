@@ -91,6 +91,7 @@ static unsigned keylen;
 static int radio = -1, verbose;
 static int64_t sim_offset_ns;                  /* simulator time - CLOCK_MONOTONIC */
 static int have_time;
+static int sense_fd = -1;                      /* the car's sensor feed: the shared clock, like relayd */
 static unsigned fails, passes;
 
 #define CHECK(cond, ...) do { if (cond) { passes++; printf("PASS  " __VA_ARGS__); } \
@@ -137,9 +138,16 @@ static void pump(int ms) {
     static struct car_radio_frame f;
     do {
         ssize_t n;
-        while ((n = read(radio, &f, sizeof f)) > 0) {
-            sim_offset_ns = (int64_t)f.t_ns - (int64_t)f.rx_mono_ns;
+        struct car_sense cs;                    /* frames without an air-time stamp (radio_net): */
+        while (sense_fd != -1 && read(sense_fd, &cs, sizeof cs) == (ssize_t)sizeof cs) {   /* clock from sensors */
+            sim_offset_ns = (int64_t)cs.t_ns - (int64_t)cs.rx_mono_ns;
             have_time = 1;
+        }
+        while ((n = read(radio, &f, sizeof f)) > 0) {
+            if (f.t_ns) {                       /* carlink's radio stamps the air time */
+                sim_offset_ns = (int64_t)f.t_ns - (int64_t)f.rx_mono_ns;
+                have_time = 1;
+            }
             if (f.len < sizeof(struct relay_env) || nheard == MAXSEEN) continue;
             struct seen *s = &heard[nheard++];
             memcpy(&s->e, f.payload, sizeof s->e);
@@ -481,6 +489,7 @@ static int test_mode(const char *keyfile) {
     if (!kf || (keylen = (unsigned)fread(key, 1, sizeof key, kf)) == 0) { fprintf(stderr, "relay_conformance: no key in %s\n", keyfile); return 1; }
     fclose(kf);
     radio = open(CAR_DEV_RADIO, O_RDWR | O_NONBLOCK);
+    sense_fd = open(CAR_DEV_SENSE, O_RDONLY | O_NONBLOCK);
     if (radio == -1) { perror("relay_conformance: /dev/radio (needs root)"); return 1; }
     setvbuf(stdout, NULL, _IOLBF, 0);
     printf("conformance: tester, checking against docs/relay-protocol.md (version %u)\n", RELAY_VERSION);

@@ -5,7 +5,7 @@
 #                       recounts the crashes in every bundled recording (viz/sample/,
 #                       recorded on QNX 8.0 cars) and checks them against the README
 #   ./check.sh qnx      also, on running QNX cars (./fleet/fleet.sh up 2 first):
-#                       builds the car software with the QNX SDP, confirms car 1 runs
+#                       builds the car software with the QNX SDP, copies it to every car, confirms car 1 runs
 #                       QNX 8, and runs the 35-check protocol conformance test on cars 1 and 2
 #
 # Prints one PASS or FAIL line per check; exits 0 only if every check passed.
@@ -61,11 +61,12 @@ if [ "${1:-}" = "qnx" ]; then
     echo "FAIL  QNX cars 1 and 2 are not running: start them with ./fleet/fleet.sh up 2"
     exit 1
   fi
-  if ./env/qnx-env.sh run 'source ~/qnx800/qnxsdp-env.sh >/dev/null && make -s -C ~/qnxprojects/relay/car' >/tmp/relay-check-build.log 2>&1; then
-    echo "PASS  car software builds with qcc for aarch64le (QNX SDP 8.0)"
+  if ./fleet/run.sh --deploy >/tmp/relay-check-build.log 2>&1; then
+    echo "PASS  car software builds with qcc for aarch64le (QNX SDP 8.0) and is on every car"
   else
-    echo "FAIL  build: see /tmp/relay-check-build.log"; FAILS=$((FAILS + 1))
+    echo "FAIL  build or copy to the cars: see /tmp/relay-check-build.log"; FAILS=$((FAILS + 1))
   fi
+  if [ -f runs/fleet/radio-net ]; then RADIO_KIND="network radio (radio_net, QNX io-sock)"; else RADIO_KIND="bench radio (carlink)"; fi
   UNAME="$(./fleet/fleet.sh ssh 1 'uname -a' 2>/dev/null | tr -d '\r')"
   if [[ "$UNAME" == "QNX "*" 8."* ]]; then
     echo "PASS  car 1 runs QNX: $UNAME"
@@ -73,7 +74,7 @@ if [ "${1:-}" = "qnx" ]; then
     echo "FAIL  car 1 does not report QNX 8"; FAILS=$((FAILS + 1))
   fi
   if ./fleet/conformance.sh >/tmp/relay-check-conformance.log 2>&1; then
-    echo "PASS  protocol conformance on QNX: $(grep -o 'conformance: [0-9]* passed, 0 failed' runs/conformance/car1.log | tail -1)"
+    echo "PASS  protocol conformance on QNX over the $RADIO_KIND: $(grep -o 'conformance: [0-9]* passed, 0 failed' runs/conformance/car1.log | tail -1)"
   else
     echo "FAIL  protocol conformance: see runs/conformance/car1.log"; FAILS=$((FAILS + 1))
   fi
