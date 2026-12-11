@@ -18,7 +18,7 @@ The heavy lifting: resource manager attach, priority inheritance, and a custom a
 
 Why QNX? An app burns eighty percent of the processor. With priority inheritance, relay-dee waits sixty-six microseconds at most. Turn that one setting off: four hundred milliseconds, and one more crash.
 
-Then we break car six. Relay-dee is killed: back in under five milliseconds. Crashed: back in fourteen. Have you tried turning it off and on again? QNX did, before you could blink.
+Then we break car six. Relay-dee is killed: back in about five milliseconds. Crashed: back in fourteen. Have you tried turning it off and on again? QNX did, before you could blink.
 
 Each car runs QNX 8 in its own virtual machine. The road and the sensors are simulated. The radio can run over QNX's own network stack.
 

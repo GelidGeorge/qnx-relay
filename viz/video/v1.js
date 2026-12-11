@@ -96,7 +96,7 @@ window.FILM = {
              "chaos: memory: car maker's app got 61 MB, then the kernel refused more (limit 64 MB)",
              "[sim] cars crashed: 0 of 12"],
       hl: ["4.5 ms", "14.2 ms", "the kernel gave it 20", "Permission denied", "0 of 12"],
-      say: "Then we break car six. Relayd is killed: back in under five milliseconds. Crashed: back in fourteen. Have you tried turning it off and on again? QNX did, before you could blink." },
+      say: "Then we break car six. Relayd is killed: back in about five milliseconds. Crashed: back in fourteen. Have you tried turning it off and on again? QNX did, before you could blink." },
 
     { kind: "term", chip: "running on QNX 8.0", title: "the host · output from the running fleet, 7 Dec 2026 (five commands, shortened)", revealBy: 0.62, head: "Where to look",
       text: ['$ docker ps --format "{{.Names}}  {{.Image}}  {{.Status}}"',
