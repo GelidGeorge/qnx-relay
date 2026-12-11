@@ -20,6 +20,6 @@ Why QNX? An app burns eighty percent of the processor. With priority inheritance
 
 Then we break car six. Relay-dee is killed: back in under five milliseconds. Crashed: back in fourteen. Have you tried turning it off and on again? QNX did, before you could blink.
 
-All of it runs on QNX 8, one virtual machine per car. The road, the radio and the sensors are simulated.
+Each car runs QNX 8 in its own virtual machine. The road and the sensors are simulated. The radio can run over QNX's own network stack.
 
 Three runs each. Without Relay, ten of twelve cars crash, every time. With Relay, none. Relay is open source. Drive safe, and keep talking.

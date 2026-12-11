@@ -117,7 +117,7 @@ window.FILM = {
       notes: [{ at: 0.08, t: "<b>Built</b> with the QNX SDP 8.0 compiler, qcc, for 64-bit ARM." },
               { at: 0.34, t: "<b>One QNX 8.0 computer per car</b>: QEMU virtual machines, up to 12 on one laptop." },
               { at: 0.62, t: "<b>A real run</b>: the cars' software on QNX, the road simulated on the host computer." }],
-      say: "All of it runs on QNX 8, one virtual machine per car. The road, the radio and the sensors are simulated." },
+      say: "Each car runs QNX 8 in its own virtual machine. The road and the sensors are simulated. The radio can run over QNX's own network stack." },
 
     /* the payoff: the end of the drive side by side (without Relay the convoy runs into the stopping truck at 23.7-27.5 s) */
     { kind: "replay", chip: "the result", runs: [{ run: "journey-without", label: "Without Relay" }, { run: "journey-with", label: "With Relay" }], car: 3, cam: "drone",
