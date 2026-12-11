@@ -13,7 +13,7 @@
 #define OVER_COPIES     3         /* all-clear messages sent, HAZARD_RESEND_S apart */
 
 /* Remember which car's warning this car is acting on (for the all clear). */
-static void active_note(struct chainbreak *cb, uint32_t origin, double t, const struct driving *d,
+static void active_note(struct chainbreak *cb, uint32_t origin, const struct driving *d,
                         float dist, int between, uint8_t lanes, int caution) {
     unsigned k = 0;
     while (k < cb->nactive && cb->active[k].origin != origin) k++;
@@ -23,7 +23,6 @@ static void active_note(struct chainbreak *cb, uint32_t origin, double t, const 
         cb->active[k].origin = origin; cb->active[k].stop_at = NAN; cb->active[k].hazard_odo = NAN;
         cb->active[k].lanes = 0; cb->active[k].caution = 0; cb->active[k].lane = -1;
     }
-    (void)t;
     if (!caution) {
         cb->active[k].lane = (int8_t)d->lane;
         double stop = d->odo + dist - between * (d->car_len + SLOT_SPACING_M) - STOP_MARGIN_M;
@@ -161,7 +160,7 @@ void chainbreak_update(struct chainbreak *cb, struct driving *d, const struct ca
                 if (cb->first_caution_t < 0) cb->first_caution_t = t;
                 cb->cautioned++;
                 driving_caution(d, t, hz.lanes_blocked);
-                active_note(cb, m.in.env.origin, t, d, 0, 0, hz.lanes_blocked, 1);
+                active_note(cb, m.in.env.origin, d, 0, 0, hz.lanes_blocked, 1);
             }
             continue;
         }
@@ -178,14 +177,14 @@ void chainbreak_update(struct chainbreak *cb, struct driving *d, const struct ca
              * no need to stop (this car's own lidar still guards its own lane) */
             d->lanes_blocked |= hz.lanes_blocked;
             if (d->warned_at < 0 && d->caution_until < 0) d->caution_until = 0;   /* no-overtake flag */
-            active_note(cb, m.in.env.origin, t, d, 0, 0, hz.lanes_blocked, 1);
+            active_note(cb, m.in.env.origin, d, 0, 0, hz.lanes_blocked, 1);
             continue;
         }
         if (!s->crashed) {
             double before = d->hazard_odo;
             driving_warn(d, t, dist, between, hz.lanes_blocked);
             if (d->hazard_odo != before) cb->warn_origin = m.in.env.origin;
-            active_note(cb, m.in.env.origin, t, d, dist, between, hz.lanes_blocked, 0);
+            active_note(cb, m.in.env.origin, d, dist, between, hz.lanes_blocked, 0);
         }
     }
 
@@ -224,6 +223,7 @@ void chainbreak_update(struct chainbreak *cb, struct driving *d, const struct ca
         if (relay_send_hazard(cb->rl, &hz) == 0) {
             cb->over_sent++;
             if (cb->first_over_tx_t < 0) cb->first_over_tx_t = t;
+            cb->last_over_tx_t = t;
         }
         cb->over_last_tx = t;
         if (--cb->over_left == 0) cb->lanes_seen = 0;
@@ -280,8 +280,8 @@ void chainbreak_report(struct chainbreak *cb) {
         printf("chainbreak: pothole reported %.0f m ahead at t=%.2f s (%u warnings): slowed to 30 km/h for it\n",
                cb->first_pothole_dist, cb->first_pothole_t, cb->pothole_heard);
     if (cb->over_sent)
-        printf("chainbreak: ALL CLEAR: the danger this car warned about was over at t=%.3f s: said so %u times\n",
-               cb->first_over_tx_t, cb->over_sent);
+        printf("chainbreak: ALL CLEAR: the danger this car warned about was over: said so %u times, "
+               "first at t=%.3f s, last at t=%.3f s\n", cb->over_sent, cb->first_over_tx_t, cb->last_over_tx_t);
     if (cb->released)
         printf("chainbreak: ALL CLEAR heard: a car whose warning this car was acting on said its hazard was over "
                "(first at t=%.3f s, %u times; %u all-clear messages heard)\n", cb->first_released_t, cb->released, cb->over_heard);

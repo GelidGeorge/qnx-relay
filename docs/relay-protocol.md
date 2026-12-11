@@ -66,10 +66,12 @@ before the limit, 1 after. Real V2X does the same: ETSI decentralized congestion
 limits each station's rate, and 802.11p's EDCA gives safety frames first access.
 
 Ids are random and change every 60 s. The message counter restarts at a random value
-each time, so old and new ids can't be linked. Two exceptions, so that a car can always end
-its own warning (see "All clear" below): the id does not change within 5 s of the car's own
-last safety message, and it survives a restart of relayd (kept in a file only root can
-read).
+each time, so old and new ids can't be linked. One exception, so that a car can end
+its own warning (see "All clear" below), the id does not change within 5 s of the car's own
+last safety message. A restarted relayd takes a new id: keeping the old one across a restart
+was tried, and when every car's relayd restarted at once, cars were ordered wrongly for a
+moment (2-4 crashes instead of 1 in the crash-everything test). A warning out at a restart
+ends by the receivers' sense check.
 
 ## Message types
 
@@ -142,9 +144,11 @@ crashed or broken-down car never sends OVER while it stands there. Without OVER,
 warned of hard braking far ahead stopped where the queue would end and waited until its
 own lidar could see that spot clear, which in fog could be never.
 
-A car that braked on its own lidar drives on once the vehicle ahead has pulled away again
-(faster than 2 m/s, gap opening) or gone from view, for 1 s, and no warning stands. A
-vehicle standing still ahead never counts as over.
+A car that braked on its own lidar drives on after 1 s, when no warning stands, once the
+vehicle ahead pulls away (faster than 2 m/s, gap opening, and not slowing down again: a
+wreck pushed along by a crash slows), or once something that stood still in plain view
+has left the lane. A vehicle that drove out of sight does not count: in fog, a wreck the
+lidar can't see yet may stand beyond it. A vehicle standing still ahead never counts as over.
 
 **Sense check.** A warning is a claim about the road. When the car's own lidar can see the
 claimed spot (within 80% of its range) and sees its lane empty there and 25 m past it for

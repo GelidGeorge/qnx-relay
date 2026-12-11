@@ -161,6 +161,8 @@ int main(int argc, char **argv) {
         else printf("decide: risk advisor never called for caution\n");
     }
     if (escaped_at) printf("driver: could not stop in time: steered onto the hard shoulder at t=%.2f s\n", escaped_at);
+    if (d.resumed) printf("driver: the danger it braked for was over (the vehicle ahead pulled away, or what stood "
+                          "in the lane left it): drove on %u times\n", d.resumed);
     printf("driver (%s%s): %u decisions, update-to-decision mean %.1f us, worst %.1f us, %s\n",
            model, use_relay ? " + chainbreak" : "", ticks, ticks ? sum_ns / 1e3 / ticks : 0.0, worst_ns / 1e3,
            s.crashed ? "CRASHED" : s.broken_down ? "broken down, not hit" : "no crash");

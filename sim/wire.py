@@ -26,15 +26,15 @@ HELLO, WELCOME, SENSE, CONTROL, RADIO_TX, RADIO_RX, BYE = 1, 2, 3, 4, 5, 6, 7
 HDR = struct.Struct("<HBBHHIIQ")       # magic ver type car len seq reserved t_ns  (24 bytes)
 
 # WELCOME body: tick period ns, lidar beam count, lidar max range cm, car length cm,
-#               car width cm, lane count, hard-shoulder lane index (0xFF = none)
-#               -- followed by lane count x int16: each lane's sideways position in cm.
+#               car width cm, lane count, hard-shoulder lane index (0xFF = none),
+#               followed by lane count x int16: each lane's sideways position in cm.
 #               Lanes are numbered across the road, the same for every car (as read
 #               from the road's markings and map).
 WELCOME_B = struct.Struct("<IHHHHBB")
 NO_SHOULDER = 0xFF
 
 # SENSE body: wheel speed m/s, measured acceleration m/s^2, lane index, flags,
-#             beam count, max range cm  -- followed by beam_count x uint16 range in cm
+#             beam count, max range cm, followed by beam_count x uint16 range in cm
 #             (0 = no return). Beam 0 points straight ahead; beams go counter-clockwise
 #             (to the left) evenly over 360 degrees. Ranges are from the car's centre.
 #             beam_count is 0 on ticks without a new lidar scan.

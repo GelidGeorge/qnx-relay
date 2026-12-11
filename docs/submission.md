@@ -54,7 +54,7 @@ library `librelay`):
 - **A warning says when it is over.** The car that warned sends an all clear
   (`HAZARD_OVER`) when its own lidar no longer sees the danger; the cars it warned drop the
   warning and drive on if their own lidar agrees. Only the car that warned can end its
-  warning, so relayd keeps the car's id while a warning is out and across a restart.
+  warning, so relayd keeps the car's id while a warning is out.
 - **Every message is authenticated**; forged, changed or replayed messages are dropped. Two
   modes: one key shared by the fleet (HMAC-SHA256; used for the recorded results), or a
   private key and certificate per vehicle (ECDSA P-256, `relayd -c`), which also drops

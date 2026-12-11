@@ -7,7 +7,7 @@ to ffmpeg. No screen recording, no editor, no music, no third-party logos.
 
 | File | Length | What it shows |
 |---|---|---|
-| `video/relay-1-architecture.mp4` | 2:46 with the stand-in voice | The problem, the architecture, the code, why QNX, running on QNX 8.0, results. **The Devpost video** (under 3 minutes). |
+| `video/relay-1-architecture.mp4` | under 3:00 | One drive through fog (overtaking, the convoy, the pothole, the all clear, breaking a car on purpose), then inside one car, the code, why QNX, running on QNX 8.0, results. **The Devpost video** (under 3 minutes). |
 | `video/relay-2-building-on-relay.mp4` | 3:45 | For car makers: the API, negotiated manoeuvres, the decision layer and its neural network, private convoys, the codelabs. Linked from the description. |
 | `video/relay-3-demos-and-setup.mp4` | set by the final narration | The build in a container, the eight QNX-enabled cars, a live run, then all eleven demos in 3D and from above. Linked from the description. |
 

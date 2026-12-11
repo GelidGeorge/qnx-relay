@@ -39,7 +39,10 @@
 #define CAUTION_HOLD_S     3.0f      /* caution lasts this long after the last warning */
 #define RESUME_S           1.0       /* braked on its own lidar: drive on once the vehicle ahead
                                         has pulled away (or gone from view) for this long */
-#define RESUME_LEAD_MS     2.0f      /* ... "pulled away": faster than this, gap opening */
+#define RESUME_LEAD_MS     2.0f      /* ... "pulled away": faster than this, gap opening, and
+                                        speeding up all the while (a queue moving off; a wreck
+                                        pushed along by a crash slows down instead) */
+#define SEEN_STILL_MS      2.0f      /* below this the thing ahead counts as standing still */
 #define CAUTION_DECEL      3.0f      /* slowing down for caution: firm, not an emergency */
 #define CAUTION_BRAKE      6.0f      /* braking assumed when working out the safe speed */
 #define CHECK_VIEW         0.8f      /* sense check: only trust the lidar within 80% of its range */
@@ -85,6 +88,10 @@ struct driving {
     double warned_at;         /* sim time an external warning was accepted; <0 = none */
     int braking;
     double resume_since;      /* own-lidar danger gone since (sim time); <0 = not */
+    float resume_lead_v;      /* speed of the vehicle ahead when that started (pulling away) */
+    float seen_gap;           /* the last lidar gap measured ahead, and whether that thing */
+    int seen_still;           /* stood still: an object that stood still in plain view and is
+                                 gone has left the road; one that drove off may only be hidden */
     uint32_t resumed;         /* times this car drove on after braking */
     double scan_t;
     /* ChainBreak: stop point from Relay hazard warnings (odometer metres), NAN = none */
@@ -169,7 +176,7 @@ struct driving {
 
 static inline void driving_init(struct driving *d, float reaction_s) {
     *d = (struct driving){ .reaction_s = reaction_s, .v0 = -1, .gap = NAN, .prev_gap = NAN,
-                           .prev_t = -1, .hazard_since = -1, .warned_at = -1, .resume_since = -1,
+                           .prev_t = -1, .hazard_since = -1, .warned_at = -1, .resume_since = -1, .seen_gap = NAN,
                            .last_t = -1, .stop_at = NAN, .car_len = 4.5f, .shoulder = -1,
                            .caution_until = -1, .hazard_odo = NAN, .lane_target = -1,
                            .pass_lane = -1, .pass_home = -1, .slow_since = -1, .pass_asked_at = -1,
@@ -257,6 +264,7 @@ static inline void driving_on_scan(struct driving *d, const struct car_lidar *l,
     d->gap = g;
     d->prev_t = t;
     d->lead_v = d->tracking ? d->speed - d->closing : d->speed;
+    d->seen_gap = g; d->seen_still = d->tracking && fabsf(d->lead_v) < SEEN_STILL_MS;
 }
 
 /* Is something ahead about to be hit? (from this car's own lidar) */
@@ -456,13 +464,20 @@ static inline float driving_decide(struct driving *d, double t, float v, int cra
     if (hazard && d->hazard_since < 0) d->hazard_since = t;
     if (!hazard && !d->braking) d->hazard_since = -1;
     /* the danger this car braked for on its own lidar is over: the vehicle ahead is pulling
-     * away again (a queue moving off, a car that braked and drove on), or is gone from view.
-     * Not while a Relay warning stands: that ends with the sender's all clear (HAZARD_OVER)
-     * or the sense check. A vehicle standing still ahead never counts as over. */
-    if (d->braking && !d->escape && d->warned_at < 0 && !hazard &&
-        (isnan(d->gap) || (d->tracking && d->lead_v > RESUME_LEAD_MS && d->closing < 0))) {
-        if (d->resume_since < 0) d->resume_since = t;
-        else if (t - d->resume_since >= RESUME_S) {
+     * away again (a queue moving off, a car that braked and drove on), or something that
+     * stood still in plain view (well inside the lidar's range) is gone: it left the road.
+     * Not "gone" when it was moving: a car that swerved onto the shoulder or drove out of
+     * sight in fog may leave a wreck beyond it that the lidar can't see yet. Not while a
+     * Relay warning stands: that ends with the sender's all clear (HAZARD_OVER) or the
+     * sense check. A vehicle standing still ahead never counts as over. */
+    int left_road = isnan(d->gap) && d->seen_still && !isnan(d->seen_gap) &&
+                    d->seen_gap < CHECK_VIEW * lidar_range_m;
+    int pulling = !isnan(d->gap) && d->tracking && d->lead_v > RESUME_LEAD_MS && d->closing < 0;
+    if (pulling && d->resume_since >= 0 && d->lead_v < d->resume_lead_v - 0.3f) pulling = 0;  /* slowing */
+    if (d->braking && !d->escape && d->warned_at < 0 && !hazard && (left_road || pulling)) {
+        if (d->resume_since < 0) { d->resume_since = t; d->resume_lead_v = d->lead_v; }
+        else if (pulling && d->lead_v > d->resume_lead_v) d->resume_lead_v = d->lead_v;
+        if (t - d->resume_since >= RESUME_S && (left_road || d->lead_v > d->resume_lead_v - 0.3f)) {
             d->braking = 0; d->hazard_since = -1; d->resume_since = -1; d->resumed++;
         }
     } else d->resume_since = -1;

@@ -208,8 +208,9 @@ How ChainBreak reacts, as an example of using the fields:
 
 **Sending an all clear.** When the danger your app warned about is over, send one
 `HAZARD_OVER` with `relay_send_hazard`, three times 200 ms apart (radio loss). relayd keeps
-your car's id unchanged while you have a safety warning out and across a restart of
-relayd, so the all clear carries the same `origin` as the warning. A crashed or
+your car's id unchanged while you have a safety warning out, so the all clear carries the
+same `origin` as the warning. If relayd restarts, the car gets a new id and the cars behind
+drop the old warning by their own sense check instead. A crashed or
 broken-down car should not send one while it still stands in the lane.
 
 `where` is `BEHIND` only when the originator itself lists this car among the cars ahead

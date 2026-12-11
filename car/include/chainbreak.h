@@ -69,7 +69,7 @@ struct chainbreak {
     unsigned nactive;
     uint8_t warning_out;              /* this car has warned and not yet said all clear */
     uint8_t over_left;                /* all-clear copies still to send */
-    double over_last_tx, first_over_tx_t, first_released_t;
+    double over_last_tx, first_over_tx_t, last_over_tx_t, first_released_t;
     uint32_t over_sent, over_heard, released;
     /* potholes */
     double jolt_t, jolt_odo, pothole_until, pothole_last_tx;

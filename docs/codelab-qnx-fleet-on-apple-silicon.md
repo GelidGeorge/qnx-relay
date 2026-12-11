@@ -76,7 +76,7 @@ Depending on the QEMU version you will see one of these:
    `kernel-irqchip=on`).** The QNX kernel waits for a "register write pending" bit that
    Apple's emulation never clears. That happens inside macOS, out of QEMU's reach.
 
-Software emulation boots fine (`-accel tcg -cpu cortex-a57`), just slowly. Keep that
+Software emulation boots fine (`-accel tcg -cpu cortex-a57`), only slowly. Keep that
 command for step 6.
 
 ## Step 4: build the patched QEMU
