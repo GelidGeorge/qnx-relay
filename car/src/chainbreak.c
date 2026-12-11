@@ -228,7 +228,9 @@ void chainbreak_update(struct chainbreak *cb, struct driving *d, const struct ca
         cb->over_last_tx = t;
         if (--cb->over_left == 0) cb->lanes_seen = 0;
     }
-    if (d->hazard_since >= 0 || self) cb->over_left = 0;          /* danger again: no all clear */
+    if (cb->over_left && (d->hazard_since >= 0 || self)) {         /* danger again: no all clear, */
+        cb->over_left = 0; cb->lanes_seen = 0;                     /* and a fresh look at the lanes */
+    }
     if ((d->hazard_since >= 0 || self) && t - cb->last_tx >= HAZARD_RESEND_S) {
         struct relay_hazard hz = chainbreak_hazard(d, s);
         /* a lane once seen blocked stays reported while the hazard lasts: debris does not

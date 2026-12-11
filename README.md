@@ -88,7 +88,7 @@ Every row ran 3 times (3 simulator seeds). Full table, method and kernel traces:
 | Same, with signing (signed send time) | 0 cars react; all 393 replayed copies dropped as too old |
 | A hacked car changes messages on the way, keeping genuine signatures | 1 (no effect); hop tags drop all 743 changed copies |
 | A hacked car **that holds the key** lies about a stopped object | 0 crashes; cars that can see the spot drop the lie (4 cars stop for nothing instead of 5) |
-| Radio jammed: half / 90% / all messages lost | 1 / 4-5 / 8: never worse than no Relay |
+| Radio jammed: half / 90% / all messages lost | 1 / usually 4-8 / 8: never worse than no Relay |
 | **Lane 0 blocked ahead, lane 1 busy, an old car without Relay behind**, no manoeuvres | 2: the old car hits the cars queued in lane 0 |
 | Same, with the **manoeuvre protocol** (request, accept, reject; move only when the own lidar sees the gap) | **1**: both cars merge out; only the old car crashes, into the wreck |
 | Same, a hacked car sends fake "I'm making room" answers, cars that trust them | 3: a side collision |

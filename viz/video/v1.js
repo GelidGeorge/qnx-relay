@@ -18,7 +18,7 @@ window.FILM = {
                { t: "The first car that knows of danger <b>warns every car behind it</b>, in milliseconds.", at: 0.42 },
                { t: "Every car, from any maker, decides for itself what to do.", at: 0.58 },
                { t: "<b>A late warning saves nobody.</b> That is a real-time problem.", at: 0.74 }],
-      say: "This is Relay. Cars can't see through fog, but they can talk through it. Relay is a service and a library for QNX-enabled cars: a car that knows of danger warns the cars behind, and says when it's over. A late warning saves nobody, so this is a job for QNX." },
+      say: "This is Relay. Cars can't see through fog, but they can talk through it. Relay is a service and a library for QNX-enabled cars: a car that knows of danger warns the cars behind. A late warning saves nobody, so this is a job for QNX." },
 
     /* setup: the drive from above */
     { kind: "replay", chip: "the drive", runs: [{ run: "journey-with", label: "With Relay" }], car: 5, cam: "drone", t0: 0.0, t1: 3.0, pad: 1.0, flat: true,
@@ -30,7 +30,7 @@ window.FILM = {
     { kind: "replay", chip: "overtaking", runs: [{ run: "journey-without", label: "Without Relay" }, { run: "journey-with", label: "With Relay" }], car: 11, cam: "chase",
       t0: 1.4, t1: 7.6, pad: 1.0, flat: true, whyAt: 0.5, whyHead: "What changed",
       why: "<b>The oncoming lane answers.</b> Relay tells car 11 a car is coming in that lane, so it never pulls out.",
-      say: "Without Relay, car eleven pulls out and meets car five head-on, at a combined hundred and sixty-two kilometres an hour. With Relay, the oncoming lane answers first: taken. So it waits. Patience, now a safety feature." },
+      say: "Without Relay, car eleven pulls out and meets car five head-on. With Relay, the oncoming lane answers first: taken. So it waits. Patience, now a safety feature." },
 
     /* convoy: from the cars' own logs of the same run */
     { kind: "term", chip: "the convoy", title: "the cars' own logs · runs/clear1-journey-with (shortened)", revealBy: 0.7,
@@ -68,7 +68,7 @@ window.FILM = {
       hl: [{ at: 0.05, match: ["resmgr_attach(dpp"], note: "<b>resmgr_attach</b> takes over the path /dev/relay. Apps use open, read and write; the kernel turns each call into a message." },
            { at: 0.4, match: ["ChannelCreate(chflags)", "_NTO_CHF_FIXED_PRIORITY"], note: "The channel keeps QNX <b>priority inheritance</b>: relayd serves each request at the caller's priority. The -I switch turns it off, for the experiment." },
            { at: 0.72, match: ["procmgr_ability_create"], note: "A <b>custom ability</b>, relay/safety, for root only. The kernel decides who may send a safety message." }],
-      say: "Three QNX calls do the heavy lifting: resource manager attach, priority inheritance, and a custom ability, so the kernel decides who may send a safety message." },
+      say: "The heavy lifting: resource manager attach, priority inheritance, and a custom ability, so the kernel decides who may send a safety message." },
 
     { kind: "term", chip: "why QNX", title: "tools/trace_report.py · QNX kernel trace of car 1, an app burning 79% of the CPU", revealBy: 0.55,
       text: ["# A: QNX as designed",
@@ -96,7 +96,7 @@ window.FILM = {
              "chaos: memory: car maker's app got 61 MB, then the kernel refused more (limit 64 MB)",
              "[sim] cars crashed: 0 of 12"],
       hl: ["4.5 ms", "14.2 ms", "the kernel gave it 20", "Permission denied", "0 of 12"],
-      say: "Then we break car six. Relayd is killed: back in four milliseconds. Crashed: back in fourteen. An app grabs for top priority and gets twenty. Have you tried turning it off and on again? QNX did, before you could blink." },
+      say: "Then we break car six. Relayd is killed: back in under five milliseconds. Crashed: back in fourteen. Have you tried turning it off and on again? QNX did, before you could blink." },
 
     { kind: "term", chip: "running on QNX 8.0", title: "the host · output from the running fleet, 7 Dec 2026 (five commands, shortened)", revealBy: 0.62, head: "Where to look",
       text: ['$ docker ps --format "{{.Names}}  {{.Image}}  {{.Status}}"',
@@ -117,12 +117,12 @@ window.FILM = {
       notes: [{ at: 0.08, t: "<b>Built</b> with the QNX SDP 8.0 compiler, qcc, for 64-bit ARM." },
               { at: 0.34, t: "<b>One QNX 8.0 computer per car</b>: QEMU virtual machines, up to 12 on one laptop." },
               { at: 0.62, t: "<b>A real run</b>: the cars' software on QNX, the road simulated on the host computer." }],
-      say: "All of it runs on QNX 8, one virtual machine per car. Only the road and the radio are simulated." },
+      say: "All of it runs on QNX 8, one virtual machine per car. The road, the radio and the sensors are simulated." },
 
     /* the payoff: the end of the drive side by side (without Relay the convoy runs into the stopping truck at 23.7-27.5 s) */
     { kind: "replay", chip: "the result", runs: [{ run: "journey-without", label: "Without Relay" }, { run: "journey-with", label: "With Relay" }], car: 3, cam: "drone",
       t0: 20.0, t1: 31.0, pad: 1.4, flat: true, whyAt: 0.35, whyHead: "Three runs, same drive",
       why: "Without Relay: <b>10 of 12 cars crash</b>, every time. With Relay: <b>none</b>, and only the first car hits the pothole hard. Bench-tested: real QNX software, simulated road. Open source.",
-      say: "Three runs each. Without Relay, ten of twelve cars crash, every time. With Relay, none. Relay is open source, for any car maker. Drive safe, and keep talking." },
+      say: "Three runs each. Without Relay, ten of twelve cars crash, every time. With Relay, none. Relay is open source. Drive safe, and keep talking." },
   ],
 };

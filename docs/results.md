@@ -121,19 +121,19 @@ Drivers are humans (1.2 s reaction) in every run; "Relay" runs add ChainBreak.
 | Experiment | Runs | Cars crashed, each run (8 cars unless the scenario says otherwise) | Cars braking hard | Safety send worst (µs, app → radio) | Control deadlines missed | Forged, tampered or replayed messages dropped | relayd restarts | Took the shoulder | Cars that stopped | Cars that caught a lie | Cars hitting a pothole over 40 km/h |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | no-relay | 3 | 8, 8, 8 | 1, 1, 0 | - | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | -, -, - |
-| relay | 3 | 1, 1, 1 | 8, 7, 8 | 119 | 0.0% | 0 | 0 | 0, 0, 0 | 7, 7, 7 | 0, 0, 0 | -, -, - |
+| relay | 3 | 1, 1, 1 | 8, 8, 8 | 184 | 0.0% | 0 | 0 | 0, 0, 0 | 7, 7, 7 | 0, 0, 0 | -, -, - |
 | no-relay-multihop | 3 | 8, 8, 8 | 1, 1, 0 | - | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | -, -, - |
 | relay-multihop | 3 | 1, 1, 1 | 8, 8, 8 | 95 | 0.0% | 0 | 0 | 0, 0, 0 | 7, 7, 7 | 0, 0, 0 | -, -, - |
-| crash-no-relay | 3 | 8, 8, 8 | 0, 1, 1 | - | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | -, -, - |
+| crash-no-relay | 3 | 8, 8, 8 | 0, 1, 1 | - | 0.2% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | -, -, - |
 | crash-relay-no-escape | 3 | 3, 3, 3 | 6, 6, 6 | 74 | 0.0% | 0 | 0 | 0, 0, 0 | 5, 5, 5 | 0, 0, 0 | -, -, - |
-| crash-relay | 3 | 1, 1, 1 | 7, 6, 7 | 83 | 0.0% | 0 | 0 | 2, 2, 2 | 7, 7, 7 | 0, 0, 0 | -, -, - |
-| A-qnx-as-designed | 3 | 1, 1, 1 | 8, 8, 8 | 233 | 2.2% | 0 | 0 | 0, 0, 0 | 7, 7, 7 | 0, 0, 0 | -, -, - |
-| B-no-inheritance | 3 | 2, 2, 2 | 6, 7, 7 | 215 | 77.9% | 0 | 0 | 0, 0, 0 | 6, 6, 6 | 0, 0, 0 | -, -, - |
+| crash-relay | 3 | 1, 1, 1 | 7, 6, 7 | 97 | 0.0% | 0 | 0 | 2, 2, 2 | 7, 7, 7 | 0, 0, 0 | -, -, - |
+| A-qnx-as-designed | 3 | 1, 1, 1 | 8, 8, 8 | 360 | 2.0% | 0 | 0 | 0, 0, 0 | 7, 7, 7 | 0, 0, 0 | -, -, - |
+| B-no-inheritance | 3 | 2, 2, 2 | 7, 7, 6 | 135 | 78.1% | 0 | 0 | 0, 0, 0 | 6, 6, 6 | 0, 0, 0 | -, -, - |
 | C-one-queue | 3 | 1, 1, 1 | 8, 8, 8 | 829235 | 2.1% | 0 | 0 | 0, 0, 0 | 7, 7, 7 | 0, 0, 0 | -, -, - |
 | A-escape-on | 3 | 1, 1, 1 | 8, 7, 8 | 74732 | 11.0% | 0 | 0 | 0, 1, 0 | 7, 7, 7 | 0, 0, 0 | -, -, - |
 | B-escape-on | 3 | 1, 1, 1 | 7, 7, 6 | 183 | 77.9% | 0 | 0 | 2, 2, 1 | 7, 7, 7 | 0, 0, 0 | -, -, - |
 | C-escape-on | 3 | 1, 1, 1 | 8, 8, 8 | 893602 | 3.6% | 1 | 0 | 0, 1, 2 | 7, 7, 7 | 0, 0, 0 | -, -, - |
-| restart | 3 | 1, 1, 1 | 8, 8, 8 | 333 | 0.0% | 0 | 3 | 0, 0, 0 | 7, 7, 7 | 0, 0, 0 | -, -, - |
+| restart | 3 | 1, 1, 1 | 8, 8, 8 | 109 | 0.0% | 0 | 3 | 0, 0, 0 | 7, 7, 7 | 0, 0, 0 | -, -, - |
 | attack-unsigned | 3 | 0, 0, 0 | 7, 6, 7 | 94 | 0.0% | 0 | 0 | 3, 3, 3 | 6, 4, 5 | 1, 1, 1 | -, -, - |
 | attack-signed | 3 | 0, 0, 0 | 0, 0, 0 | 0 | 0.0% | 402 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | -, -, - |
 | replay-unsigned | 3 | 0, 0, 0 | 4, 4, 4 | 0 | 0.0% | 0 | 0 | 1, 1, 1 | 0, 0, 0 | 0, 0, 0 | -, -, - |
@@ -141,22 +141,22 @@ Drivers are humans (1.2 s reaction) in every run; "Relay" runs add ChainBreak.
 | tamper-origin-tag-only | 3 | 1, 1, 1 | 8, 8, 7 | 82 | 0.0% | 0 | 0 | 0, 0, 0 | 7, 7, 7 | 0, 0, 0 | -, -, - |
 | tamper-hop-tags | 3 | 1, 1, 1 | 8, 8, 7 | 124 | 0.0% | 743 | 0 | 0, 0, 1 | 7, 7, 7 | 0, 0, 0 | -, -, - |
 | lie-believed | 3 | 0, 0, 0 | 5, 5, 5 | 146 | 0.0% | 0 | 0 | 2, 1, 2 | 5, 5, 5 | 0, 0, 0 | -, -, - |
-| lie-sense-check | 3 | 0, 0, 0 | 5, 5, 5 | 91 | 0.0% | 0 | 0 | 2, 1, 2 | 4, 4, 4 | 1, 1, 1 | -, -, - |
-| jam-50 | 3 | 1, 1, 1 | 8, 7, 7 | 164 | 0.0% | 0 | 0 | 0, 0, 0 | 7, 7, 7 | 0, 0, 0 | -, -, - |
-| jam-90 | 3 | 4, 5, 5 | 6, 7, 6 | 150 | 0.0% | 0 | 0 | 2, 1, 2 | 5, 3, 3 | 0, 0, 0 | -, -, - |
+| lie-sense-check | 3 | 0, 0, 0 | 5, 5, 5 | 96 | 0.0% | 0 | 0 | 2, 1, 2 | 4, 4, 4 | 1, 1, 1 | -, -, - |
+| jam-50 | 3 | 1, 1, 1 | 6, 8, 7 | 120 | 0.0% | 0 | 0 | 0, 0, 0 | 7, 7, 7 | 0, 0, 0 | -, -, - |
+| jam-90 | 3 | 8, 4, 6 | 5, 7, 6 | 148 | 0.0% | 0 | 0 | 0, 2, 1 | 1, 3, 4 | 0, 0, 0 | -, -, - |
 | jam-100 | 3 | 8, 8, 8 | 1, 1, 1 | 217 | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | -, -, - |
-| merge-no-manoeuvres | 3 | 2, 2, 2 | 1, 1, 1 | 1629 | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | -, -, - |
-| merge | 3 | 1, 1, 1 | 0, 0, 0 | 1556 | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | -, -, - |
+| merge-no-manoeuvres | 3 | 2, 2, 2 | 1, 1, 1 | 1307 | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | -, -, - |
+| merge | 3 | 1, 1, 1 | 0, 0, 0 | 1395 | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | -, -, - |
 | merge-fake-accept-naive | 3 | 3, 3, 3 | 2, 2, 3 | 1529 | 0.0% | 0 | 0 | 0, 0, 0 | 1, 1, 1 | 0, 0, 0 | -, -, - |
 | merge-fake-accept | 3 | 1, 1, 1 | 0, 0, 0 | 1519 | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | -, -, - |
-| chaos-all | 3 | 1, 1, 1 | 8, 8, 7 | 414 | 0.2% | 0 | 48 | 0, 0, 1 | 7, 7, 7 | 0, 0, 0 | -, -, - |
+| chaos-all | 3 | 1, 1, 1 | 8, 8, 7 | 846 | 0.3% | 45 | 48 | 0, 2, 1 | 7, 7, 7 | 0, 0, 0 | -, -, - |
 | overtake-no-relay | 3 | 4, 4, 4 | 2, 2, 2 | - | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | -, -, - |
-| overtake-relay | 3 | 0, 0, 0 | 0, 0, 0 | 145 | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | -, -, - |
+| overtake-relay | 3 | 0, 0, 0 | 0, 0, 0 | 136 | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | -, -, - |
 | overtake-old-oncoming | 3 | 4, 4, 4 | 2, 2, 2 | 173 | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | -, -, - |
 | pothole-no-relay | 3 | 0, 0, 0 | 0, 0, 0 | - | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 6, 6, 6 |
-| pothole-relay | 3 | 0, 0, 0 | 1, 1, 1 | 125 | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 1, 1, 1 |
-| convoy-no-relay | 3 | 6, 6, 6 | 5, 6, 5 | - | 0.0% | 0 | 0 | 0, 0, 0 | 2, 2, 2 | 0, 0, 0 | -, -, - |
-| convoy-relay | 3 | 0, 0, 0 | 0, 0, 0 | 166 | 0.0% | 0 | 0 | 0, 0, 0 | 7, 7, 7 | 0, 0, 0 | -, -, - |
+| pothole-relay | 3 | 0, 0, 0 | 1, 1, 1 | 86 | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 1, 1, 1 |
+| convoy-no-relay | 3 | 6, 6, 6 | 6, 5, 5 | - | 0.1% | 0 | 0 | 0, 0, 0 | 1, 1, 1 | 0, 0, 0 | -, -, - |
+| convoy-relay | 3 | 0, 0, 0 | 0, 0, 0 | 193 | 0.0% | 0 | 0 | 0, 0, 0 | 5, 5, 5 | 0, 0, 0 | -, -, - |
 | convoy-relay-advisor | 3 | 0, 0, 0 | 0, 0, 0 | 163 | 0.0% | 0 | 0 | 0, 0, 0 | 5, 4, 5 | 0, 0, 0 | -, -, - |
 | advisor-no-relay | 3 | 8, 8, 8 | 1, 1, 1 | - | 0.0% | 0 | 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | -, -, - |
 | advisor-busy | 3 | 0, 0, 0 | 0, 0, 0 | 6190 | 0.9% | 0 | 0 | 0, 0, 0 | 4, 4, 4 | 0, 0, 0 | -, -, - |
@@ -189,7 +189,7 @@ Notes on the numbers:
   "15 m ahead" leaves no room, swerves onto the clear shoulder (1-2 cars). Nobody crashes.
   The real fix is per-vehicle certificates, so the liar can be reported and revoked.
 - **Jamming**: losing half the messages changes nothing (warnings repeat every 200 ms and
-  travel several paths). At 90% lost, 4-5 crashes; at 100%, 8, exactly as without Relay.
+  travel several paths). At 90% lost, usually 4-8 crashes (2-8 across all runs; it varies that much from run to run); at 100%, 8, exactly as without Relay.
   Jamming makes Relay useless, never harmful: each car's own lidar still works.
 - **Merge**: without manoeuvres, cars 2 and 3 queue behind the wreck and the old car hits
   the queue (2 crashes). With the protocol, lane-1 cars ahead of a requester speed up and
