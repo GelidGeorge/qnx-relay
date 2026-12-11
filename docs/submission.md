@@ -1,6 +1,6 @@
 # Submission kit: video script and Devpost text
 
-Category: **Automotive & Mobility**. Bonus entry (one per project is allowed; pick one on the form): **Best Codelab / Tutorial**
+Category: **Automotive & Mobility**. Bonus entries (a project can win at most one bonus prize): **Best Codelab / Tutorial**
 (three codelabs: docs/codelab-qnx-fleet-on-apple-silicon.md, run a fleet of QNX 8.0
 computers on a Mac; docs/codelab-safety-service-on-qnx.md, a safety service a busy or
 broken app can't delay; docs/codelab-car-to-car-app-on-relay.md, build a car-to-car app on
