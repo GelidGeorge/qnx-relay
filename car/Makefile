@@ -3,7 +3,7 @@
 CC      = qcc -Vgcc_ntoaarch64le
 CFLAGS  = -O2 -g -Wall -Wextra -Wno-unused-parameter -std=gnu11 -Iinclude
 OUT     = build/aarch64le
-PROGS   = carlink relayd relay_guard advisor driver maker_a convoy relay_selftest relay_spoof relay_chaos relay_conformance
+PROGS   = carlink radio_net relayd relay_guard advisor driver maker_a convoy relay_selftest relay_spoof relay_chaos relay_conformance
 HDRS    = $(wildcard include/*.h)
 
 all: $(addprefix $(OUT)/,$(PROGS)) $(OUT)/librelay.a
@@ -19,6 +19,10 @@ $(OUT)/librelay.a: $(OUT)/librelay.o $(OUT)/relay_group.o
 AR      = ntoaarch64-ar
 
 $(OUT)/carlink: src/carlink.c $(HDRS) | $(OUT)
+	$(CC) $(CFLAGS) -o $@ $< -lsocket
+
+# /dev/radio on a real network interface (replaces carlink's simulated radio; carlink -R)
+$(OUT)/radio_net: src/radio_net.c $(HDRS) | $(OUT)
 	$(CC) $(CFLAGS) -o $@ $< -lsocket
 
 $(OUT)/relayd: src/relayd.c src/relay_cert.c $(HDRS) | $(OUT)

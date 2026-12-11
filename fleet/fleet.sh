@@ -2,6 +2,8 @@
 # Run a fleet of QNX 8.0 cars, one QEMU virtual machine per car, on this Mac.
 #
 #   ./fleet/fleet.sh up [N]           boot N cars (default 4) in the background
+#                                     FLEET_RADIO=net: each car also gets a network radio
+#                                     card (vtnet0) on a shared air (tools/radio_air.py)
 #   ./fleet/fleet.sh down             stop all cars
 #   ./fleet/fleet.sh status           show which cars are running and reachable
 #   ./fleet/fleet.sh ssh I 'cmd'      run a command on car I (1..N)
@@ -29,6 +31,7 @@ KEY="${FLEET_KEY:-$ROOT/vm/ssh/id_ed25519}"
 RUN="$REPO/runs/fleet"
 PATCHED="$ROOT/vm/qemu-src/build/qemu-system-aarch64"
 BASE_PORT=2300
+AIR_PORT=17700     # FLEET_RADIO=net: the shared air; car I's radio uses AIR_PORT+I
 
 if [ -z "${FLEET_ACCEL:-}" ]; then
   if [ -x "$PATCHED" ]; then FLEET_ACCEL=hvf; else FLEET_ACCEL=tcg; fi
@@ -52,6 +55,12 @@ boot_car() {
   local i=$1 port=$((BASE_PORT + $1))
   local mac; mac=$(printf '52:54:00:ca:00:%02x' "$i")
   rm -f "$RUN/car$i.out"
+  # FLEET_RADIO=net: a second network card, the car's radio, on the shared air
+  # (tools/radio_air.py). Added last so the other devices keep their places.
+  local radio_nic=()
+  [ "${FLEET_RADIO:-}" = net ] && radio_nic=(
+    -netdev "dgram,id=net1,local.type=inet,local.host=127.0.0.1,local.port=$((AIR_PORT + i)),remote.type=inet,remote.host=127.0.0.1,remote.port=$AIR_PORT"
+    -device "virtio-net-device,netdev=net1,mac=$(printf '52:54:00:cc:00:%02x' "$i")")
   "$QEMU_BIN" \
     -machine virt,gic-version=3 -accel "$ACCEL" -cpu "$CPU" \
     -smp "${FLEET_SMP:-1}" -m "${FLEET_MEM:-512M}" \
@@ -61,6 +70,7 @@ boot_car() {
     -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:$port-:22" \
     -device "virtio-net-device,netdev=net0,mac=$mac" \
     -object rng-random,filename=/dev/urandom,id=rng0 -device virtio-rng-device,rng=rng0 \
+    "${radio_nic[@]}" \
     -nographic -monitor none -serial "file:$RUN/car$i.out" \
     -pidfile "$RUN/car$i.pid" \
     </dev/null >"$RUN/car$i.stderr" 2>&1 &
@@ -73,6 +83,12 @@ case "${1:-status}" in
     n="${2:-4}"; mkdir -p "$RUN"
     [ -n "$(running_cars)" ] && { echo "cars already running: $(running_cars | xargs); run 'down' first"; exit 1; }
     t0=$(date +%s)
+    if [ "${FLEET_RADIO:-}" = net ]; then
+      python3 "$REPO/tools/radio_air.py" "$AIR_PORT" $((AIR_PORT + 1)) "$n" >"$RUN/air.log" 2>&1 &
+      echo $! > "$RUN/air.pid"; echo "$n" > "$RUN/radio-net"
+    else
+      rm -f "$RUN/radio-net"
+    fi
     for i in $(seq 1 "$n"); do boot_car "$i"; done
     echo "booting $n cars ($FLEET_ACCEL), waiting for SSH..."
     for i in $(seq 1 "$n"); do
@@ -85,6 +101,8 @@ case "${1:-status}" in
   down)
     for i in $(running_cars); do kill "$(cat "$RUN/car$i.pid")" && echo "car $i stopped"; done
     rm -f "$RUN"/car*.pid
+    [ -f "$RUN/air.pid" ] && kill "$(cat "$RUN/air.pid")" 2>/dev/null && echo "radio air stopped"
+    rm -f "$RUN/air.pid" "$RUN/radio-net"
     ;;
   status)
     for i in $(running_cars); do

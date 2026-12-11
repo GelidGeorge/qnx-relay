@@ -357,9 +357,12 @@ static void recompute_ahead(void) {
             int lists_me = 0;                                   /* it already has us ahead of it: */
             for (int k = 0; k < n->b.n; k++) lists_me |= n->b.ahead[k].id == my_id;
             if (lists_me) continue;                             /* so it is behind us */
-            float d_radio = powf(10.0f, (float)((RSSI_AT_1M - n->rssi) / (10.0 * PATHLOSS_EXP)));
-            if (d_radio > RSSI_DIST_RATIO * expect) continue;   /* too far away by radio */
-            float score = dg / GAP_MATCH_M + fabsf(d_radio - expect) / expect;
+            float score = dg / GAP_MATCH_M;
+            if (n->rssi != 0) {                                 /* 0: the radio gives no strength */
+                float d_radio = powf(10.0f, (float)((RSSI_AT_1M - n->rssi) / (10.0 * PATHLOSS_EXP)));
+                if (d_radio > RSSI_DIST_RATIO * expect) continue;   /* too far away by radio */
+                score += fabsf(d_radio - expect) / expect;
+            }
             if (n->id == pred_id) score *= 0.5f;                /* prefer the current match */
             if (score < best_score) { best_score = score; best = n; }
         }

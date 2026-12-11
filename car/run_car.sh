@@ -25,17 +25,28 @@
 #                          an app of your own, e.g. the Relay codelab's "./ask keep 40"
 #              TRACE_SECS  if set, record a QNX kernel trace for that many seconds to
 #                          /dev/shmem/relay.kev (tracelogger)
+#              RADIO       net: the radio is radio_net on the car's network radio card (vtnet0,
+#                          192.168.77.CAR_ID), through QNX's network stack; carlink runs with -R.
+#                          Otherwise carlink's /dev/radio (the simulator carries the frames).
 # Output goes to /tmp/relay/car.log. Exits when the simulator ends the run.
 ID=$1; MODEL=${CAR_MODEL:-${2:-human}}; SIM=${3:-10.0.2.2}
 cd /tmp/relay || exit 1
 # stop a previous run's programs, users of the devices first and carlink last
-for p in relay_conformance relay_chaos relay_spoof convoy maker_a driver advisor relay_guard relayd carlink; do slay -f "$p" >/dev/null 2>&1; done
+for p in relay_conformance relay_chaos relay_spoof convoy maker_a driver advisor relay_guard relayd radio_net carlink; do slay -f "$p" >/dev/null 2>&1; done
 if [ -n "${TRACE_SECS:-}" ]; then
   rm -f /dev/shmem/relay.kev
   tracelogger -w -k 32 -b 1024 -s "$TRACE_SECS" -f /dev/shmem/relay.kev >/dev/null 2>&1 &
 fi
 [ -d certs ] && echo "${REVOKED:-}" | tr ', ' '\n\n' > certs/revoked     # the revocation list for this run
-./carlink -i "$ID" -s "$SIM" &
+if [ "${RADIO:-}" = net ]; then
+  # the car's radio card: the network card that is not the link to the simulator
+  ifconfig vtnet0 192.168.77."$ID" netmask 255.255.255.0 up || { echo "no radio card (vtnet0)"; exit 1; }
+  ./radio_net -a 192.168.77."$ID" -p 45 &
+  waitfor /dev/radio 5 >/dev/null || { echo "radio_net did not start"; exit 1; }
+  ./carlink -i "$ID" -s "$SIM" -R &
+else
+  ./carlink -i "$ID" -s "$SIM" &
+fi
 waitfor /dev/vehicle/control 5 >/dev/null || { echo "carlink did not start"; exit 1; }
 # the risk advisor (decide.h): its own process at a low priority; the driver uses it with -A
 ./advisor ${ADVISOR_OPTS:-} &
@@ -72,5 +83,5 @@ case "$MODEL" in
     ./driver -m "$MODEL" ${DRIVER_OPTS:-}
     ;;
 esac
-slay -f advisor >/dev/null 2>&1      # in every mode: a helper left running would keep this script waiting
+slay -f advisor >/dev/null 2>&1; slay -f radio_net >/dev/null 2>&1   # in every mode: a helper left running would keep this script waiting
 wait

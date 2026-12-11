@@ -12,7 +12,8 @@
  *                   the pulse arrives, then gets its reply. If the client is
  *                   interrupted, the unblock handler releases it with EINTR.
  *
- * Usage: carlink -i CAR_ID [-s SIM_IP] [-p NET_PRIORITY]
+ * Usage: carlink -i CAR_ID [-s SIM_IP] [-p NET_PRIORITY] [-R]
+ *   -R: do not present /dev/radio; a real radio driver (radio_net) presents it instead
  */
 #include <arpa/inet.h>
 #include <errno.h>
@@ -306,13 +307,14 @@ static void ocb_free(IOFUNC_OCB_T *ocb) { free(ocb); }
 
 int main(int argc, char **argv) {
     const char *sim_ip = "10.0.2.2";
-    int net_prio = 50;
+    int net_prio = 50, no_radio = 0;
     int opt;
-    while ((opt = getopt(argc, argv, "i:s:p:")) != -1) {
+    while ((opt = getopt(argc, argv, "i:s:p:R")) != -1) {
         if (opt == 'i') car_id = (uint16_t)atoi(optarg);
         else if (opt == 's') sim_ip = optarg;
         else if (opt == 'p') net_prio = atoi(optarg);
-        else { fprintf(stderr, "usage: carlink -i CAR_ID [-s SIM_IP] [-p NET_PRIORITY]\n"); return 1; }
+        else if (opt == 'R') no_radio = 1;
+        else { fprintf(stderr, "usage: carlink -i CAR_ID [-s SIM_IP] [-p NET_PRIORITY] [-R]\n"); return 1; }
     }
 
     sock = socket(AF_INET, SOCK_DGRAM, 0);
@@ -336,6 +338,7 @@ int main(int argc, char **argv) {
     static struct car_attr attr[NDEV];
     resmgr_attr_t rattr = { .nparts_max = 2, .msg_max_size = 2048 };
     for (int d = 0; d < NDEV; d++) {
+        if (d == DEV_RADIO && no_radio) continue;
         /* sensors: anyone may read. The car's controls and the raw radio: root only, so a
          * car maker's app (an ordinary user) can neither drive the car nor talk past relayd */
         mode_t mode = (d == DEV_CONTROL) ? 0200 : (d == DEV_RADIO) ? 0600 : 0444;
@@ -361,7 +364,7 @@ int main(int argc, char **argv) {
     if (pthread_create(&tid, &ta, net_thread, NULL) != 0) { perror("net thread"); return 1; }
     pthread_setname_np(tid, "carlink-net");
 
-    printf("carlink %u: devices up, simulator at %s:%d\n", car_id, sim_ip, SIM_PORT);
+    printf("carlink %u: devices up%s, simulator at %s:%d\n", car_id, no_radio ? " (no /dev/radio: -R)" : "", sim_ip, SIM_PORT);
     fflush(stdout);
     dispatch_context_t *ctp = dispatch_context_alloc(dpp);
     for (;;) {
