@@ -355,8 +355,7 @@ On a car: `/tmp/relay/relay_selftest -r` tests the library, including restart.
 
 ## Contact
 
-GelidGeorge. Questions and bug reports: open an issue on this repository, or write to
-<removed+github-qnx@gmail.com>.
+GelidGeorge. Questions and bug reports: open an issue on this repository.
 
 ## License
 

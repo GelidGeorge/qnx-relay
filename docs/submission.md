@@ -284,4 +284,4 @@ QNX SDP 8.0 (QNX OS 8.0.0); target QEMU `virt` aarch64le (`mkqnximage --type=qem
 toolchain `qcc -Vgcc_ntoaarch64le` (GCC 12.2). Instructions: README.md → "Try it".
 
 ### Contact
-GelidGeorge: open an issue on the repository, or write to removed+devpost-qnx@gmail.com.
+GelidGeorge: open an issue on the repository.
