@@ -192,6 +192,22 @@ const KIND = {
       for (const l of lines) l.classList.toggle("on", m.some(x => l.dataset.line.includes(x)));
     } };
   },
+  /* a screen recording (viz/video/captures/), played in step with the film */
+  async footage(el, sc) {
+    el.innerHTML = `<div class="term"><div class="file">${sc.title}</div>
+      <video muted playsinline style="display:block;width:100%;height:calc(100% - 46px);object-fit:contain;background:#05070a"></video></div>`;
+    const v = el.querySelector("video");
+    /* load it whole: seeking a blob needs no range requests from the web server */
+    v.src = URL.createObjectURL(await (await fetch(sc.src)).blob());
+    await new Promise(res => { v.onloadeddata = res; v.onerror = res; });
+    return { async update(p, t) {
+      const want = Math.max(0, Math.min(t, (v.duration || 0) - 0.04));
+      if (Math.abs(v.currentTime - want) < 0.001) return;
+      const done = new Promise(res => v.addEventListener("seeked", res, { once: true }));
+      v.currentTime = want;
+      await done;
+    } };
+  },
   term(el, sc) {
     const paint = l => {
       let h = esc(l);
@@ -225,7 +241,7 @@ const KIND = {
       sc.runs[1] ? `&b=${url(sc.runs[1])}&lb=${encodeURIComponent(sc.runs[1].label)}` : ""}"></iframe></div>` : "";
     const rows = sc.flat ? `;grid-template-rows:1fr ${sc.flatH || (sc.runs.length > 1 ? 400 : 215)}px` : sc.stack ? `;grid-template-rows:repeat(${sc.runs.length},1fr)` : "";
     el.innerHTML = `<div class="replay" style="grid-template-columns:repeat(${cols},1fr)${rows}">${sc.runs.map(r =>
-      `<div class="cell"><iframe src="../3d.html?embed=1&a=${url(r)}&la=${encodeURIComponent(r.label)}&car=${sc.car || ""}&cam=${sc.cam || "chase"}"></iframe></div>`).join("")}${flat}</div>
+      `<div class="cell"><iframe src="../3d.html?embed=1&a=${url(r)}&la=${encodeURIComponent(r.label)}&car=${sc.car || ""}&cam=${sc.cam || "chase"}${FILM.clean ? "&clean=1" : ""}"></iframe></div>`).join("")}${flat}</div>
       ${sc.tag ? `<div class="tag" data-at="${sc.tagAt ?? 0.05}">${sc.tag}</div>` : ""}
       ${sc.why ? `<div class="why" data-at="${sc.whyAt ?? 0.5}" style="bottom:${sc.flat ? (sc.flatH || (sc.runs.length > 1 ? 400 : 215)) - 190 : 30}px"><span class="ey">${sc.whyHead || "Why"}</span>${sc.why}</div>` : ""}`;
     const frames = [...el.querySelectorAll("iframe")];
@@ -293,7 +309,7 @@ async function seekNow(t) {
   }
   if (i !== film.cur) return;
   const tl = t - sc.start, p = tl / sc.dur;
-  film.live.update(p, tl, sc.dur);
+  await film.live.update(p, tl, sc.dur);
   /* caption: the sentence being spoken */
   const parts = (sc.say || "").match(/[^.!?]+[.!?]+["”]?\s*|[^.!?]+$/g) || [];
   const tot = parts.reduce((a, s) => a + s.length, 0) || 1;

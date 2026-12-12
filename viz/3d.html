@@ -68,6 +68,8 @@
   /* in the film the event list sits top right, in the fog above the road, clear of the cars */
   body.embed .hud.events { max-width: 40%; bottom: auto; top: 34px; text-align: left; font-size: 11.5px; }
   body.embed .hud.events div { white-space: normal; }
+  /* ?clean=1 (the films): only the road, the cars and the run's name; the narration tells the rest */
+  body.clean .hud.events, body.clean .hud.follow { display: none; }
   .drop { border: 1px dashed var(--line); border-radius: 10px; padding: 18px; color: var(--muted); text-align: center; }
   .drop code { font-family: var(--mono); color: var(--text); }
   .err { color: #ff8a80; }
@@ -494,7 +496,7 @@ class View {
       const sigTxtR = scr < 0 ? (cam === "drone" ? " ↓" : " ▶") : "";
       const marks = c.crashed ? "" : (c.caution ? ` <span class="ca">▼</span>` : "") + (c.no_overtake ? ` <span class="no">⊘</span>` : "");
       items.push({ x: c.x, y: 2.1, z: -c.y, cls: c.crashed ? "crash" : c.id === me.id ? "me" : "",
-                   html: c.crashed ? `✕ ${c.id}` : c.broken_down ? `⚠ ${c.id} broken down${(run._radio ??= run.frames.some(fr => fr.radio && fr.radio.length)) ? " · warning by radio" : ""}` : `<span class="sig">${sigTxt}</span>${c.id}${c.dir < 0 !== me.dir < 0 ? " ↓" : ""} · ${Math.round(c.v * 3.6)}<span class="sig">${sigTxtR}</span>${marks}` });
+                   html: CLEAN ? (c.crashed ? `✕ ${c.id}` : c.broken_down ? "broken down" : String(c.id)) : c.crashed ? `✕ ${c.id}` : c.broken_down ? `⚠ ${c.id} broken down${(run._radio ??= run.frames.some(fr => fr.radio && fr.radio.length)) ? " · warning by radio" : ""}` : `<span class="sig">${sigTxt}</span>${c.id}${c.dir < 0 !== me.dir < 0 ? " ↓" : ""} · ${Math.round(c.v * 3.6)}<span class="sig">${sigTxtR}</span>${marks}` });
     }
     for (const o of f.obstacles) items.push({ x: o.x, y: /truck/.test(o.id) ? 4.1 : 2, z: -o.y, text: String(o.id).replace(/_/g, " "), cls: "obs" });
     for (const p of run.potholes || []) items.push({ x: p.x, y: 0.9, z: -p.y, text: "pothole", cls: "obs" });
@@ -663,6 +665,8 @@ function discMesh(k) {        // flat disc of radius 1 in the ground plane, faci
 const q = new URLSearchParams(location.search);
 const EMBED = q.get("embed") === "1";
 if (EMBED) document.body.classList.add("embed");
+const CLEAN = q.get("clean") === "1";
+if (CLEAN) document.body.classList.add("clean");
 let views = [], runs = [], t = 0, playing = false, speed = 1, lastWall = null;
 let cam = ["chase", "driver", "drone"].includes(q.get("cam")) ? q.get("cam") : "chase", followId = null;
 

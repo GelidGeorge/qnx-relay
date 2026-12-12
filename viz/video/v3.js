@@ -1,11 +1,12 @@
-/* Video 3: how it runs on QNX 8.0, then every demo, in 3D and from above. Narrated like the
+/* Video 3: how it runs on QNX 8.0, then every demo in 3D. Narrated like the
  * other two (viz/video/voice/v3-script.txt is the script). Terminal text is real output, captured from the running fleet
  * (viz/video/captures/). */
-const demo = (chip, a, b, la, lb, o, say) => ({ kind: "replay", chip, why: o.why, whyAt: o.whyAt, whyHead: o.whyHead, secs: o.secs || 9, flat: true, pad: 1.6, cam: "chase", car: o.car || "", t0: o.t0, t1: o.t1,
+const demo = (chip, a, b, la, lb, o, say) => ({ kind: "replay", chip, secs: o.secs || 9, pad: 1.6, cam: "chase", car: o.car || "", t0: o.t0, t1: o.t1,
   runs: b ? [{ run: a, label: la }, { run: b, label: lb }] : [{ run: a, label: la }], say });
 window.FILM = {
   title: "Relay on QNX 8.0: how it runs, and every demo",
   short: "Relay on QNX",
+  clean: true,          /* 3D views without event logs or speed cards; one picture at a time */
   scenes: [
     { kind: "card", chip: "how it runs", secs: 6, kicker: "Relay · part three", title: "How it runs, and every demo",
       lead: "The build, the eight QNX 8.0 cars, a live run, then all eleven demos: in 3D, and from above.",
@@ -78,9 +79,9 @@ window.FILM = {
               { at: 0.7, t: "Each car decides in about <b>50 microseconds</b>." }],
       say: "And a live run: a vehicle has broken down in fog, and warns through Relay. Nobody crashes. The first car behind slows on that advice, then chooses the hard shoulder. Each car decides in about fifty microseconds." },
 
-    demo("1 · fog pile-up", "fog-without", "fog-with", "Without Relay", "With Relay + ChainBreak", { car: 5, t0: 3.4, t1: 11.2, whyAt: 0.4, why: "<b>Why one car still crashes:</b> this truck has no radio. Car 1 sees it only 35 m ahead at 80 km/h, and there is nobody in front to warn it. Its warning saves the other seven." },
+    demo("1 · fog pile-up", "fog-without", "fog-with", "Without Relay", "With Relay + ChainBreak", { car: 5, t0: 3.4, t1: 11.2 },
       "Now the demos. One: a fog pile-up behind a stalled truck with no radio. Without Relay, all eight cars crash. With it, one: the first car, which nobody could warn."),
-    demo("2 · the stalled vehicle warns", "breakdown-without", "breakdown-with", "Without Relay", "The broken-down vehicle warns through Relay", { car: 4, t0: 3.2, t1: 11.2, whyAt: 0.4, whyHead: "What changed", why: "<b>The broken-down vehicle says so by radio.</b> Each car behind hears it before it can see it, and decides for itself: slow down, stop in its own place, or take the hard shoulder." },
+    demo("2 · the stalled vehicle warns", "breakdown-without", "breakdown-with", "Without Relay", "The broken-down vehicle warns through Relay", { car: 4, t0: 3.2, t1: 11.2 },
       "Two: the same fog, but the broken-down vehicle runs Relay and says so by radio. Each car decides for itself to slow down. Eight crashes become none."),
     demo("3 · crash site", "crash-site-without", "crash-site-with", "Crash site, without Relay", "Crash site, with Relay + ChainBreak", { t0: 3, t1: 11.5 },
       "Three: a crash site on a two-way road. Again, eight crashes become one."),

@@ -3,6 +3,7 @@
 window.FILM = {
   title: "Building on Relay: car makers, decisions and AI",
   short: "Building on Relay",
+  clean: true,          /* 3D views without event logs or speed cards; one picture at a time */
   scenes: [
     { kind: "card", chip: "for car makers", kicker: "Relay · part two", title: "Building on Relay",
       lead: "What a car maker gets: an API, negotiated manoeuvres, a decision layer with a neural network, and private convoys.",
@@ -40,7 +41,7 @@ window.FILM = {
       say: "Cars also negotiate. Before overtaking, a car asks the oncoming lane. An oncoming car answers: I'm in that lane. The car behind answers that it will hold back. The rule throughout: a message can only make a car more careful, and silence is never permission." },
 
     { kind: "replay", chip: "overtaking in fog", runs: [{ run: "overtake-without", label: "Lidar alone" }, { run: "overtake-with", label: "Asking the oncoming lane through Relay" }],
-      car: 2, cam: "chase", t0: 1.5, t1: 13.5, pad: 1.0, flat: true,
+      car: 2, cam: "chase", t0: 1.5, t1: 13.5, pad: 1.0,
       say: "In fog, on the left, a driver trusts thirty-five metres of sight and pulls out into headlights. On the right, the oncoming cars answer, the driver waits ten seconds, and then passes. Four crashes become none." },
 
     { kind: "code", chip: "the codelab's app", file: "codelab/relay-app/ask.c", find: "struct relay_request q = { 0 };", lines: 21, wrap: 92,
@@ -66,7 +67,7 @@ window.FILM = {
       say: "On the QNX-enabled cars, three cars accept, each with its distance and what it will do. Ask for something unsafe, and every car refuses, with the reason." },
 
     { kind: "replay", chip: "convoy in fog", runs: [{ run: "convoy-without", label: "No Relay" }, { run: "convoy-with", label: "FOLLOW ME, KEEP DISTANCE, STOP through Relay" }],
-      car: 3, cam: "chase", t0: 5, t1: 30, pad: 1.0, flat: true,
+      car: 3, cam: "chase", t0: 5, t1: 30, pad: 1.0,
       say: "A slow truck leads a convoy through fog, then stops at a level crossing. Without Relay, six cars crash. With it, every car has agreed to follow, to keep its distance, and to stop. Nobody crashes." },
 
     { kind: "diagram", name: "decide", chip: "the decision layer",

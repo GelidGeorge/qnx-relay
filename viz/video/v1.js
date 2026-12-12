@@ -5,9 +5,10 @@
 window.FILM = {
   title: "Relay: one drive through fog",
   short: "Relay",
+  clean: true,          /* 3D views without event logs or speed cards; one picture at a time */
   scenes: [
     /* hook: the drive without Relay, the head-on crash at 7.05 s and the pile-up behind it */
-    { kind: "replay", chip: "the hook", runs: [{ run: "journey-without", label: "Without Relay" }], car: 5, cam: "chase", t0: 3.4, t1: 9.6, pad: 1.0, flat: true,
+    { kind: "replay", chip: "the hook", runs: [{ run: "journey-without", label: "Without Relay" }], car: 5, cam: "chase", t0: 3.4, t1: 9.6, pad: 1.0,
       cuts: [{ at: 0.62, cam: "drone" }],
       say: "Twelve cars. One foggy road. Each driver sees thirty-five metres: at eighty kilometres an hour, that is under two seconds. Without Relay, ten of these cars never finish the drive." },
 
@@ -21,15 +22,12 @@ window.FILM = {
       say: "This is Relay. Cars can't see through fog, but they can talk through it. Relay is a service and a library for QNX-enabled cars: a car that knows of danger warns the cars behind. A late warning saves nobody, so this is a job for QNX." },
 
     /* setup: the drive from above */
-    { kind: "replay", chip: "the drive", runs: [{ run: "journey-with", label: "With Relay" }], car: 5, cam: "drone", t0: 0.0, t1: 3.0, pad: 1.0, flat: true,
-      whyAt: 0.3, whyHead: "On this road",
-      why: "Two cars want to <b>overtake</b> in fog. A truck leads a <b>convoy</b>. A <b>pothole</b> hides under water. A <b>broken-down car</b> blocks a lane. A <b>cow</b> stands in the road. Three cars run a <b>busy app</b>, and at 9 s <b>every fault</b> hits one car.",
+    { kind: "replay", chip: "the drive", runs: [{ run: "journey-with", label: "With Relay" }], car: 5, cam: "drone", t0: 0.0, t1: 3.0, pad: 1.0,
       say: "Here is the drive. Overtaking, a convoy, a pothole, a broken-down car, a cow, and at nine seconds we break one car on purpose." },
 
     /* overtaking: car 11 pulls out at 1.75 s without Relay and meets car 5 head-on at 7.05 s */
     { kind: "replay", chip: "overtaking", runs: [{ run: "journey-without", label: "Without Relay" }, { run: "journey-with", label: "With Relay" }], car: 11, cam: "chase",
-      t0: 1.4, t1: 7.6, pad: 1.0, flat: true, whyAt: 0.5, whyHead: "What changed",
-      why: "<b>The oncoming lane answers.</b> Relay tells car 11 a car is coming in that lane, so it never pulls out.",
+      t0: 1.4, t1: 7.6, pad: 1.0,
       say: "Without Relay, car eleven pulls out and meets car five head-on. With Relay, the oncoming lane answers first: taken. So it waits. Patience, now a safety feature." },
 
     /* convoy: from the cars' own logs of the same run */
@@ -50,14 +48,12 @@ window.FILM = {
 
     /* pothole and the broken-down car */
     { kind: "replay", chip: "pothole and breakdown", runs: [{ run: "journey-without", label: "Without Relay" }, { run: "journey-with", label: "With Relay" }], car: 5, cam: "chase",
-      t0: 0.2, t1: 7.0, pad: 1.0, flat: true, whyAt: 0.45, whyHead: "What changed",
-      why: "<b>One car feels the pothole, every car hears about it.</b> The broken-down car says so by radio, and the cars move into the busy outer lane.",
+      t0: 0.2, t1: 7.0, pad: 1.0,
       say: "The first car finds the pothole the hard way, and every car behind slows to thirty. A broken-down car calls out by radio, and the cars behind change lane." },
 
     /* the all clear: car 10 stops for a cow at about 18 s, says all clear at 19.4 s; cars 11 and 12 drive on */
     { kind: "replay", chip: "the all clear", runs: [{ run: "journey-with", label: "With Relay" }], car: 11, cam: "chase",
-      t0: 15.0, t1: 26.0, pad: 1.0, flat: true, whyAt: 0.5, whyHead: "All clear",
-      why: "<b>A warning says when it starts, and when it is over.</b> Car 10 said all clear at 19.4 s; only the car that warned can end its warning.",
+      t0: 15.0, t1: 26.0, pad: 1.0,
       say: "Then, a cow. Car ten stops and warns the cars behind. When the cow walks off, car ten says all clear, and everyone moooves on. Only the car that warned can call it off." },
 
     /* how: one car */
@@ -98,31 +94,13 @@ window.FILM = {
       hl: ["4.5 ms", "14.2 ms", "the kernel gave it 20", "Permission denied", "0 of 12"],
       say: "Then we break car six. Relayd is killed: back in about five milliseconds. Crashed: back in fourteen. Have you tried turning it off and on again? QNX did, before you could blink." },
 
-    { kind: "term", chip: "running on QNX 8.0", title: "the host · output from the running fleet, 7 Dec 2026 (five commands, shortened)", revealBy: 0.62, head: "Where to look",
-      text: ['$ docker ps --format "{{.Names}}  {{.Image}}  {{.Status}}"',
-             "qnx-build  qnx800-lean  Up 9 hours",
-             "$ qcc -V",
-             "\t12.2.0,gcc_ntoaarch64le",
-             "$ ./fleet/fleet.sh status",
-             "car 1 running, reachable",
-             "…",
-             "car 8 running, reachable",
-             '$ ./fleet/fleet.sh ssh 1 "uname -a"',
-             "QNX qnxtarget 8.0.0 2026/10/30-09:09:47EDT QEMU_virt aarch64le",
-             "$ ./fleet/run.sh sim/scenarios/fog_breakdown.json video-capture-bd2 human+relay",
-             "[sim] cars crashed: 0 of 8 []",
-             "  [car 2] driver (human + chainbreak): 1501 decisions,",
-             "          update-to-decision mean 52.8 us, worst 2271.2 us, no crash"],
-      hl: ["qnx800-lean", "gcc_ntoaarch64le", "QNX qnxtarget 8.0.0", "QEMU_virt aarch64le", "0 of 8", "mean 52.8 us"],
-      notes: [{ at: 0.08, t: "<b>Built</b> with the QNX SDP 8.0 compiler, qcc, for 64-bit ARM." },
-              { at: 0.34, t: "<b>One QNX 8.0 computer per car</b>: QEMU virtual machines, up to 12 on one laptop." },
-              { at: 0.62, t: "<b>A real run</b>: the cars' software on QNX, the road simulated on the host computer." }],
+    { kind: "footage", chip: "running on QNX 8.0", src: "captures/fleet-run-2026-12-12.mp4",
+      title: "screen recording · the real fleet on this laptop, 12 Dec 2026 · sped up",
       say: "Each car runs QNX 8 in its own virtual machine. The road and the sensors are simulated. The radio can run over QNX's own network stack." },
 
     /* the payoff: the end of the drive side by side (without Relay the convoy runs into the stopping truck at 23.7-27.5 s) */
     { kind: "replay", chip: "the result", runs: [{ run: "journey-without", label: "Without Relay" }, { run: "journey-with", label: "With Relay" }], car: 3, cam: "drone",
-      t0: 20.0, t1: 31.0, pad: 1.4, flat: true, whyAt: 0.35, whyHead: "Three runs, same drive",
-      why: "Without Relay: <b>10 of 12 cars crash</b>, every time. With Relay: <b>none</b>, and only the first car hits the pothole hard. Bench-tested: real QNX software, simulated road. Open source.",
+      t0: 20.0, t1: 31.0, pad: 1.4,
       say: "Three runs each. Without Relay, ten of twelve cars crash, every time. With Relay, none. Relay is open source. Drive safe, and keep talking." },
   ],
 };

@@ -3,7 +3,7 @@
 The three videos are rendered from code, so every frame can be reproduced: scenes are data
 (`viz/video/v1.js`, `v2.js`, `v3.js`), the page `viz/video/film.html` draws a frame for any
 moment, and `tools/make_video.mjs` steps a headless Chrome through it and pipes the frames
-to ffmpeg. No screen recording, no editor, no music, no third-party logos.
+to ffmpeg. One scene is a real screen recording (below); no editor, no music, no third-party logos.
 
 | File | Length | What it shows |
 |---|---|---|
@@ -65,3 +65,9 @@ through the scenes. The replay pages themselves are `viz/index.html` (top-down) 
 
 The terminal output in the `term` scenes is saved from the running fleet in
 `viz/video/captures/`. It is typeset by the video page, not a screen recording.
+
+Video 1's "running on QNX 8.0" scene is a screen recording of the real fleet, made on
+12 Dec 2026: `fleet.sh up 8` (booted in 11 s), the deploy, `uname -a` on car 1 (QNX 8.0.0,
+QEMU_virt aarch64le) and `fleet/run.sh sim/scenarios/fog_breakdown.json` ending "cars
+crashed: 0 of 8". It is cropped to the terminal and sped up to fit the 10 s of narration
+(`viz/video/captures/fleet-run-2026-12-12.mp4`, played by the `footage` scene kind).
