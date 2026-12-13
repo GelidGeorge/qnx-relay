@@ -1,0 +1,11 @@
+Twelve cars on a foggy road. Each driver can see thirty-five metres. On the left, every car is on its own: ten of twelve crash. On the right, the same drive with Relay: none do.
+
+This is Relay. The first car that finds danger warns the cars behind it. It is a service and a library for QNX-enabled cars. And a late warning saves nobody.
+
+Why QNX? A busy app takes almost eighty percent of one car's processor. Relay's safety thread waits at most sixty-six microseconds. Switch off one QNX setting, priority inheritance, and it waits four hundred milliseconds.
+
+Now we break it. Kill Relay in the middle of the drive, and it is back within five milliseconds. Crash it, and it is back in fourteen.
+
+This is the real thing: eight QNX 8 virtual machines on one laptop. They boot, get the software, and drive a fog test. Zero of eight crash.
+
+Relay is open source. Drive safe, and keep talking.
