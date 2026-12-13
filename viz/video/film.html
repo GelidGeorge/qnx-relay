@@ -257,21 +257,24 @@ const KIND = {
       const sim = sc.t0 + (sc.t1 - sc.t0) * clamp((p - (sc.hold0 || 0)) / (1 - (sc.hold0 || 0) - (sc.hold1 || 0)), 0, 1);
       let cam = sc.cam || "chase", car = sc.car;
       for (const c of sc.cuts || []) if (p >= c.at) { cam = c.cam || cam; car = c.car || car; }
-      /* film camera: follows the front of a message's wave (sc.focus) or a fixed point (sc.x),
-       * easing from shot A to shot B over the scene; offsets are metres from that point */
+      /* film camera. sc.shots: [{ to, from: "wave" | car number | x in metres, a: {eye, at, fov}, b }]
+       * cuts between shots at each `to` (fraction of the scene); within a shot the camera eases
+       * from a to b. eye and at are metres from the anchor: x along the road, y up, z to the side.
+       * The anchor comes from the recording (a car's position, or how far the message has got). */
       let shot = null;
-      if (sc.shotA) {
-        const w = frames[0].contentWindow;
-        let x = sc.x ?? 0;
-        if (sc.focus && w.relayWaveFront) {
-          const fx = w.relayWaveFront(sim, sc.focus);
-          if (fx !== null) x = fx;
-        }
-        const k = ease(clamp(p, 0, 1)), B = sc.shotB || sc.shotA, mix = (a, b) => a.map((v, i) => v + (b[i] - v) * k);
-        const eye = mix(sc.shotA.eye, B.eye), at = mix(sc.shotA.at, B.at);
-        shot = { eye: [x + eye[0], eye[1], eye[2]], at: [x + at[0], at[1], at[2]], fov: sc.shotA.fov + ((B.fov || sc.shotA.fov) - sc.shotA.fov) * k };
+      const shots = sc.shots || (sc.shotA ? [{ to: 1, from: sc.focus ? "wave" : (sc.x ?? 0), a: sc.shotA, b: sc.shotB }] : null);
+      if (shots) {
+        const w = frames[0].contentWindow, q = clamp(p, 0, 1);
+        let i = shots.findIndex(s => q <= s.to); if (i < 0) i = shots.length - 1;
+        const S = shots[i], q0 = i ? shots[i - 1].to : 0, k = ease(clamp((q - q0) / Math.max(1e-6, S.to - q0), 0, 1));
+        let x = typeof S.from === "number" && !S.car ? S.from : 0;
+        if (S.from === "wave" && sc.focus && w.relayWaveFront) { const fx = w.relayWaveFront(sim, sc.focus); if (fx !== null) x = fx; }
+        if (S.car && w.relayCarX) { const cx = w.relayCarX(sim, S.car); if (cx !== null) x = cx; }
+        const A = S.a, B = S.b || S.a, mix = (a, b) => a.map((v, j) => v + (b[j] - v) * k);
+        const eye = mix(A.eye, B.eye), at = mix(A.at, B.at);
+        shot = { eye: [x + eye[0], eye[1], eye[2]], at: [x + at[0], at[1], at[2]], fov: A.fov + ((B.fov || A.fov) - A.fov) * k, scale: S.scale };
       }
-      for (const f of frames) try { f.contentWindow.relaySeek(sim, { cam, car, fog: sc.fog !== false, shot, focus: sc.focus, scale: sc.scale, beacons: sc.beacons }); } catch (e) {}
+      for (const f of frames) try { f.contentWindow.relaySeek(sim, { cam, car, fog: sc.fog !== false, shot, focus: sc.focus, scale: (shot && shot.scale) || sc.scale, beacons: sc.beacons, cine: sc.cine }); } catch (e) {}
     } };
   },
   diagram(el, sc) {

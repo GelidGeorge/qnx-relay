@@ -171,14 +171,14 @@ const FS = `#version 300 es
 precision highp float;
 in vec3 wp; in vec3 wn; in vec2 lp;
 uniform vec3 col, eye, fogCol;
-uniform float emis, alpha, fogDen, clearR, inner, fogFloor;
+uniform float emis, alpha, fogDen, clearR, inner, fogFloor, lit;
 uniform int fogMode, nCars;
 uniform vec2 cars[16];
 out vec4 o;
 void main() {
   if (inner >= 0.0) { float r = length(lp); if (r < inner || r > 1.0) discard; }
   float dif = max(dot(normalize(wn), normalize(vec3(-0.35, 1.0, 0.45))), 0.0);
-  vec3 c = mix(col * (0.4 + 0.6 * dif), col, emis);
+  vec3 c = mix(col * (0.4 + 0.6 * dif) * lit, col, emis);
   float f = 1.0;
   if (fogMode == 1) { float d = distance(wp, eye); f = exp(-pow(d * fogDen, 2.0)); }
   if (fogMode == 2) {
@@ -189,6 +189,73 @@ void main() {
   f = mix(f, pow(f, 0.3), emis);
   o = vec4(mix(fogCol, c, f), alpha);
 }`;
+
+/* ---------- the film look (film pages only, relaySeek(t, { cine: true })) ----------
+ * The scene is drawn off screen, then: a dusk sky behind it, a glow around anything bright
+ * (lights, reflectors, messages), a band of focus across the frame (depth of field), a colour
+ * grade, a vignette and a little grain. It changes how things look, never where they are. */
+const QVS = `#version 300 es
+out vec2 uv;
+void main() { vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); uv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
+const Q = body => `#version 300 es
+precision highp float;
+in vec2 uv; out vec4 o;
+uniform sampler2D tx; uniform vec2 px;
+${body}`;
+const SKY_TOP = [0.03, 0.045, 0.085], SKY_MID = [0.085, 0.11, 0.17], SKY_HOR = [0.34, 0.23, 0.2];
+const PFS = {
+  sky: Q(`uniform float hy;
+void main() {
+  float h = uv.y - hy;
+  vec3 c = mix(vec3(${SKY_HOR}), vec3(${SKY_MID}), smoothstep(0.0, 0.1, h));
+  c = mix(c, vec3(${SKY_TOP}), smoothstep(0.1, 0.55, h));
+  c += vec3(1.0, 0.55, 0.3) * 0.28 * exp(-pow((uv.x - 0.72) * 1.8, 2.0)) * exp(-max(h, 0.0) * 10.0);
+  o = vec4(c, 1.0);
+}`),
+  down: Q(`void main() {
+  o = 0.25 * (texture(tx, uv + px * vec2(-1, -1)) + texture(tx, uv + px * vec2(1, -1)) +
+              texture(tx, uv + px * vec2(-1, 1)) + texture(tx, uv + px * vec2(1, 1)));
+}`),
+  blur: Q(`uniform vec2 dir;
+void main() {
+  float w[5] = float[](0.227, 0.195, 0.122, 0.054, 0.016);
+  vec4 c = texture(tx, uv) * w[0];
+  for (int i = 1; i < 5; i++) { vec2 d = dir * px * float(i); c += (texture(tx, uv + d) + texture(tx, uv - d)) * w[i]; }
+  o = c;
+}`),
+  bright: Q(`void main() {
+  vec3 c = texture(tx, uv).rgb; float m = max(c.r, max(c.g, c.b));
+  o = vec4(c * smoothstep(0.6, 0.95, m), 1.0);
+}`),
+  comp: Q(`uniform sampler2D soft, glow; uniform float focusY, band, seed;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233)) + seed) * 43758.5453); }
+void main() {
+  vec3 c = texture(tx, uv).rgb;
+  float dof = smoothstep(band, band + 0.28, abs(uv.y - focusY));
+  c = mix(c, texture(soft, uv).rgb, dof * 0.9);
+  c += texture(glow, uv).rgb * 1.6;
+  float l = dot(c, vec3(0.299, 0.587, 0.114));
+  c = mix(c * vec3(0.9, 1.0, 1.1), c * vec3(1.08, 1.0, 0.9), smoothstep(0.15, 0.75, l));
+  c = (c - 0.45) * 1.1 + 0.45;
+  c = c / (1.0 + max(c - 0.85, 0.0));
+  float v = length((uv - 0.5) * vec2(1.0, 1.25));
+  c *= mix(1.0, 0.5, smoothstep(0.35, 0.85, v));
+  c += (hash(uv * 977.0) - 0.5) * 0.022;
+  o = vec4(max(c, 0.0), 1.0);
+}`),
+};
+function glProgram(gl, vs, fs) {
+  const sh = (type, src) => {
+    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  };
+  const pr = gl.createProgram();
+  gl.attachShader(pr, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(pr);
+  if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
+  return pr;
+}
 
 /* ---------- colours ---------- */
 const COL = {
@@ -263,7 +330,7 @@ class View {
     if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
     gl.useProgram(pr);
     this.u = {};
-    for (const k of ["vp", "m", "col", "eye", "fogCol", "emis", "alpha", "fogDen", "clearR", "inner", "fogFloor", "fogMode", "nCars", "cars"])
+    for (const k of ["vp", "m", "col", "eye", "fogCol", "emis", "alpha", "fogDen", "clearR", "inner", "fogFloor", "fogMode", "nCars", "cars", "lit"])
       this.u[k] = gl.getUniformLocation(pr, k);
     this.cube = this.mesh(...cubeMesh());
     this.disc = this.mesh(...discMesh(48));
@@ -378,6 +445,73 @@ class View {
       }
     }
   }
+  postSetup(W, H) {
+    const gl = this.gl;
+    if (!this.pp) {
+      this.pp = { prog: {} };
+      for (const k in PFS) this.pp.prog[k] = glProgram(gl, QVS, PFS[k]);
+    }
+    const pp = this.pp;
+    if (pp.W === W && pp.H === H) return pp;
+    for (const k of ["fbMs", "fbScene"]) if (pp[k]) gl.deleteFramebuffer(pp[k]);
+    for (const k of ["rbCol", "rbDep"]) if (pp[k]) gl.deleteRenderbuffer(pp[k]);
+    for (const t of Object.values(pp.tex || {})) { gl.deleteTexture(t.t); gl.deleteFramebuffer(t.fb); }
+    pp.W = W; pp.H = H;
+    const samples = Math.min(4, gl.getParameter(gl.MAX_SAMPLES));
+    pp.fbMs = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, pp.fbMs);
+    pp.rbCol = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, pp.rbCol);
+    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, W, H);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, pp.rbCol);
+    pp.rbDep = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, pp.rbDep);
+    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH_COMPONENT24, W, H);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, pp.rbDep);
+    const tex = (w, h) => {
+      const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+                            [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+      const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+      return { t, fb, w, h };
+    };
+    const w2 = Math.max(1, W >> 1), h2 = Math.max(1, H >> 1), w4 = Math.max(1, W >> 2), h4 = Math.max(1, H >> 2);
+    pp.tex = { scene: tex(W, H), half: tex(w2, h2), a: tex(w2, h2), soft: tex(w2, h2), b4: tex(w4, h4), c4: tex(w4, h4) };
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return pp;
+  }
+  pass(name, src, dst, uni = {}) {
+    const gl = this.gl, pr = this.pp.prog[name];
+    gl.useProgram(pr);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dst ? dst.fb : null);
+    gl.viewport(0, 0, dst ? dst.w : this.cv.width, dst ? dst.h : this.cv.height);
+    let unit = 0;
+    const bind = (nm, t) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t.t); gl.uniform1i(gl.getUniformLocation(pr, nm), unit++); };
+    if (src) { bind("tx", src); gl.uniform2f(gl.getUniformLocation(pr, "px"), 1 / src.w, 1 / src.h); }
+    for (const [k, v] of Object.entries(uni)) {
+      const loc = gl.getUniformLocation(pr, k);
+      if (v && v.t) bind(k, v); else if (Array.isArray(v)) gl.uniform2fv(loc, v); else gl.uniform1f(loc, v);
+    }
+    gl.bindVertexArray(null);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  postFinish(focusY) {
+    const gl = this.gl, pp = this.pp, T = pp.tex;
+    gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, pp.fbMs); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, T.scene.fb);
+    gl.blitFramebuffer(0, 0, pp.W, pp.H, 0, 0, pp.W, pp.H, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    this.pass("down", T.scene, T.half);
+    this.pass("blur", T.half, T.a, { dir: [1, 0] });          // the out-of-focus image
+    this.pass("blur", T.a, T.soft, { dir: [0, 1] });
+    this.pass("bright", T.half, T.a);                          // glow: bright parts, blurred wide
+    this.pass("down", T.a, T.b4);
+    for (let i = 0; i < 2; i++) {
+      this.pass("blur", T.b4, T.c4, { dir: [1.6, 0] });
+      this.pass("blur", T.c4, T.b4, { dir: [0, 1.6] });
+    }
+    this.pass("comp", T.scene, null, { soft: T.soft, glow: T.b4, focusY, band: 0.1, seed: (this.seed = ((this.seed || 0) + 1.37) % 100) });
+    gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE);
+    gl.useProgram(this.prog);
+  }
   render(t, cam, followId, fogOn) {
     if (this.dead) return;
     const gl = this.gl, u = this.u, run = this.run, h = run.head, cv = this.cv;
@@ -409,14 +543,34 @@ class View {
     } else { eye = [mx - hd * 13, 4.6, mz + 0.0]; at = [mx + hd * 22, 0.6, mz]; }
     const proj = M4.persp(fov * Math.PI / 180, Wd / Math.max(1, Ht), 0.1, 3000);
     const vp = M4.mul(proj, M4.lookAt(eye, at, [0, 1, 0]));
-    const sky = fogOn ? COL.fog : COL.sky;
-    gl.clearColor(sky[0], sky[1], sky[2], 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const sky = fogOn ? COL.fog : COL.sky, cine = CINE && !fogOn;
+    let focusY = 0.5;
+    if (cine) {
+      this.postSetup(cv.width, cv.height);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.pp.fbMs);
+      gl.clearColor(...SKY_HOR, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      // where the horizon and the point the camera looks at fall on the screen
+      const scr = q => { const w = vp[3] * q[0] + vp[7] * q[1] + vp[11] * q[2] + vp[15];
+                         return ((vp[1] * q[0] + vp[5] * q[1] + vp[9] * q[2] + vp[13]) / w + 1) / 2; };
+      const dx = at[0] - eye[0], dz = at[2] - eye[2], dl = Math.hypot(dx, dz) || 1;
+      const hy = scr([eye[0] + dx / dl * 5000, 0, eye[2] + dz / dl * 5000]);
+      focusY = Math.min(0.9, Math.max(0.1, scr(at)));
+      gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
+      this.pass("sky", null, { fb: this.pp.fbMs, w: cv.width, h: cv.height }, { hy: Math.min(1.2, Math.max(-0.2, hy)) });
+      gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
+    } else {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.clearColor(sky[0], sky[1], sky[2], 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    }
+    gl.viewport(0, 0, cv.width, cv.height);
     gl.useProgram(this.prog);
     gl.uniformMatrix4fv(u.vp, false, vp);
-    gl.uniform3fv(u.eye, eye); gl.uniform3fv(u.fogCol, COL.fog); gl.uniform1i(u.fogMode, fogMode);
+    gl.uniform1f(u.lit, cine ? 0.7 : 1);
+    if (cine) fogMode = 1;                                       // distance haze into the horizon
+    gl.uniform3fv(u.eye, eye); gl.uniform3fv(u.fogCol, cine ? SKY_HOR : COL.fog); gl.uniform1i(u.fogMode, fogMode);
     // chase/driver: about 15% contrast left at the lidar range plus the camera's distance behind the car
     const seeTo = lidar + (cam === "driver" ? 0 : 13);
-    gl.uniform1f(u.fogDen, fogMode === 1 ? 1.38 / seeTo : 1.6 / (lidar * 0.6));
+    gl.uniform1f(u.fogDen, cine ? 1 / 380 : fogMode === 1 ? 1.38 / seeTo : 1.6 / (lidar * 0.6));
     gl.uniform1f(u.clearR, lidar * 0.4); gl.uniform1f(u.fogFloor, 0.28);
     const cars = new Float32Array(32); f.cars.slice(0, 16).forEach((c, i) => { cars[i * 2] = c.x; cars[i * 2 + 1] = -c.y; });
     gl.uniform1i(u.nCars, Math.min(16, f.cars.length)); gl.uniform2fv(u.cars, cars);
@@ -480,7 +634,7 @@ class View {
         part(sx, 0.34, sz * (CW / 2 - 0.07), 0.36, 0.36, 0.25, COL.hub, 0, this.wheel);
       }
       for (const sz of [-1, 1]) {
-        part(-L / 2 - 0.045, lightY, sz * 0.62, 0.05, 0.14, 0.42, braking ? COL.brake : COL.tail, braking ? 1 : 0.55);
+        part(-L / 2 - 0.045, lightY, sz * 0.62, 0.05, 0.14, 0.42, braking || cine ? COL.brake : COL.tail, braking ? 1 : cine ? 0.8 : 0.55);
         part(L / 2 + 0.045, lightY - 0.04, sz * 0.62, 0.05, 0.13, 0.38, COL.head, c.crashed ? 0.2 : 1);
       }
       glows.push({ x: X, z: Z, rx: L * 0.6, rz: CW * 0.72, yaw, col: COL.shadow, a: 0.38, emis: 0 });   // contact shadow
@@ -496,7 +650,9 @@ class View {
         glows.push({ x: X + sn * sz * 1.6, z: Z + cs * sz * 1.6, rx: 1.3, rz: 1.3, col: COL.hazard, a: 0.28 });
       }
       if (!c.crashed)                                          // headlight beams on the road ahead
-        glows.push({ x: X + cs * (L / 2 + 7), z: Z - sn * (L / 2 + 7), rx: 7.5, rz: 1.5, yaw, col: COL.beam, a: 0.1 });
+        glows.push(cine ? { x: X + cs * (L / 2 + 11), z: Z - sn * (L / 2 + 11), rx: 11, rz: 1.9, yaw, col: COL.beam, a: 0.2 }
+                        : { x: X + cs * (L / 2 + 7), z: Z - sn * (L / 2 + 7), rx: 7.5, rz: 1.5, yaw, col: COL.beam, a: 0.1 });
+      if (cine && !c.crashed) glows.push({ x: X - cs * (L / 2 + 1.6), z: Z + sn * (L / 2 + 1.6), rx: 2.2, rz: 1.3, yaw, col: COL.brake, a: 0.16 });
       if (braking) glows.push({ x: X - cs * (L / 2 + 2), z: Z + sn * (L / 2 + 2), rx: 2.6, col: COL.brake, a: 0.3 });
       if (c.crashed) glows.push({ x: X, z: Z, rx: 3.6, col: COL.crashGlow, a: 0.22 + 0.12 * Math.sin(t * 6) });
       if (isMe && cam === "drone") glows.push({ x: X, z: Z, rx: 4.2, col: COL.meMark, a: 0.35, inner: 0.82 });
@@ -539,6 +695,7 @@ class View {
       }
     }
     gl.disable(gl.BLEND); gl.depthMask(true); gl.enable(gl.CULL_FACE);
+    if (cine) this.postFinish(focusY);
 
     this.hud(t, f, me, vp, eye, cam, fogOn, lidar, Wd, Ht);
   }
@@ -767,7 +924,7 @@ const EMBED = q.get("embed") === "1";
 if (EMBED) document.body.classList.add("embed");
 const CLEAN = q.get("clean") === "1";
 if (CLEAN) document.body.classList.add("clean");
-let views = [], runs = [], t = 0, playing = false, speed = 1, lastWall = null, SHOT = null, FOCUS = null, MSG_SCALE = 1;
+let views = [], runs = [], t = 0, playing = false, speed = 1, lastWall = null, SHOT = null, FOCUS = null, MSG_SCALE = 1, CINE = false;
 let cam = ["chase", "driver", "drone"].includes(q.get("cam")) ? q.get("cam") : "chase", followId = null;
 
 function setRuns(list) {
@@ -808,13 +965,15 @@ window.relayWaveFront = (time, fc) => {
   }
   return best;
 };
+/* film pages: where car `id` is at time `time` (x along the road) */
+window.relayCarX = (time, id) => { const run = runs[0]; if (!run) return null; const c = frameAt(run, time).cars.find(k => k.id === id); return c ? c.x : null; };
 window.relaySeek = (time, o = {}) => {
   if (!runs.length) return false;
   if (o.cam && o.cam !== cam) setCam(o.cam);
   if (o.car && o.car !== followId) { followId = o.car; $("car").value = o.car; }
   if (o.fog !== undefined) $("fog").checked = o.fog;
   if (o.beacons !== undefined) $("beacons").checked = o.beacons;
-  SHOT = o.shot || null; FOCUS = o.focus || null; MSG_SCALE = o.scale || 1;
+  SHOT = o.shot || null; FOCUS = o.focus || null; MSG_SCALE = o.scale || 1; CINE = !!o.cine;
   t = Math.max(0, Math.min(time, Math.max(...runs.map(r => r.duration))));
   draw();
   return true;
