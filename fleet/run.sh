@@ -18,9 +18,9 @@ deploy() {
   mkdir -p runs; [ -s runs/fleet.key ] || head -c 32 /dev/urandom > runs/fleet.key
   [ -s runs/certs/ca.key ] || python3 fleet/make-certs.py runs/certs 16 >/dev/null
   for i in $($FLEET list); do
-    $FLEET ssh "$i" 'for p in run_car.sh relay_conformance relay_chaos relay_spoof convoy maker_a driver advisor relay_guard relayd radio_net carlink; do slay -f "$p" >/dev/null 2>&1; done; sleep 1; mkdir -p /tmp/relay /tmp/relay/certs /tmp/relay/rogue'
+    $FLEET ssh "$i" 'for p in run_car.sh relay_bench relay_conformance relay_chaos relay_spoof convoy maker_a driver advisor relay_guard relayd radio_net carlink; do slay -f "$p" >/dev/null 2>&1; done; sleep 1; mkdir -p /tmp/relay /tmp/relay/certs /tmp/relay/rogue'
     for f in car/build/aarch64le/carlink car/build/aarch64le/radio_net car/build/aarch64le/relayd car/build/aarch64le/relay_guard car/build/aarch64le/advisor car/build/aarch64le/driver \
-             car/build/aarch64le/maker_a car/build/aarch64le/convoy car/build/aarch64le/relay_selftest car/build/aarch64le/relay_spoof car/build/aarch64le/relay_chaos car/build/aarch64le/relay_conformance car/run_car.sh; do $FLEET cp "$i" "$f" /tmp/relay/; done
+             car/build/aarch64le/maker_a car/build/aarch64le/convoy car/build/aarch64le/relay_selftest car/build/aarch64le/relay_spoof car/build/aarch64le/relay_chaos car/build/aarch64le/relay_conformance car/build/aarch64le/relay_bench car/run_car.sh; do $FLEET cp "$i" "$f" /tmp/relay/; done
     $FLEET cp "$i" runs/fleet.key /tmp/relay/fleet.key
     for f in ca.pub car.key car.cert; do $FLEET cp "$i" runs/certs/car$i/$f /tmp/relay/certs/$f; $FLEET cp "$i" runs/certs/rogue/$f /tmp/relay/rogue/$f; done
     $FLEET ssh "$i" 'chmod +x /tmp/relay/*; chmod 600 /tmp/relay/certs/car.key'

@@ -36,6 +36,8 @@ enum { RELAY_SAFETY = 0, RELAY_NORMAL = 1, RELAY_BULK = 2, RELAY_NURGENCY };
 #define RELAY_T_HAZARD        0x0001u   /* hazard ahead: payload struct relay_hazard */
 #define RELAY_T_HARD_BRAKE    0x0002u
 #define RELAY_T_MANOEUVRE     0x0003u   /* manoeuvre negotiation: payload struct relay_manoeuvre */
+#define RELAY_T_TEST_PING     0x00F0u   /* measurement only (relay_bench): ping on the safety path */
+#define RELAY_T_TEST_PONG     0x00F1u   /* its answer */
 #define RELAY_T_BEACON        0x0100u   /* periodic "I am here", never relayed */
 #define RELAY_T_MAKER_FIRST   0x8000u
 

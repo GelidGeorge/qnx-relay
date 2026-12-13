@@ -21,7 +21,7 @@ import vm from "node:vm";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
-const V = args.find(a => /^[0-9]+$/.test(a)) || "1";
+const V = args.find(a => /^[0-9a-z]+$/.test(a) && !args[args.indexOf(a) - 1]?.startsWith("--")) || "1";   /* film name: 1, 2, 3, or another viz/video/vNAME.js */
 const opt = (name, def) => { const i = args.indexOf("--" + name); return i < 0 ? def : args[i + 1]; };
 const FPS = +opt("fps", 30), VOICE = opt("voice", "Daniel"), RATE = opt("rate", "172");
 const LEAD = 0.3;                                   /* silence before each scene's narration */

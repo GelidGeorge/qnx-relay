@@ -13,6 +13,8 @@
 /* ---- safety (payload layouts in relay.h) ---- */
 /* RELAY_T_HAZARD     0x0001  struct relay_hazard */
 /* RELAY_T_HARD_BRAKE 0x0002  struct relay_hazard */
+/* RELAY_T_TEST_PING  0x00F0  measurement only (car/src/relay_bench.c): a ping on the safety path */
+/* RELAY_T_TEST_PONG  0x00F1  its answer */
 
 /* ---- standard ---- */
 /* RELAY_T_BEACON     0x0100  struct relay_beacon (relayd only) */

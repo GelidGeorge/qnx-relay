@@ -47,6 +47,9 @@
   .lbl.me { background: rgba(60,120,200,.85); }
   .lbl.crash { background: rgba(140,25,20,.9); color: #ffd7d2; }
   .lbl.obs { background: rgba(120,70,30,.85); }
+  .lbl.msg { background: rgba(10,12,16,.82); border: 1px solid currentColor; }
+  .lbl.msg.safety { color: #ff8a80; } .lbl.msg.maker { color: #7dffb5; } .lbl.msg.lane { color: #7fe0ff; }
+  .lbl.msg.private { color: #d9b8ff; } .lbl.msg.normal { color: #ffe08a; }
   .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--panel);
               border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
   button, select { font: 600 13px var(--font); color: var(--text); background: #222a34; border: 1px solid var(--line);
@@ -197,6 +200,8 @@ const COL = {
   post: hex("#d8dade"), reflector: hex("#ffb347"), safety: hex("#ff4a3d"), crashGlow: hex("#ff2d20"),
   meMark: hex("#4ea3ff"), sky: hex("#121820"), fog: hex("#8e979f"), mnv: hex("#3fcfff"), beacon: hex("#7fa8ff"),
   beam: hex("#fff0c0"), hatch: hex("#b8a060"),
+  m_safety: hex("#ff4a3d"), m_lane: hex("#3fcfff"), m_maker: hex("#4dff9a"), m_private: hex("#c48cff"),
+  m_beacon: hex("#9fb8ff"), m_normal: hex("#ffd166"), m_core: hex("#fff6ee"),
   trim: hex("#1b1f25"), hub: hex("#8d949d"), cargo: hex("#d9dde2"), cab: hex("#8a5a34"), shadow: hex("#05070a"),
 };
 /* paint by car number; none is red, amber or green, which mean crash, hazard and safe here */
@@ -331,6 +336,48 @@ class View {
     gl.bindVertexArray(mesh.vao);
     gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
   }
+  /* One transmission as light: a bright packet with a tail flies in an arc from the sender to
+   * each car that heard it; on arrival the receiver's roof flashes in the message's colour.
+   * Copies passed on (hops > 0) are a little dimmer, so a warning visibly travels down the queue. */
+  flow(f, c, r, e, kind, age, focus) {
+    const FLASH_S = 0.35, S = MSG_SCALE;
+    // every message at once is a crowd: only a followed message (focus) shines at full strength
+    const col = COL["m_" + kind], dim = Math.pow(0.82, e.hops || 0) * (focus ? 1 : 0.32), faint = kind === "beacon" ? 0.25 : 1;
+    const sx = c.x, sz = -c.y, sy = 1.7;
+    if (age < 0.18 && kind !== "beacon") {          // the sender's antenna lights up as it transmits
+      const k = age / 0.18;
+      this.draw(this.disc, sx, sy + 0.05, sz, 0, (1.2 + k * 2.5) * S, 1, (1.2 + k * 2.5) * S, col, 1, (1 - k) * 0.9 * dim, 0.55);
+    }
+    for (const [id] of r.to) {
+      // one clean wave: in focus, only the copy that reached each car first
+      if (focus && (id === focus.from || (focus.first[id] && focus.first[id].r !== r))) continue;
+      const d = f.cars.find(k => k.id === id); if (!d) continue;
+      const tx = d.x, tz = -d.y, dist = Math.hypot(tx - sx, tz - sz);
+      const p = age / FLIGHT_S, lift = Math.min(6, 1.2 + dist * 0.07);
+      const at = q => [sx + (tx - sx) * q, sy + lift * 4 * q * (1 - q), sz + (tz - sz) * q];
+      const yaw = Math.atan2(-(tz - sz), tx - sx);
+      if (p <= 1) {
+        for (let k = 1; k < 18; k++) {               // the path it takes, faint, so the link reads
+          const [x, y, z] = at(k / 18);
+          this.draw(this.cube, x, y, z, yaw, 0.16 * S, 0.06 * S, 0.06 * S, col, 1, 0.22 * dim * faint * (1 - p * 0.6));
+        }
+        for (let k = 9; k >= 0; k--) {               // comet tail, then the packet: a core in a glow
+          const qq = p - k * 0.028; if (qq < 0) continue;
+          const [x, y, z] = at(qq), a = (1 - k / 10) * dim * faint, w = (k ? 0.3 * (1 - k / 11) : 0.42) * S;
+          if (!k) this.draw(this.cube, x, y, z, yaw + 0.6, w * 1.7, w * 1.7, w * 1.7, col, 1, 0.16 * a);
+          this.draw(this.cube, x, y, z, yaw + (k ? 0 : 0.6), w, w, w, k ? col : COL.m_core, 1, a * (k ? 0.5 : 1));
+        }
+        if (FOCUS && p > 0.55 && this.flowLabels) {    // what this hop is, and its radio time (simulated)
+          const ms = (r.to.find(x => x[0] === id) || [])[1];
+          this.flowLabels.push({ x: tx, y: 3.4, z: tz, cls: "msg " + kind,
+            text: `hop ${(e.hops || 0) + 1}` + (ms !== undefined ? ` · radio ${ms.toFixed(1)} ms` : "") });
+        }
+      } else if (kind !== "beacon" && age < FLIGHT_S + FLASH_S) {
+        const k = (age - FLIGHT_S) / FLASH_S;        // arrival: a ring on the receiver's roof
+        this.draw(this.disc, tx, 1.75, tz, 0, (0.8 + k * 2.6) * S, 1, (0.8 + k * 2.6) * S, col, 1, (1 - k) * 0.85 * dim, 0.6);
+      }
+    }
+  }
   render(t, cam, followId, fogOn) {
     if (this.dead) return;
     const gl = this.gl, u = this.u, run = this.run, h = run.head, cv = this.cv;
@@ -351,7 +398,8 @@ class View {
     // camera
     const hd = me.dir < 0 ? -1 : 1, mx = me.x, mz = -me.y;
     let eye, at, fov = 55, fogMode = fogOn ? 1 : 0;
-    if (cam === "driver") { eye = [mx + hd * 0.3, 1.25, mz]; at = [mx + hd * 60, 1.0, mz]; fov = 62; }
+    if (SHOT) { eye = SHOT.eye; at = SHOT.at; fov = SHOT.fov || 45; fogMode = fogOn ? 2 : 0; }
+    else if (cam === "driver") { eye = [mx + hd * 0.3, 1.25, mz]; at = [mx + hd * 60, 1.0, mz]; fov = 62; }
     else if (cam === "drone") {
       const r = this.road, xs = f.cars.map(c => c.x).concat(f.obstacles.map(o => o.x));
       const v = h.scenario.view_m, a0 = v ? v[0] : Math.min(...xs) - 20, a1 = v ? v[1] : Math.max(...xs) + 20;
@@ -456,23 +504,35 @@ class View {
     // transparent: glows on the road, then Relay safety-message rings
     gl.enable(gl.BLEND); gl.depthMask(false); gl.disable(gl.CULL_FACE);
     for (const g of glows) this.draw(this.disc, g.x, 0.03, g.z, g.yaw || 0, g.rx, 1, g.rz ?? g.rx, g.col, g.emis ?? 1, g.a, g.inner ?? -1);
-    // radio: safety warnings (red, reach 60 m), manoeuvre requests and answers (blue, direct
-    // range only), beacons if asked for (faint, small)
-    const beacons = $("beacons").checked;
-    for (let i = Math.max(0, f.idx - 12); i <= f.idx + 1 && i < run.frames.length; i++) {
+    // radio. Runs that log who received each frame (`to`) show every message travelling from
+    // the car that sent it to each car that heard it, then on from each car that passed it on.
+    // Real radio hops take milliseconds: the paths are slowed down so the eye can follow them
+    // (FLIGHT_S of replay time each). Older runs fall back to rings around the sender.
+    const beacons = $("beacons").checked, flows = run._flows ??= run.frames.some(fr => (fr.radio || []).some(r => r.to));
+    const focus = FOCUS && focusMsg(run, FOCUS);
+    this.flowLabels = [];
+    for (let i = Math.max(0, f.idx - (flows ? 90 : 14)); i <= f.idx + 1 && i < run.frames.length; i++) {
       for (const r of run.frames[i].radio || []) {
-        const age = t - r.t, e = r.env;
-        if (age < 0 || !e) continue;
+        const e = r.env;
+        if (!e) continue;
+        if (focus && (e.origin !== focus.origin || e.msg !== focus.msg)) continue;
+        if (FOCUS && !focus) continue;
+        // slow-motion lens: each time a message is passed on, its copy flies one flight later
+        const age = t - r.t - (flows ? (e.hops || 0) * FLIGHT_S : 0);
+        if (age < 0 || age > (flows ? FLIGHT_S + 0.4 : 0.5)) continue;
         const c = f.cars.find(k => k.id === r.from); if (!c) continue;
-        if (e.type === T_MANOEUVRE) {
+        const kind = msgKind(e);
+        if (kind === "beacon" && !beacons) continue;
+        if (flows && r.to) { gl.blendFunc(gl.SRC_ALPHA, gl.ONE); this.flow(f, c, r, e, kind, age, focus); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); continue; }
+        if (kind === "lane") {
           if (age > 0.4) continue;
           const rad = 1 + age / 0.4 * 25;
           this.draw(this.disc, c.x, 1.05, -c.y, 0, rad, 1, rad, COL.mnv, 1, (1 - age / 0.4) * 0.8, 1 - 0.6 / rad);
-        } else if (e.type === T_BEACON) {
-          if (!beacons || age > 0.25) continue;
+        } else if (kind === "beacon") {
+          if (age > 0.25) continue;
           const rad = 1 + age / 0.25 * 10;
           this.draw(this.disc, c.x, 0.95, -c.y, 0, rad, 1, rad, COL.beacon, 1, (1 - age / 0.25) * 0.35, 1 - 0.4 / rad);
-        } else if (e.urgency === 0 && age <= 0.45) {
+        } else if (kind === "safety" && age <= 0.45) {
           const rad = 1 + age / 0.45 * 60, strength = [0.18, 0.5, 0.95][r.fresh || 0];
           this.draw(this.disc, c.x, 1.0, -c.y, 0, rad, 1, rad, COL.safety, 1, (1 - age / 0.45) * strength, 1 - 0.7 / rad);
         }
@@ -500,13 +560,14 @@ class View {
     }
     for (const o of f.obstacles) items.push({ x: o.x, y: /truck/.test(o.id) ? 4.1 : 2, z: -o.y, text: String(o.id).replace(/_/g, " "), cls: "obs" });
     for (const p of run.potholes || []) items.push({ x: p.x, y: 0.9, z: -p.y, text: "pothole", cls: "obs" });
+    for (const l of this.flowLabels || []) items.unshift(l);
     let n = 0;
     const seeTo = lidar + (cam === "driver" ? 0 : 13);
     const taken = [this.follow, this.eventsEl].filter(e => e.offsetWidth).map(e => { const a = e.getBoundingClientRect(), b = this.el.getBoundingClientRect(); return [a.left - b.left - 6, a.top - b.top - 6, a.right - b.left + 6, a.bottom - b.top + 6]; });
     const hits = (x0, y0, x1, y1) => taken.some(r => x0 < r[2] && x1 > r[0] && y0 < r[3] && y1 > r[1]);
     items.sort((a, b) => Math.hypot(a.x - eye[0], a.z - eye[2]) - Math.hypot(b.x - eye[0], b.z - eye[2]));
     for (const it of items) {
-      if (fogOn && cam !== "drone" && Math.hypot(it.x - eye[0], it.z - eye[2]) > seeTo) continue;
+      if (fogOn && cam !== "drone" && !SHOT && Math.hypot(it.x - eye[0], it.z - eye[2]) > seeTo) continue;
       const w = vp[3] * it.x + vp[7] * it.y + vp[11] * it.z + vp[15];
       if (w <= 0.5) continue;
       const sx = (vp[0] * it.x + vp[4] * it.y + vp[8] * it.z + vp[12]) / w;
@@ -529,6 +590,7 @@ class View {
 
     // badge
     const crashed = f.cars.filter(c => c.crashed && !run.wrecked.has(c.id)).length, done = t >= run.duration - 0.01;
+    this.badge.style.display = FOCUS ? "none" : "";   // a followed message is about messaging, not driving
     this.badge.textContent = done ? `${run.crashedFinal} of ${run.cars} cars crashed` : `${crashed} of ${run.cars} crashed so far`;
     this.badge.className = "badge " + (crashed > 1 ? "bad" : done ? "good" : "");
 
@@ -661,13 +723,51 @@ function discMesh(k) {        // flat disc of radius 1 in the ground plane, faci
   return [P, N, I];
 }
 
+/* the slow-motion lens for radio paths: one hop shown over FLIGHT_S of replay time */
+const FLIGHT_S = 0.42;
+/* focus (film pages): only one message and every copy of it, e.g. { car: 1, t: 8, kind: "safety" }:
+ * the first message of that kind that car sends at or after t */
+function focusMsg(run, fc) {
+  const key = fc.car + ":" + fc.t + ":" + (fc.kind || "");
+  if (run._focus && run._focus.key === key) return run._focus.m;
+  let m = null;
+  for (const fr of run.frames) {
+    if (fr.t < fc.t - 0.05) continue;
+    const r = (fr.radio || []).find(r => r.from === fc.car && r.env && r.env.hops === 0 && r.env.t !== 0x100 &&
+                                         msgKind(r.env) !== "beacon" && (!fc.kind || msgKind(r.env) === fc.kind));
+    if (r) { m = { origin: r.env.origin, msg: r.env.msg, t: r.t, from: r.from, first: {} }; break; }
+  }
+  if (m) for (const fr of run.frames) {
+    if (fr.t < m.t - 0.05 || fr.t > m.t + 1) continue;
+    for (const r of fr.radio || []) {
+      if (!r.env || r.env.origin !== m.origin || r.env.msg !== m.msg || !r.to) continue;
+      for (const [id, ms] of r.to) {
+        const cur = m.first[id], at = r.t + ms / 1000;
+        if (!cur || r.env.hops < cur.r.env.hops || (r.env.hops === cur.r.env.hops && at < cur.at)) m.first[id] = { r, at };
+      }
+    }
+  }
+  run._focus = { key, m };
+  return m;
+}
+
+/* what kind of Relay message a frame is, for its colour (relay.h, relay_types.h) */
+function msgKind(e) {
+  if (e.type === T_BEACON) return "beacon";
+  if (e.type === T_MANOEUVRE) return "lane";
+  if (e.urgency === 0) return "safety";
+  if (e.type === 0x0101) return "private";
+  if (e.type >= 0x8000) return "maker";
+  return "normal";
+}
+
 /* ---------- state and playback ---------- */
 const q = new URLSearchParams(location.search);
 const EMBED = q.get("embed") === "1";
 if (EMBED) document.body.classList.add("embed");
 const CLEAN = q.get("clean") === "1";
 if (CLEAN) document.body.classList.add("clean");
-let views = [], runs = [], t = 0, playing = false, speed = 1, lastWall = null;
+let views = [], runs = [], t = 0, playing = false, speed = 1, lastWall = null, SHOT = null, FOCUS = null, MSG_SCALE = 1;
 let cam = ["chase", "driver", "drone"].includes(q.get("cam")) ? q.get("cam") : "chase", followId = null;
 
 function setRuns(list) {
@@ -693,11 +793,28 @@ function setRuns(list) {
 }
 
 /* film pages drive the page from outside: time, and optionally camera and car */
+/* film pages: the x of the front of a followed message's wave at time `time` (slow-motion lens), smoothed */
+window.relayWaveFront = (time, fc) => {
+  const run = runs[0], m = run && focusMsg(run, fc);
+  if (!m) return null;
+  const f = frameAt(run, time), xOf = id => (f.cars.find(c => c.id === id) || {}).x;
+  let best = xOf(m.from), bestHops = -1;
+  for (const [id, v] of Object.entries(m.first)) {
+    const arrive = v.r.t + (v.r.env.hops + 1) * FLIGHT_S;           // when its packet lands, on screen
+    const p = Math.max(0, Math.min(1, (time - (arrive - FLIGHT_S)) / FLIGHT_S));
+    if (p <= 0) continue;
+    const from = xOf(v.r.from), to = xOf(+id), x = from + (to - from) * (p * p * (3 - 2 * p));
+    if (v.r.env.hops > bestHops || (v.r.env.hops === bestHops && x < best)) { best = x; bestHops = v.r.env.hops; }
+  }
+  return best;
+};
 window.relaySeek = (time, o = {}) => {
   if (!runs.length) return false;
   if (o.cam && o.cam !== cam) setCam(o.cam);
   if (o.car && o.car !== followId) { followId = o.car; $("car").value = o.car; }
   if (o.fog !== undefined) $("fog").checked = o.fog;
+  if (o.beacons !== undefined) $("beacons").checked = o.beacons;
+  SHOT = o.shot || null; FOCUS = o.focus || null; MSG_SCALE = o.scale || 1;
   t = Math.max(0, Math.min(time, Math.max(...runs.map(r => r.duration))));
   draw();
   return true;

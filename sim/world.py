@@ -429,15 +429,19 @@ def main():
                         # for the replay view only: the first bytes of each transmission, as an
                         # over-the-air sniffer would see them (cars never get this): the envelope,
                         # plus the start of a hazard or manoeuvre message (signed, not encrypted)
-                        radio_log.append({"t": round(w.t, 3), "from": cid, "bytes": len(payload),
-                                          "hdr": payload[:54 if payload[4:6] in (b"\x01\x00", b"\x03\x00") else 42].hex()})
+                        entry = {"t": round(w.t, 3), "from": cid, "bytes": len(payload),
+                                 "hdr": payload[:54 if payload[4:6] in (b"\x01\x00", b"\x03\x00") else 42].hex()}
+                        radio_log.append(entry)
                         on_air = w.airtime(len(payload), time.monotonic())
+                        to = []                                 # replay only: who got it, after how many ms
                         for tgt, rssi, delay in w.radio_targets(c):
                             delay += on_air
+                            to.append([tgt.id, round(delay * 1e3, 2)])
                             n_q += 1
                             pkt = wire.pack(wire.RADIO_RX, tgt.id, n_q, int(w.t * 1e9),
                                             wire.radio_body(payload, rssi))
                             heapq.heappush(radio_q, (time.monotonic() + delay, n_q, tgt.id, pkt))
+                        entry["to"] = to
             r, _, _ = select.select([s], [], [], 0)
 
     for cid, a in addr.items():

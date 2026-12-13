@@ -257,7 +257,21 @@ const KIND = {
       const sim = sc.t0 + (sc.t1 - sc.t0) * clamp((p - (sc.hold0 || 0)) / (1 - (sc.hold0 || 0) - (sc.hold1 || 0)), 0, 1);
       let cam = sc.cam || "chase", car = sc.car;
       for (const c of sc.cuts || []) if (p >= c.at) { cam = c.cam || cam; car = c.car || car; }
-      for (const f of frames) try { f.contentWindow.relaySeek(sim, { cam, car, fog: sc.fog !== false }); } catch (e) {}
+      /* film camera: follows the front of a message's wave (sc.focus) or a fixed point (sc.x),
+       * easing from shot A to shot B over the scene; offsets are metres from that point */
+      let shot = null;
+      if (sc.shotA) {
+        const w = frames[0].contentWindow;
+        let x = sc.x ?? 0;
+        if (sc.focus && w.relayWaveFront) {
+          const fx = w.relayWaveFront(sim, sc.focus);
+          if (fx !== null) x = fx;
+        }
+        const k = ease(clamp(p, 0, 1)), B = sc.shotB || sc.shotA, mix = (a, b) => a.map((v, i) => v + (b[i] - v) * k);
+        const eye = mix(sc.shotA.eye, B.eye), at = mix(sc.shotA.at, B.at);
+        shot = { eye: [x + eye[0], eye[1], eye[2]], at: [x + at[0], at[1], at[2]], fov: sc.shotA.fov + ((B.fov || sc.shotA.fov) - sc.shotA.fov) * k };
+      }
+      for (const f of frames) try { f.contentWindow.relaySeek(sim, { cam, car, fog: sc.fog !== false, shot, focus: sc.focus, scale: sc.scale, beacons: sc.beacons }); } catch (e) {}
     } };
   },
   diagram(el, sc) {
@@ -292,6 +306,7 @@ async function load() {
 }
 
 /* one seek at a time: mounting a scene waits for its replays to load */
+const ease = k => k * k * (3 - 2 * k);
 let seekQueue = Promise.resolve();
 film.seek = function (t) { return seekQueue = seekQueue.then(() => seekNow(t), () => seekNow(t)); };
 async function seekNow(t) {
