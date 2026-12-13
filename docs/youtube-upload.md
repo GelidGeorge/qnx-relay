@@ -1,6 +1,6 @@
 # YouTube upload: video 1
 
-File: `video/relay-1-platform.mp4` (2:50, 1920x1080), narrated in the author's own cloned voice.
+File: `video/relay-1-final.mp4` (2:53, 1920x1080), narrated in the author's own cloned voice.
 
 ## Title
 
@@ -14,17 +14,17 @@ each message, passes it on from car to car, and tells the receiver where the sen
 (ahead or behind, how far, how many cars in between) without GPS.
 
 What you see:
-0:00 One safety message through 12 QNX cars (a recorded run, hops slowed down to be seen)
+0:00 One safety message through 12 QNX-enabled cars (a recorded run, hops slowed down to be seen)
 0:12 What Relay is
-0:30 Inside one car: relayd, a QNX resource manager at /dev/relay
-0:42 A car maker's app in four calls
+0:31 Inside one car: relayd, a QNX resource manager at /dev/relay
+0:43 A car maker's app in four calls
 0:54 Three urgencies on one radio
 1:04 Passing messages on, and placing the sender without GPS
-1:24 Why QNX: priority inheritance, measured in the kernel trace
-1:40 The platform measured on 12 QNX 8.0 virtual machines
-1:59 Position accuracy, and its weak spot
-2:09 Breaking it: relayd killed and back in under 5 ms
-2:20 Screen recording: 8 QNX 8.0 cars boot and run; what a car maker swaps in
+1:24 Why QNX: priority inheritance, measured in a kernel trace
+1:39 The platform measured on 12 QNX 8.0 virtual machines
+2:01 Position accuracy, and its weak spot
+2:14 Breaking it: relayd killed and back in under 5 ms
+2:23 Real footage: 8 QNX 8.0 virtual machines; what a car maker would swap in, and the limits
 
 Built with QNX SDP 8.0 (qcc), QNX 8.0 on QEMU virtual machines (one per car), resource
 managers, message passing with priority inheritance, QNX abilities and tracelogger.
