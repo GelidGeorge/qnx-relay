@@ -47,7 +47,7 @@ window.FILM = {
 
     /* 6. end */
     { kind: "card", chip: "open source", title: "Relay", lead: "Cars can't see through fog. They can talk through it.",
-      html: `<p data-at="0.3" style="font:600 40px var(--mono);color:var(--blue);margin-top:50px">github.com/GelidGeorge/relay</p>`,
+      html: `<p data-at="0.3" style="font:600 40px var(--mono);color:var(--blue);margin-top:50px">github.com/GelidGeorge/qnx-relay</p>`,
       say: "Relay is open source. Drive safe, and keep talking." },
   ],
 };

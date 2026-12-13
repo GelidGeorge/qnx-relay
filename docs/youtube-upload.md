@@ -32,7 +32,7 @@ The road, the sensors and the radio are simulated; the cars' software runs on QN
 Measurements: docs/platform-bench.md and docs/results.md in the repository.
 
 Entry for the QNX Global Hackathon, category Automotive and Mobility.
-Code (open source): REPOSITORY_URL
+Code (open source): https://github.com/GelidGeorge/qnx-relay
 
 ## Settings
 

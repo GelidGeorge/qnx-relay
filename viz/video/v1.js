@@ -111,7 +111,7 @@ window.FILM = {
 
     /* 14. end */
     { kind: "card", chip: "open source", title: "Relay", lead: "Car-to-car messaging for QNX-enabled cars.",
-      html: `<p data-at="0.3" style="font:600 40px var(--mono);color:var(--blue);margin-top:50px">github.com/GelidGeorge/relay</p>`,
+      html: `<p data-at="0.3" style="font:600 40px var(--mono);color:var(--blue);margin-top:50px">github.com/GelidGeorge/qnx-relay</p>`,
       say: "Relay is open source. Cars that talk, on QNX." },
   ],
 };
