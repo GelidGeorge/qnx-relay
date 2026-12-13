@@ -14,7 +14,7 @@ const table = (head, rows, foot) => `<table style="width:100%;margin-top:34px;bo
   ${rows.map(r => `<tr data-at="${r.at}">${r.c.map((c, i) => `<td style="padding:16px 18px;border-bottom:1px solid rgba(255,255,255,.08);color:${i ? "var(--soft)" : "#fff"}">${c}</td>`).join("")}</tr>`).join("")}
   </table><p data-at="0.05" style="font:500 21px var(--mono);color:var(--muted);margin-top:28px">${foot}</p>`;
 const WAVE = { car: 1, t: 8, kind: "safety" };
-const ONE = { run: "bench-safety", label: "12 QNX 8.0 cars" };
+const ONE = { run: "bench-safety", label: "12 QNX-enabled cars (QNX 8.0 virtual machines)" };
 
 window.FILM = {
   title: "Relay: car-to-car messaging for QNX",
@@ -30,15 +30,15 @@ window.FILM = {
         { to: 1, car: 8, scale: 2.6, a: { eye: [20, 16, 44], at: [-30, -6, 0], fov: 44 }, b: { eye: [34, 30, 70], at: [-28, -10, 0], fov: 44 } },
       ],
       tag: "Recorded run on 12 QNX 8.0 virtual machines · each hop slowed down to be seen", tagAt: 0.02,
-      say: "Twelve QNX cars in a line. Car one sends a safety message. Every car that hears it passes it on, and the answer from the twelfth car is back in under sixty milliseconds." },
+      say: "Twelve QNX-enabled cars in a line. Car one sends a safety message, every car passes it on, and the answer from the twelfth car is back in about sixty milliseconds." },
 
     /* 2. what it is */
     { kind: "card", chip: "what it is", kicker: "QNX Global Hackathon · Automotive and Mobility", title: "Relay",
       lead: "A car-to-car messaging platform for QNX-enabled cars.",
       points: [{ t: "<b>relayd</b>, a service on every car, and <b>librelay</b>, a small library for apps.", at: 0.2 },
                { t: "Any car maker's app can send and receive: <b>Relay carries the message</b>, the app decides what it means.", at: 0.45 },
-               { t: "Every message is <b>signed</b>, passed on car to car, and <b>placed</b>: ahead or behind, how far, without GPS.", at: 0.7 }],
-      say: "This is Relay, a messaging platform for QNX-enabled cars: a service on every car, and a library for apps. Relay carries the message; the app decides what it means. Every message is signed, passed on, and placed, without GPS." },
+               { t: "Messages can be <b>signed</b>, are passed on car to car, and tell the receiver <b>where the sender is</b>: ahead or behind, how far, without GPS.", at: 0.7 }],
+      say: "This is Relay, a messaging platform for QNX-enabled cars: a service on every car, and a library for apps. Relay carries the message; the app decides what it means. Messages can be signed, are passed on from car to car, and tell the receiver where the sender is, without GPS." },
 
     /* 3. inside one car */
     { kind: "diagram", name: "arch", chip: "inside one car",
@@ -51,7 +51,7 @@ window.FILM = {
       hl: [{ at: 0.04, match: ["relay_open()", "relay_subscribe("], note: "<b>relay_open</b>, <b>relay_subscribe</b>: connect, and choose the message types to hear. Each maker owns a range of types." },
            { at: 0.45, match: ["relay_send("], note: "<b>relay_send</b>: type, maker, urgency, how many times it may be passed on, and the bytes." },
            { at: 0.75, match: ["relay_recv("], note: "<b>relay_recv</b>: the message, with where the sender is." }],
-      say: "For a car maker, it is four calls. Open, subscribe to your message types, send, and receive. A send says how urgent the message is, and how many times it may be passed on." },
+      say: "For a car maker, it is four calls: open, subscribe to your message types, send, and receive. A send says how urgent it is, and how many times it may be passed on." },
 
     /* 5. three urgencies */
     { kind: "diagram", name: "queues", chip: "three urgencies",
@@ -59,21 +59,21 @@ window.FILM = {
 
     /* 6. hops and signatures */
     { kind: "diagram", name: "hops", chip: "passed on",
-      say: "Radios reach about seventy metres, so every car passes a message on. Each car checks the signature first, drops copies it has already seen, and stops at the hop limit." },
+      say: "In this test the radio reaches seventy metres, so every car passes a message on. Each car drops copies it has already seen, checks the signature, and stops at the hop limit." },
 
     /* 7. where is the sender */
     { kind: "diagram", name: "gaps", chip: "no GPS",
-      say: "Where is the sender? My front lidar and the rear lidar of the car ahead measure the same gap. When they match, the cars know their order." },
+      say: "Where is the sender? A car's front lidar and the rear lidar of the car ahead measure the same gap. When they match, the cars know their order." },
 
     /* 8. why QNX */
     { kind: "card", chip: "why QNX", title: "A busy app takes 79% of the processor", small: true, top: 120,
-      html: big([{ k: "QNX as designed", v: "0.066 ms", d: "longest wait for Relay's safety thread", c: "var(--blue)", at: 0.35 },
+      html: big([{ k: "QNX as designed", v: "0.066 ms", d: "longest wait for Relay's request thread, in one 8-second kernel trace", c: "var(--blue)", at: 0.35 },
                  { k: "Priority inheritance off", v: "400 ms", d: "the same wait, one QNX setting changed", c: "#ff5d5d", at: 0.65 }],
                 "measured in a QNX kernel trace · tools/trace_report.py · docs/results.md"),
-      say: "Why QNX? A busy app takes almost eighty percent of one car's processor. Relay's safety thread waits at most sixty-six microseconds. Switch off one QNX setting, priority inheritance, and it waits four hundred milliseconds." },
+      say: "Why QNX? A busy app takes almost eighty percent of one car's processor. Relay's request thread waited at most sixty-six microseconds. Switch off one QNX setting, priority inheritance, and it waited four hundred milliseconds." },
 
     /* 9. the platform, measured: delivery and time */
-    { kind: "card", chip: "measured", title: "12 QNX cars, 120 pings each run, 11 cars answer", small: true, top: 100,
+    { kind: "card", chip: "measured", title: "12 QNX-enabled cars, 120 pings each run, 11 cars answer", small: true, top: 100,
       html: table(["Test", "Delivered", "Round trip, 1 hop / 6 hops", "Time inside Relay"], [
         { at: 0.12, c: ["Safety, clear radio", "100%", "7.6 / 58.7 ms", "0.14 ms"] },
         { at: 0.28, c: ["Normal, clear radio", "100%", "20.3 / 152.6 ms", "0.09 ms"] },
@@ -81,14 +81,14 @@ window.FILM = {
         { at: 0.62, c: ["Every car 80% busy, app above the load", "100%", "8.2 / 66.1 ms", "0.16 ms"] },
         { at: 0.78, c: ["Same, app below the load", "100%", "up to 500 ms", "up to 397 ms"] }],
         "medians · round trip includes the simulated radio and the laptop's virtual network · fleet/bench.sh · docs/platform-bench.md"),
-      say: "Measured on twelve QNX cars: on a clear radio every message arrives, and Relay's own work is a tenth of a millisecond. Lose frames and delivery drops; Relay does not resend. Make every car eighty percent busy, and an app above the load hears its messages as if the car were idle." },
+      say: "Measured on twelve QNX-enabled cars: on a clear radio every message arrives, and Relay's own work is a tenth of a millisecond. Lose frames and delivery drops; Relay does not resend. Make every car eighty percent busy, and an app above the load gets safety messages over six hops in sixty-six milliseconds, not fifty-nine." },
 
     /* 10. the position, measured */
     { kind: "card", chip: "measured", title: "Where is the sender? Against the simulator's truth", small: true, top: 120,
-      html: big([{ k: "Once placed", v: "0.3 m", d: "median distance error; cars in between right 94-100%", c: "var(--blue)", at: 0.3 },
+      html: big([{ k: "Once placed", v: "0.3 m", d: "median error; with frames lost, a few are off by one car (30 m)", c: "var(--blue)", at: 0.3 },
                  { k: "50% of frames lost", v: "6 of 11", d: "cars never placed the sender: the weak spot", c: "#ff5d5d", at: 0.62 }],
                 "fleet/bench.sh · tools/bench_report.py · docs/platform-bench.md"),
-      say: "Once placed, the sender is right to within thirty centimetres. But when half the radio frames are lost, six of eleven cars never place it. That is the weak spot." },
+      say: "Once placed, half the answers are within thirty centimetres; with frames lost, a few are off by one car. At half the frames lost, six of eleven cars never place the sender: the weak spot." },
 
     /* 11. break it */
     { kind: "card", chip: "break it", title: "We kill Relay in the middle of a drive", small: true, top: 120,
@@ -100,14 +100,14 @@ window.FILM = {
     /* 12. the real thing: screen recording, 12 Dec 2026 */
     { kind: "footage", chip: "running on QNX 8.0", src: "captures/fleet-run-2026-12-12.mp4",
       title: "screen recording · the real fleet on this laptop, 12 Dec 2026 · sped up",
-      say: "This is the real thing: eight QNX 8 virtual machines on one laptop. They boot, get the software, and drive a fog test. Zero of eight crash." },
+      say: "Real footage: eight QNX 8 virtual machines on one laptop. They boot, get the software, and drive a fog test with an example driving app. Zero of eight crash." },
 
     /* 13. for makers, and the limits */
-    { kind: "card", chip: "for car makers", title: "Swap the simulator for your car", small: true, top: 110,
-      points: [{ t: "Relay talks to <b>/dev/radio</b> and <b>/dev/vehicle</b>. Replace carlink with your own drivers; relayd and the apps do not change.", at: 0.12 },
+    { kind: "card", chip: "for car makers", title: "What a car maker would swap in", small: true, top: 110,
+      points: [{ t: "Relay talks to <b>/dev/radio</b> and <b>/dev/vehicle</b>. Drivers that offer the same devices can replace carlink. Tested in simulation only.", at: 0.12 },
                { t: "<b>radio_net</b> already sends the frames through QNX's own network stack, on a network card.", at: 0.38 },
-               { t: "Simulated here: the road, the sensors and the radio. A production version would carry the standard message formats.", at: 0.62 }],
-      say: "Relay talks to two devices: the radio and the sensors. Replace our simulator link with your own drivers, and nothing else changes. The road, sensors and radio here are simulated; a production version would carry the standard message formats." },
+               { t: "Simulated here: the road, the sensors and the radio. Messages use Relay's own format, not yet the ETSI or SAE standards.", at: 0.62 }],
+      say: "Relay reads the radio and sensors as QNX devices. Drivers that offer the same devices can replace our simulator link; we tested only in simulation. And the messages use Relay's own format, not yet a standard one." },
 
     /* 14. end */
     { kind: "card", chip: "open source", title: "Relay", lead: "Car-to-car messaging for QNX-enabled cars.",

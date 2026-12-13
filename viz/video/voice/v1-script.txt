@@ -1,27 +1,28 @@
-[1] Twelve QNX cars in a line. Car one sends a safety message. Every car that hears it passes it on, and the answer from the twelfth car is back in under sixty milliseconds.
+[1] Twelve QNX-enabled cars in a line. Car one sends a safety message, every car passes it on, and the answer from the twelfth car is back in about sixty milliseconds.
 
-[2] This is Relay, a messaging platform for QNX-enabled cars: a service on every car, and a library for apps. Relay carries the message; the app decides what it means. Every message is signed, passed on, and placed, without GPS.
+[2] This is Relay, a messaging platform for QNX-enabled cars: a service on every car, and a library for apps. Relay carries the message; the app decides what it means. Messages can be signed, are passed on from car to car, and tell the receiver where the sender is, without GPS.
 
 [3] Inside one car, relayd is a QNX resource manager. Apps open slash dev slash relay like a file, and every write becomes a QNX message, served at the sender's priority.
 
-[4] For a car maker, it is four calls. Open, subscribe to your message types, send, and receive. A send says how urgent the message is, and how many times it may be passed on.
+[4] For a car maker, it is four calls: open, subscribe to your message types, send, and receive. A send says how urgent it is, and how many times it may be passed on.
 
 [5] Three urgencies share one radio. A safety message goes out at once, inside the app's own call. Normal and bulk messages wait in paced queues.
 
-[6] Radios reach about seventy metres, so every car passes a message on. Each car checks the signature first, drops copies it has already seen, and stops at the hop limit.
+[6] In this test the radio reaches seventy metres, so every car passes a message on. Each car drops copies it has already seen, checks the signature, and stops at the hop limit.
 
-[7] Where is the sender? My front lidar and the rear lidar of the car ahead measure the same gap. When they match, the cars know their order.
+[7] Where is the sender? A car's front lidar and the rear lidar of the car ahead measure the same gap. When they match, the cars know their order.
 
-[8] Why QNX? A busy app takes almost eighty percent of one car's processor. Relay's safety thread waits at most sixty-six microseconds. Switch off one QNX setting, priority inheritance, and it waits four hundred milliseconds.
+[8] Why QNX? A busy app takes almost eighty percent of one car's processor. Relay's request thread waited at most sixty-six microseconds. Switch off one QNX setting, priority inheritance, and it waited four hundred milliseconds.
 
-[9] Measured on twelve QNX cars: on a clear radio every message arrives, and Relay's own work is a tenth of a millisecond. Lose frames and delivery drops; Relay does not resend. Make every car eighty percent busy, and an app above the load hears its messages as if the car were idle.
+[9] Measured on twelve QNX-enabled cars: on a clear radio every message arrives, and Relay's own work is a tenth of a millisecond. Lose frames and delivery drops; Relay does not resend. Make every car eighty percent busy, and an app above the load gets safety messages over six hops in sixty-six milliseconds, not fifty-nine.
 
-[10] Once placed, the sender is right to within thirty centimetres. But when half the radio frames are lost, six of eleven cars never place it. That is the weak spot.
+[10] Once placed, half the answers are within thirty centimetres; with frames lost, a few are off by one car. At half the frames lost, six of eleven cars never place the sender: the weak spot.
 
 [11] Then we break it. Kill Relay in the middle of a drive, and it is back within five milliseconds. Crash it, and it is back in fourteen.
 
-[12] This is the real thing: eight QNX 8 virtual machines on one laptop. They boot, get the software, and drive a fog test. Zero of eight crash.
+[12] Real footage: eight QNX 8 virtual machines on one laptop. They boot, get the software, and drive a fog test with an example driving app. Zero of eight crash.
 
-[13] Relay talks to two devices: the radio and the sensors. Replace our simulator link with your own drivers, and nothing else changes. The road, sensors and radio here are simulated; a production version would carry the standard message formats.
+[13] Relay reads the radio and sensors as QNX devices. Drivers that offer the same devices can replace our simulator link; we tested only in simulation. And the messages use Relay's own format, not yet a standard one.
 
 [14] Relay is open source. Cars that talk, on QNX.
+
