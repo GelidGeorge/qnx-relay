@@ -98,9 +98,9 @@ window.FILM = {
       title: "screen recording · the real fleet on this laptop, 12 Dec 2026 · sped up",
       say: "Each car runs QNX 8 in its own virtual machine. The road and the sensors are simulated. The radio can run over QNX's own network stack." },
 
-    /* the payoff: the end of the drive side by side (without Relay the convoy runs into the stopping truck at 23.7-27.5 s) */
+    /* the payoff: the end of the drive side by side (without Relay the convoy runs into the stopping truck at 23.7-27.5 s; starting at 25 s the count reaches 10 while "ten of twelve" is said) */
     { kind: "replay", chip: "the result", runs: [{ run: "journey-without", label: "Without Relay" }, { run: "journey-with", label: "With Relay" }], car: 3, cam: "drone",
-      t0: 20.0, t1: 31.0, pad: 1.4,
+      t0: 25.0, t1: 32.0, pad: 1.4,
       say: "Three runs each. Without Relay, ten of twelve cars crash, every time. With Relay, none. Relay is open source. Drive safe, and keep talking." },
   ],
 };

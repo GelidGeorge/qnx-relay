@@ -22,3 +22,4 @@ viz/video/voice/*.mp3
 viz/video/voice/*/
 video/*.mp4
 viz/video/*.timeline.json
+viz/video/captures/*.raw.mp4
